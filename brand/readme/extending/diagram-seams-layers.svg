@@ -1,85 +1,88 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="360" viewBox="0 0 820 360" fill="none">
-  <rect x="0.5" y="0.5" width="819" height="34" rx="6" fill="#241226" stroke="#36253c"/>
-  <text x="14" y="21" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.8">TIDED · MODULAR EXTENSION STACK</text>
-  <text x="806" y="21" text-anchor="end" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.8">4 TIERS</text>
-  <rect x="0.5" y="48.5" width="819" height="53" rx="6" fill="#241226" fill-opacity="0.55" stroke="#36253c"/>
-  <rect x="0.5" y="56" width="2.5" height="38" rx="1" fill="#f28a4a"/>
-  <text x="16" y="71" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="700">MODULES &amp; TIMERS</text>
-  <text x="16" y="88" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">tided.toml cadence</text>
-  <line x1="160" y1="58" x2="160" y2="92" stroke="#36253c" stroke-width="1"/>
-  <rect x="738.5" y="64.5" width="67" height="21" rx="10.5" fill="#1f1623" stroke="#36253c"/>
-  <text x="772.0" y="78.5" text-anchor="middle" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">POLITE</text>
-  <rect x="174.5" y="59.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="239.0" y="79" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">schedule</text>
-  <rect x="314.5" y="59.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="379.0" y="79" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">host_interval</text>
-  <rect x="454.5" y="59.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="519.0" y="79" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">max_concurrent</text>
-  <rect x="594.5" y="59.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="659.0" y="79" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">render_wait</text>
-  <line x1="302" y1="104" x2="302" y2="115" stroke="#4f2c56" stroke-width="1.2"/>
-  <polygon points="298.5,114 305.5,114 302,119" fill="#a79fae"/>
-  <line x1="455" y1="104" x2="455" y2="115" stroke="#4f2c56" stroke-width="1.2"/>
-  <polygon points="451.5,114 458.5,114 455,119" fill="#a79fae"/>
-  <line x1="608" y1="104" x2="608" y2="115" stroke="#4f2c56" stroke-width="1.2"/>
-  <polygon points="604.5,114 611.5,114 608,119" fill="#a79fae"/>
-  <rect x="0.5" y="120.5" width="819" height="53" rx="6" fill="#241226" fill-opacity="0.55" stroke="#36253c"/>
-  <rect x="0.5" y="128" width="2.5" height="38" rx="1" fill="#c084c8"/>
-  <text x="16" y="143" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="700">MODES &amp; TOOLS</text>
-  <text x="16" y="160" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Opt-in capture</text>
-  <line x1="160" y1="130" x2="160" y2="164" stroke="#36253c" stroke-width="1"/>
-  <rect x="738.5" y="136.5" width="67" height="21" rx="10.5" fill="#1f1623" stroke="#36253c"/>
-  <text x="772.0" y="150.5" text-anchor="middle" fill="#c084c8" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">OPT-IN</text>
-  <rect x="174.5" y="131.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="239.0" y="151" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">shape=components</text>
-  <rect x="314.5" y="131.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="379.0" y="151" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">parsers=[...]</text>
-  <rect x="454.5" y="131.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="519.0" y="151" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">capture=package</text>
-  <rect x="594.5" y="131.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="659.0" y="151" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">redirect_trace</text>
-  <line x1="302" y1="176" x2="302" y2="187" stroke="#4f2c56" stroke-width="1.2"/>
-  <polygon points="298.5,186 305.5,186 302,191" fill="#a79fae"/>
-  <line x1="455" y1="176" x2="455" y2="187" stroke="#4f2c56" stroke-width="1.2"/>
-  <polygon points="451.5,186 458.5,186 455,191" fill="#a79fae"/>
-  <line x1="608" y1="176" x2="608" y2="187" stroke="#4f2c56" stroke-width="1.2"/>
-  <polygon points="604.5,186 611.5,186 608,191" fill="#a79fae"/>
-  <rect x="0.5" y="192.5" width="819" height="53" rx="6" fill="#241226" fill-opacity="0.55" stroke="#36253c"/>
-  <rect x="0.5" y="200" width="2.5" height="38" rx="1" fill="#a46aa8"/>
-  <text x="16" y="215" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="700">EXTERNAL DRIVERS</text>
-  <text x="16" y="232" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Isolated subprocess</text>
-  <line x1="160" y1="202" x2="160" y2="236" stroke="#36253c" stroke-width="1"/>
-  <rect x="738.5" y="208.5" width="67" height="21" rx="10.5" fill="#1f1623" stroke="#36253c"/>
-  <text x="772.0" y="222.5" text-anchor="middle" fill="#a46aa8" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">SANDBOX</text>
-  <rect x="174.5" y="203.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="239.0" y="223" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">fetch-worker</text>
-  <rect x="314.5" y="203.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="379.0" y="223" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">Playwright</text>
-  <rect x="454.5" y="203.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="519.0" y="223" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">Selenium</text>
-  <rect x="594.5" y="203.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="659.0" y="223" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">tided-driver-*</text>
-  <line x1="302" y1="248" x2="302" y2="259" stroke="#4f2c56" stroke-width="1.2"/>
-  <polygon points="298.5,258 305.5,258 302,263" fill="#a79fae"/>
-  <line x1="455" y1="248" x2="455" y2="259" stroke="#4f2c56" stroke-width="1.2"/>
-  <polygon points="451.5,258 458.5,258 455,263" fill="#a79fae"/>
-  <line x1="608" y1="248" x2="608" y2="259" stroke="#4f2c56" stroke-width="1.2"/>
-  <polygon points="604.5,258 611.5,258 608,263" fill="#a79fae"/>
-  <rect x="0.5" y="264.5" width="819" height="53" rx="6" fill="#241226" fill-opacity="0.55" stroke="#36253c"/>
-  <rect x="0.5" y="272" width="2.5" height="38" rx="1" fill="#7fcf8e"/>
-  <text x="16" y="287" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="700">SKILLS &amp; GATES</text>
-  <text x="16" y="304" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Read-only agents</text>
-  <line x1="160" y1="274" x2="160" y2="308" stroke="#36253c" stroke-width="1"/>
-  <rect x="738.5" y="280.5" width="67" height="21" rx="10.5" fill="#1f1623" stroke="#36253c"/>
-  <text x="772.0" y="294.5" text-anchor="middle" fill="#7fcf8e" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">BOUNDED</text>
-  <rect x="174.5" y="275.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="239.0" y="295" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">MCP stdio</text>
-  <rect x="314.5" y="275.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="379.0" y="295" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">skill template</text>
-  <rect x="454.5" y="275.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="519.0" y="295" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">JSONL features</text>
-  <rect x="594.5" y="275.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
-  <text x="659.0" y="295" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">graphula/v1 gate</text>
-  <line x1="0" y1="328.5" x2="820" y2="328.5" stroke="#36253c" stroke-width="1"/>
-  <text x="14" y="350" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">FIG 1 — FOUR COMPOSABLE SEAMS BOUNDED BY EXPLICIT JSON &amp; MCP CONTRACTS</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="392" viewBox="0 0 860 392" fill="none">
+  <rect x="0.5" y="0.5" width="859" height="391" rx="10" fill="#140e17" stroke="#36253c" stroke-opacity="0.55"/>
+  <g transform="translate(20, 16)">
+    <rect x="0.5" y="0.5" width="819" height="34" rx="6" fill="#241226" stroke="#36253c"/>
+    <text x="14" y="21" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.8">TIDED · MODULAR EXTENSION STACK</text>
+    <text x="806" y="21" text-anchor="end" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.8">4 TIERS</text>
+    <rect x="0.5" y="48.5" width="819" height="53" rx="6" fill="#241226" fill-opacity="0.55" stroke="#36253c"/>
+    <rect x="0.5" y="56" width="2.5" height="38" rx="1" fill="#f28a4a"/>
+    <text x="16" y="71" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="700">MODULES &amp; TIMERS</text>
+    <text x="16" y="88" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">tided.toml cadence</text>
+    <line x1="160" y1="58" x2="160" y2="92" stroke="#36253c" stroke-width="1"/>
+    <rect x="738.5" y="64.5" width="67" height="21" rx="10.5" fill="#1f1623" stroke="#36253c"/>
+    <text x="772.0" y="78.5" text-anchor="middle" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">POLITE</text>
+    <rect x="174.5" y="59.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="239.0" y="79" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">schedule</text>
+    <rect x="314.5" y="59.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="379.0" y="79" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">host_interval</text>
+    <rect x="454.5" y="59.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="519.0" y="79" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">max_concurrent</text>
+    <rect x="594.5" y="59.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="659.0" y="79" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">render_wait</text>
+    <line x1="302" y1="104" x2="302" y2="115" stroke="#4f2c56" stroke-width="1.2"/>
+    <polygon points="298.5,114 305.5,114 302,119" fill="#a79fae"/>
+    <line x1="455" y1="104" x2="455" y2="115" stroke="#4f2c56" stroke-width="1.2"/>
+    <polygon points="451.5,114 458.5,114 455,119" fill="#a79fae"/>
+    <line x1="608" y1="104" x2="608" y2="115" stroke="#4f2c56" stroke-width="1.2"/>
+    <polygon points="604.5,114 611.5,114 608,119" fill="#a79fae"/>
+    <rect x="0.5" y="120.5" width="819" height="53" rx="6" fill="#241226" fill-opacity="0.55" stroke="#36253c"/>
+    <rect x="0.5" y="128" width="2.5" height="38" rx="1" fill="#c084c8"/>
+    <text x="16" y="143" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="700">MODES &amp; TOOLS</text>
+    <text x="16" y="160" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Opt-in capture</text>
+    <line x1="160" y1="130" x2="160" y2="164" stroke="#36253c" stroke-width="1"/>
+    <rect x="738.5" y="136.5" width="67" height="21" rx="10.5" fill="#1f1623" stroke="#36253c"/>
+    <text x="772.0" y="150.5" text-anchor="middle" fill="#c084c8" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">OPT-IN</text>
+    <rect x="174.5" y="131.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="239.0" y="151" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">shape=components</text>
+    <rect x="314.5" y="131.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="379.0" y="151" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">parsers=[...]</text>
+    <rect x="454.5" y="131.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="519.0" y="151" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">capture=package</text>
+    <rect x="594.5" y="131.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="659.0" y="151" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">redirect_trace</text>
+    <line x1="302" y1="176" x2="302" y2="187" stroke="#4f2c56" stroke-width="1.2"/>
+    <polygon points="298.5,186 305.5,186 302,191" fill="#a79fae"/>
+    <line x1="455" y1="176" x2="455" y2="187" stroke="#4f2c56" stroke-width="1.2"/>
+    <polygon points="451.5,186 458.5,186 455,191" fill="#a79fae"/>
+    <line x1="608" y1="176" x2="608" y2="187" stroke="#4f2c56" stroke-width="1.2"/>
+    <polygon points="604.5,186 611.5,186 608,191" fill="#a79fae"/>
+    <rect x="0.5" y="192.5" width="819" height="53" rx="6" fill="#241226" fill-opacity="0.55" stroke="#36253c"/>
+    <rect x="0.5" y="200" width="2.5" height="38" rx="1" fill="#a46aa8"/>
+    <text x="16" y="215" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="700">EXTERNAL DRIVERS</text>
+    <text x="16" y="232" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Isolated subprocess</text>
+    <line x1="160" y1="202" x2="160" y2="236" stroke="#36253c" stroke-width="1"/>
+    <rect x="738.5" y="208.5" width="67" height="21" rx="10.5" fill="#1f1623" stroke="#36253c"/>
+    <text x="772.0" y="222.5" text-anchor="middle" fill="#a46aa8" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">SANDBOX</text>
+    <rect x="174.5" y="203.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="239.0" y="223" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">fetch-worker</text>
+    <rect x="314.5" y="203.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="379.0" y="223" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">Playwright</text>
+    <rect x="454.5" y="203.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="519.0" y="223" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">Selenium</text>
+    <rect x="594.5" y="203.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="659.0" y="223" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">tided-driver-*</text>
+    <line x1="302" y1="248" x2="302" y2="259" stroke="#4f2c56" stroke-width="1.2"/>
+    <polygon points="298.5,258 305.5,258 302,263" fill="#a79fae"/>
+    <line x1="455" y1="248" x2="455" y2="259" stroke="#4f2c56" stroke-width="1.2"/>
+    <polygon points="451.5,258 458.5,258 455,263" fill="#a79fae"/>
+    <line x1="608" y1="248" x2="608" y2="259" stroke="#4f2c56" stroke-width="1.2"/>
+    <polygon points="604.5,258 611.5,258 608,263" fill="#a79fae"/>
+    <rect x="0.5" y="264.5" width="819" height="53" rx="6" fill="#241226" fill-opacity="0.55" stroke="#36253c"/>
+    <rect x="0.5" y="272" width="2.5" height="38" rx="1" fill="#7fcf8e"/>
+    <text x="16" y="287" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="700">SKILLS &amp; GATES</text>
+    <text x="16" y="304" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Read-only agents</text>
+    <line x1="160" y1="274" x2="160" y2="308" stroke="#36253c" stroke-width="1"/>
+    <rect x="738.5" y="280.5" width="67" height="21" rx="10.5" fill="#1f1623" stroke="#36253c"/>
+    <text x="772.0" y="294.5" text-anchor="middle" fill="#7fcf8e" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">BOUNDED</text>
+    <rect x="174.5" y="275.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="239.0" y="295" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">MCP stdio</text>
+    <rect x="314.5" y="275.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="379.0" y="295" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">skill template</text>
+    <rect x="454.5" y="275.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="519.0" y="295" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">JSONL features</text>
+    <rect x="594.5" y="275.5" width="129.0" height="31" rx="5" fill="#1f1623" stroke="#4f2c56"/>
+    <text x="659.0" y="295" text-anchor="middle" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="500">graphula/v1 gate</text>
+    <line x1="0" y1="328.5" x2="820" y2="328.5" stroke="#36253c" stroke-width="1"/>
+    <text x="14" y="350" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">FIG 1 — FOUR COMPOSABLE SEAMS BOUNDED BY EXPLICIT JSON &amp; MCP CONTRACTS</text>
+  </g>
 </svg>

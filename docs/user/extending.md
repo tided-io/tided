@@ -1,6 +1,6 @@
 <!-- markframe:block:sec-ext:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/extending/section-sec-ext-light.svg"/><img src="../../brand/readme/extending/section-sec-ext.svg" width="100%" alt="01 -- Extending the TIDED Crawler Core"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="../../brand/readme/extending/section-sec-ext.svg"/><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/extending/section-sec-ext-light.svg"/><img src="../../brand/readme/extending/section-sec-ext.svg" width="100%" alt="01 -- Extending the TIDED Crawler Core"/></picture>
 </p>
 <!-- markframe:block:sec-ext:end -->
 
@@ -11,14 +11,14 @@ through explicit, open contracts ([DR-003](../decisions/DR-003-open-source-scope
 
 <!-- markframe:block:seams-layers:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/extending/diagram-seams-layers-light.svg"/><img src="../../brand/readme/extending/diagram-seams-layers.svg" width="100%" alt="TIDED · MODULAR EXTENSION STACK -- MODULES &amp; TIMERS / MODES &amp; TOOLS / EXTERNAL DRIVERS / SKILLS &amp; GATES"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="../../brand/readme/extending/diagram-seams-layers.svg"/><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/extending/diagram-seams-layers-light.svg"/><img src="../../brand/readme/extending/diagram-seams-layers.svg" width="100%" alt="TIDED · MODULAR EXTENSION STACK -- MODULES &amp; TIMERS / MODES &amp; TOOLS / EXTERNAL DRIVERS / SKILLS &amp; GATES"/></picture>
 </p>
 <!-- markframe:block:seams-layers:end -->
 
 <!-- markframe:block:template-callout:start -->
 <p align="center">
   <a href="#5-adding-agent-skills-tided-mcp">
-    <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/extending/callout-template-callout-light.svg"/><img src="../../brand/readme/extending/callout-template-callout.svg" width="100%" alt="TIP: Start from the runnable Crawler Core Template"/></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="../../brand/readme/extending/callout-template-callout.svg"/><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/extending/callout-template-callout-light.svg"/><img src="../../brand/readme/extending/callout-template-callout.svg" width="100%" alt="TIP: Start from the runnable Crawler Core Template"/></picture>
   </a>
 </p>
 <!-- markframe:block:template-callout:end -->
@@ -31,7 +31,7 @@ Every tracked source is a `[[module]]` block with explicit timing, lens, and opt
 
 <!-- markframe:block:knobs-spec:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/extending/table-knobs-spec-light.svg"/><img src="../../brand/readme/extending/table-knobs-spec.svg" width="100%" alt="TABLE 1 — DECLARATIVE TIMING, LENS &amp; CAPTURE KNOBS IN TIDED.TOML"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="../../brand/readme/extending/table-knobs-spec.svg"/><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/extending/table-knobs-spec-light.svg"/><img src="../../brand/readme/extending/table-knobs-spec.svg" width="100%" alt="TABLE 1 — DECLARATIVE TIMING, LENS &amp; CAPTURE KNOBS IN TIDED.TOML"/></picture>
 </p>
 
 <details>

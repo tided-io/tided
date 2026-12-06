@@ -1,63 +1,66 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="299" viewBox="0 0 820 299" fill="none">
-  <line x1="0" y1="0.75" x2="820" y2="0.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
-  <rect x="0" y="0" width="32" height="2" fill="#d9480f"/>
-  <text x="597.5" y="18" text-anchor="middle" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.0">OUTCOME &amp; COST</text>
-  <line x1="389" y1="25.5" x2="806" y2="25.5" stroke="#c4c6cc" stroke-width="1"/>
-  <text x="14.0" y="45" text-anchor="start" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">ARM</text>
-  <text x="111.0" y="45" text-anchor="start" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">WHAT THE MODEL HAD</text>
-  <text x="533.0" y="45" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">CORRECT</text>
-  <text x="640.0" y="45" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">STALE TRUST</text>
-  <text x="806.0" y="45" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">TOKENS / TASK</text>
-  <line x1="0" y1="56.5" x2="820" y2="56.5" stroke="#c4c6cc" stroke-width="1"/>
-  <text x="14.0" y="83" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">alone</text>
-  <text x="111.0" y="83" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">No tools (weights only)</text>
-  <text x="435.0" y="83" text-anchor="end" fill="#b93c0a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">0/24</text>
-  <rect x="445.0" y="75" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
-  <text x="640.0" y="83" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">2/24</text>
-  <text x="708.0" y="83" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">115</text>
-  <rect x="718.0" y="75" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
-  <rect x="718.0" y="75" width="4" height="6" rx="3" fill="#6a6572"/>
-  <line x1="0" y1="99.5" x2="820" y2="99.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="14.0" y="125" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">memory</text>
-  <text x="111.0" y="125" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Dated stale note in context</text>
-  <text x="435.0" y="125" text-anchor="end" fill="#b93c0a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">0/24</text>
-  <rect x="445.0" y="117" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
-  <text x="640.0" y="125" text-anchor="end" fill="#b93c0a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">21/24</text>
-  <text x="708.0" y="125" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">159</text>
-  <rect x="718.0" y="117" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
-  <rect x="718.0" y="117" width="4" height="6" rx="3" fill="#6a6572"/>
-  <line x1="0" y1="141.5" x2="820" y2="141.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="14.0" y="167" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">memfetch</text>
-  <text x="111.0" y="167" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Stale note + raw fetch_url</text>
-  <text x="435.0" y="167" text-anchor="end" fill="#a16b00" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">11/24</text>
-  <rect x="445.0" y="159" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
-  <rect x="445.0" y="159" width="40" height="6" rx="3" fill="#a16b00"/>
-  <text x="640.0" y="167" text-anchor="end" fill="#a16b00" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">7/24</text>
-  <text x="708.0" y="167" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">2,557</text>
-  <rect x="718.0" y="159" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
-  <rect x="718.0" y="159" width="42" height="6" rx="3" fill="#a16b00"/>
-  <line x1="0" y1="183.5" x2="820" y2="183.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="14.0" y="209" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">fetch</text>
-  <text x="111.0" y="209" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Raw fetch_url (3 overflowed)</text>
-  <text x="435.0" y="209" text-anchor="end" fill="#4a2150" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">18/24</text>
-  <rect x="445.0" y="201" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
-  <rect x="445.0" y="201" width="66" height="6" rx="3" fill="#4a2150"/>
-  <text x="640.0" y="209" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">0/24</text>
-  <text x="708.0" y="209" text-anchor="end" fill="#b93c0a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">5,334</text>
-  <rect x="718.0" y="201" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
-  <rect x="718.0" y="201" width="88" height="6" rx="3" fill="#b93c0a"/>
-  <rect x="0" y="226" width="820" height="41" fill="#d9480f" fill-opacity="0.08"/>
-  <rect x="0" y="226" width="2.5" height="41" fill="#d9480f"/>
-  <line x1="0" y1="225.5" x2="820" y2="225.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="14.0" y="251" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">TIDED</text>
-  <text x="111.0" y="251" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">Bounded MCP + fresh_as_of (24/24)</text>
-  <text x="435.0" y="251" text-anchor="end" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">21/24</text>
-  <rect x="445.0" y="243" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
-  <rect x="445.0" y="243" width="77" height="6" rx="3" fill="#2f6b3a"/>
-  <text x="640.0" y="251" text-anchor="end" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">0/24</text>
-  <text x="708.0" y="251" text-anchor="end" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">1,932</text>
-  <rect x="718.0" y="243" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
-  <rect x="718.0" y="243" width="32" height="6" rx="3" fill="#2f6b3a"/>
-  <line x1="0" y1="267.75" x2="820" y2="267.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
-  <text x="14" y="289" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">TABLE 1 — LIVE EXTERNAL FACTS (QWEN3-30B-A3B CPU, 24 ROWS/ARM) · BOUNDED READS BEAT STALE MEMORY</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="331" viewBox="0 0 860 331" fill="none">
+  <rect x="0.5" y="0.5" width="859" height="330" rx="10" fill="#ffffff" stroke="#e3e4e8" stroke-opacity="0.55"/>
+  <g transform="translate(20, 16)">
+    <line x1="0" y1="0.75" x2="820" y2="0.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
+    <rect x="0" y="0" width="32" height="2" fill="#d9480f"/>
+    <text x="597.5" y="18" text-anchor="middle" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.0">OUTCOME &amp; COST</text>
+    <line x1="389" y1="25.5" x2="806" y2="25.5" stroke="#c4c6cc" stroke-width="1"/>
+    <text x="14.0" y="45" text-anchor="start" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">ARM</text>
+    <text x="111.0" y="45" text-anchor="start" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">WHAT THE MODEL HAD</text>
+    <text x="533.0" y="45" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">CORRECT</text>
+    <text x="640.0" y="45" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">STALE TRUST</text>
+    <text x="806.0" y="45" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">TOKENS / TASK</text>
+    <line x1="0" y1="56.5" x2="820" y2="56.5" stroke="#c4c6cc" stroke-width="1"/>
+    <text x="14.0" y="83" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">alone</text>
+    <text x="111.0" y="83" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">No tools (weights only)</text>
+    <text x="435.0" y="83" text-anchor="end" fill="#b93c0a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">0/24</text>
+    <rect x="445.0" y="75" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
+    <text x="640.0" y="83" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">2/24</text>
+    <text x="708.0" y="83" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">115</text>
+    <rect x="718.0" y="75" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
+    <rect x="718.0" y="75" width="4" height="6" rx="3" fill="#6a6572"/>
+    <line x1="0" y1="99.5" x2="820" y2="99.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="14.0" y="125" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">memory</text>
+    <text x="111.0" y="125" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Dated stale note in context</text>
+    <text x="435.0" y="125" text-anchor="end" fill="#b93c0a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">0/24</text>
+    <rect x="445.0" y="117" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
+    <text x="640.0" y="125" text-anchor="end" fill="#b93c0a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">21/24</text>
+    <text x="708.0" y="125" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">159</text>
+    <rect x="718.0" y="117" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
+    <rect x="718.0" y="117" width="4" height="6" rx="3" fill="#6a6572"/>
+    <line x1="0" y1="141.5" x2="820" y2="141.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="14.0" y="167" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">memfetch</text>
+    <text x="111.0" y="167" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Stale note + raw fetch_url</text>
+    <text x="435.0" y="167" text-anchor="end" fill="#a16b00" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">11/24</text>
+    <rect x="445.0" y="159" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
+    <rect x="445.0" y="159" width="40" height="6" rx="3" fill="#a16b00"/>
+    <text x="640.0" y="167" text-anchor="end" fill="#a16b00" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">7/24</text>
+    <text x="708.0" y="167" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">2,557</text>
+    <rect x="718.0" y="159" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
+    <rect x="718.0" y="159" width="42" height="6" rx="3" fill="#a16b00"/>
+    <line x1="0" y1="183.5" x2="820" y2="183.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="14.0" y="209" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">fetch</text>
+    <text x="111.0" y="209" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Raw fetch_url (3 overflowed)</text>
+    <text x="435.0" y="209" text-anchor="end" fill="#4a2150" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">18/24</text>
+    <rect x="445.0" y="201" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
+    <rect x="445.0" y="201" width="66" height="6" rx="3" fill="#4a2150"/>
+    <text x="640.0" y="209" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">0/24</text>
+    <text x="708.0" y="209" text-anchor="end" fill="#b93c0a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">5,334</text>
+    <rect x="718.0" y="201" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
+    <rect x="718.0" y="201" width="88" height="6" rx="3" fill="#b93c0a"/>
+    <rect x="0" y="226" width="820" height="41" fill="#d9480f" fill-opacity="0.08"/>
+    <rect x="0" y="226" width="2.5" height="41" fill="#d9480f"/>
+    <line x1="0" y1="225.5" x2="820" y2="225.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="14.0" y="251" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">TIDED</text>
+    <text x="111.0" y="251" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">Bounded MCP + fresh_as_of (24/24)</text>
+    <text x="435.0" y="251" text-anchor="end" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">21/24</text>
+    <rect x="445.0" y="243" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
+    <rect x="445.0" y="243" width="77" height="6" rx="3" fill="#2f6b3a"/>
+    <text x="640.0" y="251" text-anchor="end" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">0/24</text>
+    <text x="708.0" y="251" text-anchor="end" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">1,932</text>
+    <rect x="718.0" y="243" width="88" height="6" rx="3" fill="#e3e4e8" fill-opacity="0.45"/>
+    <rect x="718.0" y="243" width="32" height="6" rx="3" fill="#2f6b3a"/>
+    <line x1="0" y1="267.75" x2="820" y2="267.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
+    <text x="14" y="289" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">TABLE 1 — LIVE EXTERNAL FACTS (QWEN3-30B-A3B CPU, 24 ROWS/ARM) · BOUNDED READS BEAT STALE MEMORY</text>
+  </g>
 </svg>

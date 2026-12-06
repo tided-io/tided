@@ -1,17 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="168" viewBox="0 0 820 168" fill="none">
-  <rect x="0.5" y="0.5" width="819" height="34" rx="6" fill="#f0f1f4" stroke="#e3e4e8"/>
-  <text x="14" y="21" fill="#d9480f" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="700">$</text>
-  <text x="28" y="21" fill="#514b59" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.8">SH · REPRODUCE STALE-MEMORY TRAP VS. TIDED LOCALLY</text>
-  <rect x="641.5" y="6.5" width="166" height="21" rx="10.5" fill="#f6f5f8" stroke="#e3e4e8"/>
-  <text x="724.5" y="20.5" text-anchor="middle" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">STDLIB ONLY · ZERO DEPS</text>
-  <text x="14" y="61" fill="#d9480f" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="700">$</text>
-  <text x="30" y="61" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" xml:space="preserve"><tspan fill="#1b1523" font-weight="600">CGO_ENABLED=0</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#1b1523">go</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#1b1523">build</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#4a2150">-o</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#d9480f">./tided</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#d9480f">./cmd/tided</tspan></text>
-  <text x="806" y="61" text-anchor="end" fill="#6a6572" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-style="italic">static binary</text>
-  <line x1="14" y1="74.5" x2="806" y2="74.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="14" y="99" fill="#d9480f" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="700">$</text>
-  <text x="30" y="99" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" xml:space="preserve"><tspan fill="#1b1523" font-weight="600">python3</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#d9480f">harness/usecases.py</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#4a2150">--model</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#1b1523">&lt;id&gt;</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#4a2150">--tided-bin</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#d9480f">./tided</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#4a2150">--arms</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#1b1523">memory,memfetch,tided</tspan></text>
-  <text x="14" y="123" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12" font-weight="700">✓</text>
-  <text x="30" y="123" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12" xml:space="preserve">writes&#160;full&#160;per-turn&#160;traces&#160;to&#160;harness/results/usecases.jsonl</text>
-  <line x1="0" y1="136.5" x2="820" y2="136.5" stroke="#e3e4e8" stroke-width="1"/>
-  <text x="14" y="158" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">SESSION 1 — COPY-PASTE EVALUATION LOOP AGAINST ANY OPENAI-COMPATIBLE LOCAL SERVER</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="200" viewBox="0 0 860 200" fill="none">
+  <rect x="0.5" y="0.5" width="859" height="199" rx="10" fill="#ffffff" stroke="#e3e4e8" stroke-opacity="0.55"/>
+  <g transform="translate(20, 16)">
+    <rect x="0.5" y="0.5" width="819" height="34" rx="6" fill="#f0f1f4" stroke="#e3e4e8"/>
+    <text x="14" y="21" fill="#d9480f" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="700">$</text>
+    <text x="28" y="21" fill="#514b59" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.8">SH · REPRODUCE STALE-MEMORY TRAP VS. TIDED LOCALLY</text>
+    <rect x="641.5" y="6.5" width="166" height="21" rx="10.5" fill="#f6f5f8" stroke="#e3e4e8"/>
+    <text x="724.5" y="20.5" text-anchor="middle" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">STDLIB ONLY · ZERO DEPS</text>
+    <text x="14" y="61" fill="#d9480f" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="700">$</text>
+    <text x="30" y="61" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" xml:space="preserve"><tspan fill="#1b1523" font-weight="600">CGO_ENABLED=0</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#1b1523">go</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#1b1523">build</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#4a2150">-o</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#d9480f">./tided</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#d9480f">./cmd/tided</tspan></text>
+    <text x="806" y="61" text-anchor="end" fill="#6a6572" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-style="italic">static binary</text>
+    <line x1="14" y1="74.5" x2="806" y2="74.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="14" y="99" fill="#d9480f" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="700">$</text>
+    <text x="30" y="99" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" xml:space="preserve"><tspan fill="#1b1523" font-weight="600">python3</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#d9480f">harness/usecases.py</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#4a2150">--model</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#1b1523">&lt;id&gt;</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#4a2150">--tided-bin</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#d9480f">./tided</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#4a2150">--arms</tspan><tspan fill="#1b1523">&#160;</tspan><tspan fill="#1b1523">memory,memfetch,tided</tspan></text>
+    <text x="14" y="123" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12" font-weight="700">✓</text>
+    <text x="30" y="123" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12" xml:space="preserve">writes&#160;full&#160;per-turn&#160;traces&#160;to&#160;harness/results/usecases.jsonl</text>
+    <line x1="0" y1="136.5" x2="820" y2="136.5" stroke="#e3e4e8" stroke-width="1"/>
+    <text x="14" y="158" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">SESSION 1 — COPY-PASTE EVALUATION LOOP AGAINST ANY OPENAI-COMPATIBLE LOCAL SERVER</text>
+  </g>
 </svg>

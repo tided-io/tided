@@ -1,28 +1,28 @@
 <!-- markframe:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/hero-light.svg"/><img src="./brand/readme/hero.svg" width="100%" alt="TIDED — Your sources, kept current. Served bounded."/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/hero.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/hero-light.svg"/><img src="./brand/readme/hero.svg" width="100%" alt="TIDED — Your sources, kept current. Served bounded."/></picture>
 </p>
 
 <p align="center">
-  <a href="#build-and-quick-start"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-quick-start-light.svg"/><img src="./brand/readme/nav-quick-start.svg" alt="Quick Start"/></picture></a>&nbsp;
-  <a href="./docs/user/extending.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-extending-light.svg"/><img src="./brand/readme/nav-extending.svg" alt="Extending"/></picture></a>&nbsp;
-  <a href="./docs/user/grounded-small-models.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-small-models-light.svg"/><img src="./brand/readme/nav-small-models.svg" alt="Small Models"/></picture></a>&nbsp;
-  <a href="./docs/PHASES.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-phases-light.svg"/><img src="./brand/readme/nav-phases.svg" alt="Phases"/></picture></a>&nbsp;
-  <a href="https://tided.io"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-tided-io-light.svg"/><img src="./brand/readme/nav-tided-io.svg" alt="tided.io"/></picture></a>
+  <a href="#build-and-quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-quick-start.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-quick-start-light.svg"/><img src="./brand/readme/nav-quick-start.svg" alt="Quick Start"/></picture></a>&nbsp;
+  <a href="./docs/user/extending.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-extending.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-extending-light.svg"/><img src="./brand/readme/nav-extending.svg" alt="Extending"/></picture></a>&nbsp;
+  <a href="./docs/user/grounded-small-models.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-small-models.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-small-models-light.svg"/><img src="./brand/readme/nav-small-models.svg" alt="Small Models"/></picture></a>&nbsp;
+  <a href="./docs/PHASES.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-phases.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-phases-light.svg"/><img src="./brand/readme/nav-phases.svg" alt="Phases"/></picture></a>&nbsp;
+  <a href="https://tided.io"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/nav-tided-io.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/nav-tided-io-light.svg"/><img src="./brand/readme/nav-tided-io.svg" alt="tided.io"/></picture></a>
 </p>
 
 <p align="center">
   <a href="./docs/DESIGN.md">
-    <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/feature-light.svg"/><img src="./brand/readme/feature.svg" width="100%" alt="Current before the question. Bounded at every read."/></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/feature.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/feature-light.svg"/><img src="./brand/readme/feature.svg" width="100%" alt="Current before the question. Bounded at every read."/></picture>
   </a>
 </p>
 
 <p align="center">
-  <a href="./docs/user/README.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-quickstart-light.svg"/><img src="./brand/readme/card-quickstart.svg" width="48.8%" alt="Quickstart &amp; Guides"/></picture></a>&nbsp;
-  <a href="./examples/crawler-core-template/README.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-template-light.svg"/><img src="./brand/readme/card-template.svg" width="48.8%" alt="Crawler Core Template"/></picture></a>
+  <a href="./docs/user/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/card-quickstart.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-quickstart-light.svg"/><img src="./brand/readme/card-quickstart.svg" width="48.8%" alt="Quickstart &amp; Guides"/></picture></a>&nbsp;
+  <a href="./examples/crawler-core-template/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/card-template.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-template-light.svg"/><img src="./brand/readme/card-template.svg" width="48.8%" alt="Crawler Core Template"/></picture></a>
   <br/>
-  <a href="./docs/user/grounded-small-models.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-grounding-light.svg"/><img src="./brand/readme/card-grounding.svg" width="48.8%" alt="Grounding Small Models"/></picture></a>&nbsp;
-  <a href="./docs/PHASES.md"><picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-phases-light.svg"/><img src="./brand/readme/card-phases.svg" width="48.8%" alt="Phases &amp; Local Gate"/></picture></a>
+  <a href="./docs/user/grounded-small-models.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/card-grounding.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-grounding-light.svg"/><img src="./brand/readme/card-grounding.svg" width="48.8%" alt="Grounding Small Models"/></picture></a>&nbsp;
+  <a href="./docs/PHASES.md"><picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/card-phases.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/card-phases-light.svg"/><img src="./brand/readme/card-phases.svg" width="48.8%" alt="Phases &amp; Local Gate"/></picture></a>
 </p>
 
 ---
@@ -35,7 +35,7 @@ being prepared; Apache-2.0 when it goes public ([DR-003](docs/decisions/DR-003-o
 
 <!-- markframe:block:arch-layers:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/diagram-arch-layers-light.svg"/><img src="./brand/readme/diagram-arch-layers.svg" width="100%" alt="TIDED · OPEN-CORE ARCHITECTURE -- DECLARATION / ISOLATED KEEPER / READ &amp; POLICY"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/diagram-arch-layers.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/diagram-arch-layers-light.svg"/><img src="./brand/readme/diagram-arch-layers.svg" width="100%" alt="TIDED · OPEN-CORE ARCHITECTURE -- DECLARATION / ISOLATED KEEPER / READ &amp; POLICY"/></picture>
 </p>
 <!-- markframe:block:arch-layers:end -->
 
@@ -48,7 +48,7 @@ what changed, and serves exact, bounded reads over CLI and MCP with `sha256`, `s
 <!-- markframe:block:open-boundary:start -->
 <p align="center">
   <a href="./docs/decisions/DR-003-open-source-scope-and-contracts.md">
-    <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/callout-open-boundary-light.svg"/><img src="./brand/readme/callout-open-boundary.svg" width="100%" alt="NOTE: Complete local open-source substrate — zero capability gates (DR-003)"/></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/callout-open-boundary.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/callout-open-boundary-light.svg"/><img src="./brand/readme/callout-open-boundary.svg" width="100%" alt="NOTE: Complete local open-source substrate — zero capability gates (DR-003)"/></picture>
   </a>
 </p>
 <!-- markframe:block:open-boundary:end -->
@@ -143,7 +143,7 @@ with truth read from the live source at run start:
 
 <!-- markframe:block:memory-proof:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/table-memory-proof-light.svg"/><img src="./brand/readme/table-memory-proof.svg" width="100%" alt="TABLE 1 — LIVE EXTERNAL FACTS (QWEN3-30B-A3B CPU, 24 ROWS/ARM) · BOUNDED READS BEAT STALE MEMORY"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/table-memory-proof.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/table-memory-proof-light.svg"/><img src="./brand/readme/table-memory-proof.svg" width="100%" alt="TABLE 1 — LIVE EXTERNAL FACTS (QWEN3-30B-A3B CPU, 24 ROWS/ARM) · BOUNDED READS BEAT STALE MEMORY"/></picture>
 </p>
 
 <details>
@@ -165,7 +165,7 @@ with truth read from the live source at run start:
 <!-- markframe:block:grounding-tip:start -->
 <p align="center">
   <a href="./docs/user/grounded-small-models.md">
-    <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/callout-grounding-tip-light.svg"/><img src="./brand/readme/callout-grounding-tip.svg" width="100%" alt="TIP: Reproduce the stale-memory trap vs. TIDED on your own local model"/></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/callout-grounding-tip.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/callout-grounding-tip-light.svg"/><img src="./brand/readme/callout-grounding-tip.svg" width="100%" alt="TIP: Reproduce the stale-memory trap vs. TIDED on your own local model"/></picture>
   </a>
 </p>
 <!-- markframe:block:grounding-tip:end -->
@@ -174,7 +174,7 @@ with truth read from the live source at run start:
 
 <!-- markframe:block:status-kpis:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: light)" srcset="./brand/readme/stats-status-kpis-light.svg"/><img src="./brand/readme/stats-status-kpis.svg" width="100%" alt="VERIFIED LOCAL GATE -- Phases Met: M0–M2.7, Race Tests: 12 / 12, Static Targets: 3 OS, Token Spread: &lt; 2 : 1"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/stats-status-kpis.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/stats-status-kpis-light.svg"/><img src="./brand/readme/stats-status-kpis.svg" width="100%" alt="VERIFIED LOCAL GATE -- Phases Met: M0–M2.7, Race Tests: 12 / 12, Static Targets: 3 OS, Token Spread: &lt; 2 : 1"/></picture>
 </p>
 <!-- markframe:block:status-kpis:end -->
 

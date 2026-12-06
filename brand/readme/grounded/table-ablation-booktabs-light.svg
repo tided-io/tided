@@ -1,32 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="236" viewBox="0 0 820 236" fill="none">
-  <line x1="0" y1="0.75" x2="820" y2="0.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
-  <rect x="0" y="0" width="32" height="2" fill="#d9480f"/>
-  <text x="14.0" y="24" text-anchor="start" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">HARNESS CONFIGURATION</text>
-  <text x="512.0" y="24" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">CALLS</text>
-  <text x="659.0" y="24" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">SOLVED</text>
-  <text x="806.0" y="24" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">STEPS / TASK</text>
-  <line x1="0" y1="35.5" x2="820" y2="35.5" stroke="#c4c6cc" stroke-width="1"/>
-  <text x="14.0" y="62" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Thinking off, unbounded tool results</text>
-  <text x="512.0" y="62" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">36</text>
-  <text x="659.0" y="62" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">24/36 (67%)</text>
-  <text x="806.0" y="62" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">2.00</text>
-  <line x1="0" y1="78.5" x2="820" y2="78.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="14.0" y="104" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Thinking off, bounded 60k cut</text>
-  <text x="512.0" y="104" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">36</text>
-  <text x="659.0" y="104" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">30/36 (83%)</text>
-  <text x="806.0" y="104" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">2.00</text>
-  <line x1="0" y1="120.5" x2="820" y2="120.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="14.0" y="146" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Thinking on, bounded 60k cut</text>
-  <text x="512.0" y="146" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">39</text>
-  <text x="659.0" y="146" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">33/36 (92%)</text>
-  <text x="806.0" y="146" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">2.08</text>
-  <rect x="0" y="163" width="820" height="41" fill="#d9480f" fill-opacity="0.08"/>
-  <rect x="0" y="163" width="2.5" height="41" fill="#d9480f"/>
-  <line x1="0" y1="162.5" x2="820" y2="162.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="14.0" y="188" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">Thinking on, bounded cut + sourced-facts rule</text>
-  <text x="512.0" y="188" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">51</text>
-  <text x="659.0" y="188" text-anchor="end" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">36/36 (100%)</text>
-  <text x="806.0" y="188" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">2.42</text>
-  <line x1="0" y1="204.75" x2="820" y2="204.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
-  <text x="14" y="226" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">TABLE 2 — CONTROLLED HARNESS ABLATION (APPLE SILICON, QWEN3-30B-A3B-4BIT, 36 RUNS EACH)</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="268" viewBox="0 0 860 268" fill="none">
+  <rect x="0.5" y="0.5" width="859" height="267" rx="10" fill="#ffffff" stroke="#e3e4e8" stroke-opacity="0.55"/>
+  <g transform="translate(20, 16)">
+    <line x1="0" y1="0.75" x2="820" y2="0.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
+    <rect x="0" y="0" width="32" height="2" fill="#d9480f"/>
+    <text x="14.0" y="24" text-anchor="start" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">HARNESS CONFIGURATION</text>
+    <text x="512.0" y="24" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">CALLS</text>
+    <text x="659.0" y="24" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">SOLVED</text>
+    <text x="806.0" y="24" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">STEPS / TASK</text>
+    <line x1="0" y1="35.5" x2="820" y2="35.5" stroke="#c4c6cc" stroke-width="1"/>
+    <text x="14.0" y="62" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Thinking off, unbounded tool results</text>
+    <text x="512.0" y="62" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">36</text>
+    <text x="659.0" y="62" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">24/36 (67%)</text>
+    <text x="806.0" y="62" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">2.00</text>
+    <line x1="0" y1="78.5" x2="820" y2="78.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="14.0" y="104" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Thinking off, bounded 60k cut</text>
+    <text x="512.0" y="104" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">36</text>
+    <text x="659.0" y="104" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">30/36 (83%)</text>
+    <text x="806.0" y="104" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">2.00</text>
+    <line x1="0" y1="120.5" x2="820" y2="120.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="14.0" y="146" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Thinking on, bounded 60k cut</text>
+    <text x="512.0" y="146" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">39</text>
+    <text x="659.0" y="146" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">33/36 (92%)</text>
+    <text x="806.0" y="146" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">2.08</text>
+    <rect x="0" y="163" width="820" height="41" fill="#d9480f" fill-opacity="0.08"/>
+    <rect x="0" y="163" width="2.5" height="41" fill="#d9480f"/>
+    <line x1="0" y1="162.5" x2="820" y2="162.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="14.0" y="188" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">Thinking on, bounded cut + sourced-facts rule</text>
+    <text x="512.0" y="188" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">51</text>
+    <text x="659.0" y="188" text-anchor="end" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">36/36 (100%)</text>
+    <text x="806.0" y="188" text-anchor="end" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">2.42</text>
+    <line x1="0" y1="204.75" x2="820" y2="204.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
+    <text x="14" y="226" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">TABLE 2 — CONTROLLED HARNESS ABLATION (APPLE SILICON, QWEN3-30B-A3B-4BIT, 36 RUNS EACH)</text>
+  </g>
 </svg>

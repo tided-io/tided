@@ -1,37 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="360" viewBox="0 0 820 360" fill="none">
-  <rect x="0.5" y="0.5" width="819" height="34" rx="6" fill="#241226" stroke="#36253c"/>
-  <text x="14.0" y="21" text-anchor="start" fill="#c3bbc9" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">KEY</text>
-  <text x="216.0" y="21" text-anchor="start" fill="#c3bbc9" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">BEHAVIOR</text>
-  <text x="806.0" y="21" text-anchor="end" fill="#c3bbc9" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">DEFAULT / BOUNDS</text>
-  <text x="14.0" y="62" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">schedule</text>
-  <text x="14.0" y="81" text-anchor="start" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">Freshness window</text>
-  <text x="216.0" y="72" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Marks stale:true and triggers keeper refetch</text>
-  <rect x="686.5" y="57.5" width="119" height="21" rx="10.5" fill="#241226" stroke="#36253c"/>
-  <text x="746.0" y="72" text-anchor="middle" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">1h (10s folder)</text>
-  <line x1="0" y1="96.5" x2="820" y2="96.5" stroke="#36253c" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="14.0" y="120" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">host_interval</text>
-  <text x="14.0" y="139" text-anchor="start" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">Origin pacing</text>
-  <text x="216.0" y="130" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Minimum delay between requests; raised by robots.txt</text>
-  <rect x="725.5" y="115.5" width="80" height="21" rx="10.5" fill="#241226" stroke="#36253c"/>
-  <text x="765.5" y="130" text-anchor="middle" fill="#7fcf8e" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">250ms min</text>
-  <line x1="0" y1="154.5" x2="820" y2="154.5" stroke="#36253c" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="14.0" y="178" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">render_wait</text>
-  <text x="14.0" y="197" text-anchor="start" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">JS settle cap</text>
-  <text x="216.0" y="188" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Forwarded to Chrome virtual time and external drivers</text>
-  <rect x="706.5" y="173.5" width="99" height="21" rx="10.5" fill="#241226" stroke="#36253c"/>
-  <text x="756.0" y="188" text-anchor="middle" fill="#c084c8" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">0s..60s (5s)</text>
-  <line x1="0" y1="212.5" x2="820" y2="212.5" stroke="#36253c" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="14.0" y="236" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">parsers</text>
-  <text x="14.0" y="255" text-anchor="start" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">HTML5 lenses</text>
-  <text x="216.0" y="246" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Unrequested lenses export JSON null, never 0</text>
-  <rect x="706.5" y="231.5" width="99" height="21" rx="10.5" fill="#241226" stroke="#36253c"/>
-  <text x="756.0" y="246" text-anchor="middle" fill="#a46aa8" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">all | subset</text>
-  <line x1="0" y1="270.5" x2="820" y2="270.5" stroke="#36253c" stroke-opacity="0.55" stroke-width="1"/>
-  <text x="14.0" y="294" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">tools</text>
-  <text x="14.0" y="313" text-anchor="start" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">Opt-in probes</text>
-  <text x="216.0" y="304" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">redirect_trace (&lt;=5 hops, no downgrade) &amp; screenshot</text>
-  <rect x="693.5" y="289.5" width="112" height="21" rx="10.5" fill="#241226" stroke="#36253c"/>
-  <text x="749.5" y="304" text-anchor="middle" fill="#e0b24a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">off by default</text>
-  <line x1="0" y1="328.5" x2="820" y2="328.5" stroke="#36253c" stroke-width="1"/>
-  <text x="14" y="350" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">TABLE 1 — DECLARATIVE TIMING, LENS &amp; CAPTURE KNOBS IN TIDED.TOML</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="392" viewBox="0 0 860 392" fill="none">
+  <rect x="0.5" y="0.5" width="859" height="391" rx="10" fill="#140e17" stroke="#36253c" stroke-opacity="0.55"/>
+  <g transform="translate(20, 16)">
+    <rect x="0.5" y="0.5" width="819" height="34" rx="6" fill="#241226" stroke="#36253c"/>
+    <text x="14.0" y="21" text-anchor="start" fill="#c3bbc9" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">KEY</text>
+    <text x="216.0" y="21" text-anchor="start" fill="#c3bbc9" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">BEHAVIOR</text>
+    <text x="806.0" y="21" text-anchor="end" fill="#c3bbc9" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">DEFAULT / BOUNDS</text>
+    <text x="14.0" y="62" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">schedule</text>
+    <text x="14.0" y="81" text-anchor="start" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">Freshness window</text>
+    <text x="216.0" y="72" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Marks stale:true and triggers keeper refetch</text>
+    <rect x="686.5" y="57.5" width="119" height="21" rx="10.5" fill="#241226" stroke="#36253c"/>
+    <text x="746.0" y="72" text-anchor="middle" fill="#f28a4a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">1h (10s folder)</text>
+    <line x1="0" y1="96.5" x2="820" y2="96.5" stroke="#36253c" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="14.0" y="120" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">host_interval</text>
+    <text x="14.0" y="139" text-anchor="start" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">Origin pacing</text>
+    <text x="216.0" y="130" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Minimum delay between requests; raised by robots.txt</text>
+    <rect x="725.5" y="115.5" width="80" height="21" rx="10.5" fill="#241226" stroke="#36253c"/>
+    <text x="765.5" y="130" text-anchor="middle" fill="#7fcf8e" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">250ms min</text>
+    <line x1="0" y1="154.5" x2="820" y2="154.5" stroke="#36253c" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="14.0" y="178" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">render_wait</text>
+    <text x="14.0" y="197" text-anchor="start" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">JS settle cap</text>
+    <text x="216.0" y="188" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Forwarded to Chrome virtual time and external drivers</text>
+    <rect x="706.5" y="173.5" width="99" height="21" rx="10.5" fill="#241226" stroke="#36253c"/>
+    <text x="756.0" y="188" text-anchor="middle" fill="#c084c8" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">0s..60s (5s)</text>
+    <line x1="0" y1="212.5" x2="820" y2="212.5" stroke="#36253c" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="14.0" y="236" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">parsers</text>
+    <text x="14.0" y="255" text-anchor="start" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">HTML5 lenses</text>
+    <text x="216.0" y="246" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Unrequested lenses export JSON null, never 0</text>
+    <rect x="706.5" y="231.5" width="99" height="21" rx="10.5" fill="#241226" stroke="#36253c"/>
+    <text x="756.0" y="246" text-anchor="middle" fill="#a46aa8" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">all | subset</text>
+    <line x1="0" y1="270.5" x2="820" y2="270.5" stroke="#36253c" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="14.0" y="294" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">tools</text>
+    <text x="14.0" y="313" text-anchor="start" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">Opt-in probes</text>
+    <text x="216.0" y="304" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">redirect_trace (&lt;=5 hops, no downgrade) &amp; screenshot</text>
+    <rect x="693.5" y="289.5" width="112" height="21" rx="10.5" fill="#241226" stroke="#36253c"/>
+    <text x="749.5" y="304" text-anchor="middle" fill="#e0b24a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">off by default</text>
+    <line x1="0" y1="328.5" x2="820" y2="328.5" stroke="#36253c" stroke-width="1"/>
+    <text x="14" y="350" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">TABLE 1 — DECLARATIVE TIMING, LENS &amp; CAPTURE KNOBS IN TIDED.TOML</text>
+  </g>
 </svg>

@@ -1,9 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="62" viewBox="0 0 820 62" fill="none">
-  <line x1="0" y1="0.75" x2="820" y2="0.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
-  <rect x="0" y="0" width="36" height="2" fill="#4a2150"/>
-  <text x="0" y="23" fill="#4a2150" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" letter-spacing="0.8">01</text>
-  <text x="23.8" y="23" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5">/</text>
-  <text x="37.8" y="23" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="1.2">OPEN EXTENSION SEAMS</text>
-  <text x="820" y="23" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.8">DR-003 · DR-006 · ZERO CAPABILITY GATES</text>
-  <text x="0" y="51" fill="#1b1523" font-family="Georgia, 'Times New Roman', serif" font-size="21" font-weight="700">Extending the TIDED Crawler Core</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="90" viewBox="0 0 860 90" fill="none">
+  <rect x="0.5" y="0.5" width="859" height="89" rx="10" fill="#ffffff" stroke="#e3e4e8" stroke-opacity="0.55"/>
+  <g transform="translate(20, 14)">
+    <line x1="0" y1="0.75" x2="820" y2="0.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
+    <rect x="0" y="0" width="36" height="2" fill="#4a2150"/>
+    <text x="0" y="23" fill="#4a2150" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" letter-spacing="0.8">01</text>
+    <text x="23.8" y="23" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5">/</text>
+    <text x="37.8" y="23" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="1.2">OPEN EXTENSION SEAMS</text>
+    <text x="820" y="23" text-anchor="end" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.8">DR-003 · DR-006 · ZERO CAPABILITY GATES</text>
+    <text x="0" y="51" fill="#1b1523" font-family="Georgia, 'Times New Roman', serif" font-size="21" font-weight="700">Extending the TIDED Crawler Core</text>
+  </g>
 </svg>

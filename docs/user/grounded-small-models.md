@@ -10,7 +10,7 @@ on a cloud frontier model.
 
 <!-- markframe:block:sec-trap:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/section-sec-trap-light.svg"/><img src="../../brand/readme/grounded/section-sec-trap.svg" width="100%" alt="01 -- Why Model Memory Fails on Moving Facts"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="../../brand/readme/grounded/section-sec-trap.svg"/><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/section-sec-trap-light.svg"/><img src="../../brand/readme/grounded/section-sec-trap.svg" width="100%" alt="01 -- Why Model Memory Fails on Moving Facts"/></picture>
 </p>
 <!-- markframe:block:sec-trap:end -->
 
@@ -20,7 +20,7 @@ across three runs (`24` rows per arm) with truth read from the live source at ru
 
 <!-- markframe:block:trap-matrix:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/table-trap-matrix-light.svg"/><img src="../../brand/readme/grounded/table-trap-matrix.svg" width="100%" alt="TABLE 1 — STALE-MEMORY TRAP VS. TIDED MCP (HARNESS/USECASES, CPU-ONLY LINUX, THINKING OFF)"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="../../brand/readme/grounded/table-trap-matrix.svg"/><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/table-trap-matrix-light.svg"/><img src="../../brand/readme/grounded/table-trap-matrix.svg" width="100%" alt="TABLE 1 — STALE-MEMORY TRAP VS. TIDED MCP (HARNESS/USECASES, CPU-ONLY LINUX, THINKING OFF)"/></picture>
 </p>
 
 <details>
@@ -57,7 +57,7 @@ Three measured outcomes drive the method below:
 
 <!-- markframe:block:method-flow:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/diagram-method-flow-light.svg"/><img src="../../brand/readme/grounded/diagram-method-flow.svg" width="100%" alt="THE FOUR-STEP OPEN GROUNDING METHOD -- 01 SHAPE → 02 BOUND → 03 ENFORCE → 04 SOURCE"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="../../brand/readme/grounded/diagram-method-flow.svg"/><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/diagram-method-flow-light.svg"/><img src="../../brand/readme/grounded/diagram-method-flow.svg" width="100%" alt="THE FOUR-STEP OPEN GROUNDING METHOD -- 01 SHAPE → 02 BOUND → 03 ENFORCE → 04 SOURCE"/></picture>
 </p>
 <!-- markframe:block:method-flow:end -->
 
@@ -84,7 +84,7 @@ Apple Silicon, three runs each):
 
 <!-- markframe:block:ablation-booktabs:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/table-ablation-booktabs-light.svg"/><img src="../../brand/readme/grounded/table-ablation-booktabs.svg" width="100%" alt="TABLE 2 — CONTROLLED HARNESS ABLATION (APPLE SILICON, QWEN3-30B-A3B-4BIT, 36 RUNS EACH)"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="../../brand/readme/grounded/table-ablation-booktabs.svg"/><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/table-ablation-booktabs-light.svg"/><img src="../../brand/readme/grounded/table-ablation-booktabs.svg" width="100%" alt="TABLE 2 — CONTROLLED HARNESS ABLATION (APPLE SILICON, QWEN3-30B-A3B-4BIT, 36 RUNS EACH)"/></picture>
 </p>
 
 <details>
@@ -145,7 +145,7 @@ works (`mlx_lm.server`, `llama-server`, Ollama, vLLM).
 
 <!-- markframe:block:repro-terminal:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/code-repro-terminal-light.svg"/><img src="../../brand/readme/grounded/code-repro-terminal.svg" width="100%" alt="SESSION 1 — COPY-PASTE EVALUATION LOOP AGAINST ANY OPENAI-COMPATIBLE LOCAL SERVER"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="../../brand/readme/grounded/code-repro-terminal.svg"/><source media="(prefers-color-scheme: light)" srcset="../../brand/readme/grounded/code-repro-terminal-light.svg"/><img src="../../brand/readme/grounded/code-repro-terminal.svg" width="100%" alt="SESSION 1 — COPY-PASTE EVALUATION LOOP AGAINST ANY OPENAI-COMPATIBLE LOCAL SERVER"/></picture>
 </p>
 
 <details>
