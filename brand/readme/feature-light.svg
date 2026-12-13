@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="244" viewBox="0 0 860 244" fill="none">
   <defs>
     <linearGradient id="leftBar" x1="0" y1="0" x2="0" y2="244" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#d9480f"/>
+      <stop offset="0%" stop-color="#b33505"/>
       <stop offset="50%" stop-color="#4a2150"/>
       <stop offset="100%" stop-color="#6c3474"/>
     </linearGradient>
@@ -14,10 +14,10 @@
     <rect width="860" height="244" fill="#f6f5f8"/>
     <rect x="0" y="0" width="4" height="244" fill="url(#leftBar)"/>
 
-    <text x="28" y="34" fill="#d9480f" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">OPEN KEEPER SUBSTRATE  ·  DR-001 · DR-003 · DR-006</text>
+    <text x="28" y="34" fill="#b33505" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">OPEN KEEPER SUBSTRATE  ·  DR-001 · DR-003 · DR-006</text>
 
     <rect x="719" y="16" width="113" height="26" rx="13" fill="#f0f1f4" stroke="#c4c6cc"/>
-    <text x="775" y="33" text-anchor="middle" fill="#d9480f" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">READ DESIGN ↗</text>
+    <text x="775" y="33" text-anchor="middle" fill="#b33505" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">READ DESIGN ↗</text>
 
     <text x="28" y="66" fill="#1b1523" font-family="Georgia, 'Times New Roman', serif" font-size="20.5" font-weight="700">Current before the question. Bounded at every read.</text>
     <text x="28" y="92" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">Isolated fetch-worker subprocesses keep only what changed on disk with full provenance.</text>
@@ -25,16 +25,16 @@
 
     <g transform="translate(28, 128)">
       <rect width="192" height="94" rx="10" fill="#f0f1f4" stroke="#e3e4e8"/>
-      <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#d9480f"/>
-      <text x="14" y="25" fill="#d9480f" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">01  PROVENANCE</text>
+      <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#b33505"/>
+      <text x="14" y="25" fill="#b33505" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">01  PROVENANCE</text>
       <text x="14" y="47" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">Every read envelope</text>
       <text x="14" y="63" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">carries sha256, source,</text>
       <text x="14" y="79" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">and fresh_as_of stamps.</text>
     </g>
     <g transform="translate(232, 128)">
       <rect width="192" height="94" rx="10" fill="#f0f1f4" stroke="#e3e4e8"/>
-      <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#a16b00"/>
-      <text x="14" y="25" fill="#a16b00" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">02  MODULAR CORE</text>
+      <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#825400"/>
+      <text x="14" y="25" fill="#825400" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">02  MODULAR CORE</text>
       <text x="14" y="47" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">Pluggable JSON drivers,</text>
       <text x="14" y="63" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">HTML5 parser lenses, and</text>
       <text x="14" y="79" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">opt-in redirect traces.</text>
@@ -49,8 +49,8 @@
     </g>
     <g transform="translate(640, 128)">
       <rect width="192" height="94" rx="10" fill="#f0f1f4" stroke="#e3e4e8"/>
-      <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#2f6b3a"/>
-      <text x="14" y="25" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">04  POLICY &amp; MCP</text>
+      <rect x="1" y="1" width="190" height="3" rx="1.5" fill="#2a6334"/>
+      <text x="14" y="25" fill="#2a6334" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">04  POLICY &amp; MCP</text>
       <text x="14" y="47" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">Bounded MCP reads plus</text>
       <text x="14" y="63" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">null-honest JSONL policy</text>
       <text x="14" y="79" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">gates outside weights.</text>

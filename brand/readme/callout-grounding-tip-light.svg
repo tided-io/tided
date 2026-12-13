@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="130" viewBox="0 0 860 130" fill="none">
   <rect x="0.5" y="0.5" width="859" height="129" rx="10" fill="#ffffff" stroke="#e3e4e8" stroke-opacity="0.55"/>
   <g transform="translate(20, 16)">
-    <rect x="0" y="2" width="2.5" height="94" rx="1.25" fill="#2f6b3a"/>
-    <circle cx="21" cy="14" r="3" fill="#2f6b3a"/>
-    <text x="31" y="18" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="700" letter-spacing="1.2">TIP</text>
-    <text x="820" y="18" text-anchor="end" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.6">OPEN METHOD ↗</text>
+    <rect x="0" y="2" width="2.5" height="94" rx="1.25" fill="#2a6334"/>
+    <circle cx="21" cy="14" r="3" fill="#2a6334"/>
+    <text x="31" y="18" fill="#2a6334" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="700" letter-spacing="1.2">TIP</text>
+    <text x="820" y="18" text-anchor="end" fill="#2a6334" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.6">OPEN METHOD ↗</text>
     <text x="18" y="42" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600">Reproduce the stale-memory trap vs. TIDED on your own local model</text>
     <text x="18" y="64" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">Works against any OpenAI-compatible chat endpoint (mlx_lm.server, llama-server, Ollama, vLLM) with zero third-party Python</text>
     <text x="18" y="84" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">dependencies.</text>

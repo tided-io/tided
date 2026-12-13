@@ -3,7 +3,7 @@
     <linearGradient id="leftBar" x1="0" y1="0" x2="0" y2="244" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#f28a4a"/>
       <stop offset="50%" stop-color="#c084c8"/>
-      <stop offset="100%" stop-color="#a46aa8"/>
+      <stop offset="100%" stop-color="#b87fbc"/>
     </linearGradient>
     <clipPath id="featureClip">
       <rect width="860" height="244" rx="14"/>

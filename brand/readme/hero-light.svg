@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="238" viewBox="0 0 860 238" fill="none">
   <defs>
     <linearGradient id="spec" x1="0" y1="0" x2="860" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#d9480f"/>
+      <stop offset="0%" stop-color="#b33505"/>
       <stop offset="50%" stop-color="#4a2150"/>
       <stop offset="100%" stop-color="#6c3474"/>
     </linearGradient>
@@ -99,7 +99,7 @@
     </g>
     <rect x="36.5" y="22.5" width="39" height="41" rx="9.5" stroke="#8d5d88" stroke-opacity="0.85" stroke-width="1"/>
     <text x="86" y="40" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="16" font-weight="700" letter-spacing="0.4">TIDED</text>
-    <text x="86" y="57" fill="#d9480f" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">OPEN-CORE KNOWLEDGE ENGINE  ·  LOCAL DAEMON &amp; MCP</text>
+    <text x="86" y="57" fill="#b33505" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">OPEN-CORE KNOWLEDGE ENGINE  ·  LOCAL DAEMON &amp; MCP</text>
     <text x="36" y="98" fill="#1b1523" font-family="Georgia, 'Times New Roman', serif" font-size="29" font-weight="700">Your sources, kept current.</text>
     <text x="36" y="131" fill="#1b1523" font-family="Georgia, 'Times New Roman', serif" font-size="29" font-weight="700">Served bounded.</text>
     <text x="36" y="159" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5">Declare sites, docs, feeds, and folders in tided.toml. A single</text>
@@ -107,26 +107,26 @@
 
     <g transform="translate(36, 196)">
       <rect x="0" y="0" width="129" height="24" rx="12" fill="#efeaf2" stroke="#e3e4e8"/>
-      <circle cx="14" cy="12" r="3.5" fill="#d9480f"/>
+      <circle cx="14" cy="12" r="3.5" fill="#b33505"/>
       <text x="25" y="16" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Single Go Binary</text>
       <rect x="139" y="0" width="111" height="24" rx="12" fill="#efeaf2" stroke="#e3e4e8"/>
       <circle cx="153" cy="12" r="3.5" fill="#4a2150"/>
       <text x="164" y="16" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Modular Core</text>
       <rect x="260" y="0" width="117" height="24" rx="12" fill="#efeaf2" stroke="#e3e4e8"/>
-      <circle cx="274" cy="12" r="3.5" fill="#2f6b3a"/>
+      <circle cx="274" cy="12" r="3.5" fill="#2a6334"/>
       <text x="285" y="16" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Bounded MCP</text>
     </g>
     <g transform="translate(528, 38)">
       <rect x="0" y="0" width="296" height="162" rx="12" fill="#f6f5f8" fill-opacity="0.92" stroke="#e3e4e8"/>
-      <text x="16" y="24" fill="#6a6572" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="1.2">LOCAL KEEPER LOOP</text>
+      <text x="16" y="24" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="1.2">LOCAL KEEPER LOOP</text>
       <line x1="16" y1="34" x2="280" y2="34" stroke="#e3e4e8" stroke-width="1"/>
 
       <rect x="16" y="54" width="76" height="44" rx="8" fill="#f0f1f4" stroke="#c4c6cc"/>
-      <text x="54" y="73" text-anchor="middle" fill="#d9480f" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">SOURCES</text>
+      <text x="54" y="73" text-anchor="middle" fill="#b33505" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">SOURCES</text>
       <text x="54" y="88" text-anchor="middle" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10">tided.toml</text>
 
-      <line x1="92" y1="76" x2="112" y2="76" stroke="#d9480f" stroke-width="1.5"/>
-      <polygon points="112,72 119,76 112,80" fill="#d9480f"/>
+      <line x1="92" y1="76" x2="112" y2="76" stroke="#b33505" stroke-width="1.5"/>
+      <polygon points="112,72 119,76 112,80" fill="#b33505"/>
 
       <rect x="120" y="46" width="80" height="60" rx="8" fill="#f0f1f4" stroke="url(#spec)" stroke-width="1.5"/>
       <text x="160" y="70" text-anchor="middle" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="700">KEEPER</text>
@@ -137,12 +137,12 @@
       <polygon points="218,72 225,76 218,80" fill="#6c3474"/>
 
       <rect x="226" y="54" width="54" height="44" rx="8" fill="#f0f1f4" stroke="#c4c6cc"/>
-      <text x="253" y="73" text-anchor="middle" fill="#2f6b3a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">MCP</text>
+      <text x="253" y="73" text-anchor="middle" fill="#2a6334" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600">MCP</text>
       <text x="253" y="88" text-anchor="middle" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10">bounded</text>
 
       <rect x="16" y="120" width="264" height="26" rx="6" fill="#ffffff" stroke="#e3e4e8"/>
-      <circle class="mf-status-ring" cx="30" cy="133" r="3.2" fill="none" stroke="#2f6b3a" stroke-width="1.2"/>
-      <circle cx="30" cy="133" r="3" fill="#2f6b3a"/>
+      <circle class="mf-status-ring" cx="30" cy="133" r="3.2" fill="none" stroke="#2a6334" stroke-width="1.2"/>
+      <circle cx="30" cy="133" r="3" fill="#2a6334"/>
       <text x="41" y="137" fill="#514b59" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10">sha256: verified  ·  budget: enforced</text>
     </g>
   </g>

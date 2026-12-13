@@ -27,7 +27,7 @@
     <text x="14.0" y="255" text-anchor="start" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">HTML5 lenses</text>
     <text x="216.0" y="246" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Unrequested lenses export JSON null, never 0</text>
     <rect x="706.5" y="231.5" width="99" height="21" rx="10.5" fill="#241226" stroke="#36253c"/>
-    <text x="756.0" y="246" text-anchor="middle" fill="#a46aa8" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">all | subset</text>
+    <text x="756.0" y="246" text-anchor="middle" fill="#b87fbc" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">all | subset</text>
     <line x1="0" y1="270.5" x2="820" y2="270.5" stroke="#36253c" stroke-opacity="0.55" stroke-width="1"/>
     <text x="14.0" y="294" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">tools</text>
     <text x="14.0" y="313" text-anchor="start" fill="#a79fae" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">Opt-in probes</text>

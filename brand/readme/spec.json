@@ -1,5 +1,6 @@
 {
-  "extends": "./theme.json",
+  "$schema": "https://raw.githubusercontent.com/grassclaw/markframe/main/spec.schema.json",
+  "extends": "../theme.json",
   "hero": {
     "wordmark": "TIDED",
     "eyebrow": "OPEN-CORE KNOWLEDGE ENGINE  ·  LOCAL DAEMON & MCP",
@@ -178,6 +179,17 @@
     }
   ],
   "blocks": {
+    "sec-what": {
+      "type": "section",
+      "variant": "monograph",
+      "level": 2,
+      "anchor": "what-it-does",
+      "index": "01",
+      "eyebrow": "OPEN-CORE KEEPER & BOUNDED READS",
+      "title": "What It Does",
+      "meta": "TIDED.TOML · FETCH-WORKER · MCP",
+      "accent": "cyan"
+    },
     "arch-layers": {
       "type": "diagram",
       "variant": "layers",
@@ -293,6 +305,61 @@
         { "label": "Static Targets", "value": "3 OS", "delta": "cgo=0", "detail": "macOS · Linux · Win", "accent": "blue" },
         { "label": "Token Spread", "value": "< 2 : 1", "delta": "vs 45:1", "detail": "Bounded MCP vs raw", "accent": "amber" }
       ]
+    },
+    "sec-quickstart": {
+      "type": "section",
+      "variant": "monograph",
+      "level": 2,
+      "anchor": "build-and-quick-start",
+      "index": "02",
+      "eyebrow": "STATIC GO BINARY · ZERO DEPS",
+      "title": "Build and Quick Start",
+      "meta": "GO 1.27+ · CGO_ENABLED=0",
+      "accent": "blue"
+    },
+    "sec-memory": {
+      "type": "section",
+      "variant": "monograph",
+      "level": 2,
+      "anchor": "why-bounded-reads-beat-model-memory",
+      "index": "03",
+      "eyebrow": "HARNESS PROOF · QWEN3-30B-A3B",
+      "title": "Why Bounded Reads Beat Model Memory",
+      "meta": "21/24 CORRECT · 0/24 STALE",
+      "accent": "amber"
+    },
+    "sec-status": {
+      "type": "section",
+      "variant": "monograph",
+      "level": 2,
+      "anchor": "status",
+      "index": "04",
+      "eyebrow": "DELIVERY LEDGER",
+      "title": "Status",
+      "meta": "SH HACK/CI.SH · M0–M2.7",
+      "accent": "teal"
+    },
+    "sec-layout": {
+      "type": "section",
+      "variant": "monograph",
+      "level": 2,
+      "anchor": "layout",
+      "index": "05",
+      "eyebrow": "REPOSITORY MAP",
+      "title": "Layout",
+      "meta": "DOCS · EXAMPLES · HARNESS · CMD",
+      "accent": "violet"
+    },
+    "sec-contributing": {
+      "type": "section",
+      "variant": "monograph",
+      "level": 2,
+      "anchor": "contributing",
+      "index": "06",
+      "eyebrow": "GOVERNANCE & DCO",
+      "title": "Contributing",
+      "meta": "PRIVATE PRE-LAUNCH · SH HACK/CI.SH",
+      "accent": "cyan"
     }
   },
   "attribution": false,

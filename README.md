@@ -31,7 +31,12 @@
 Working title: **TIDED**. Maintainer: veronaimars. Home: <https://tided.io>. Private while it is
 being prepared; Apache-2.0 when it goes public ([DR-003](docs/decisions/DR-003-open-source-scope-and-contracts.md)).
 
-## What it does
+<!-- markframe:block:sec-what:start -->
+<a id="what-it-does"></a>
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/section-sec-what.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/section-sec-what-light.svg"/><img src="./brand/readme/section-sec-what.svg" width="100%" alt="01 -- What It Does"/></picture>
+</p>
+<!-- markframe:block:sec-what:end -->
 
 <!-- markframe:block:arch-layers:start -->
 <p align="center">
@@ -79,7 +84,12 @@ what changed, and serves exact, bounded reads over CLI and MCP with `sha256`, `s
   sourced-facts rule beat stale model memory ([docs/user/grounded-small-models.md](docs/user/grounded-small-models.md),
   [harness/README.md](harness/README.md)).
 
-## Build and quick start
+<!-- markframe:block:sec-quickstart:start -->
+<a id="build-and-quick-start"></a>
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/section-sec-quickstart.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/section-sec-quickstart-light.svg"/><img src="./brand/readme/section-sec-quickstart.svg" width="100%" alt="02 -- Build and Quick Start"/></picture>
+</p>
+<!-- markframe:block:sec-quickstart:end -->
 
 Requires Go 1.27+ (`CGO_ENABLED=0` static build; store defaults to `$TIDED_HOME`, or
 `$HOME/Library/Application Support/tided` on macOS and `$XDG_DATA_HOME/tided` on Linux):
@@ -135,7 +145,12 @@ Attach an MCP client from inside a project directory with `tided mcp`. See
 [docs/user/quickstart.md](docs/user/quickstart.md) for HTTP, `pages`, `links`, `news`, and MCP
 examples.
 
-## Why bounded reads beat model memory
+<!-- markframe:block:sec-memory:start -->
+<a id="why-bounded-reads-beat-model-memory"></a>
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/section-sec-memory.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/section-sec-memory-light.svg"/><img src="./brand/readme/section-sec-memory.svg" width="100%" alt="03 -- Why Bounded Reads Beat Model Memory"/></picture>
+</p>
+<!-- markframe:block:sec-memory:end -->
 
 In [harness/usecases/README.md](harness/usecases/README.md), the same local model (`Qwen3-30B-A3B`
 Q4_K_M on CPU-only Linux, reasoning off) answered eight live external facts across three runs each
@@ -170,7 +185,12 @@ with truth read from the live source at run start:
 </p>
 <!-- markframe:block:grounding-tip:end -->
 
-## Status
+<!-- markframe:block:sec-status:start -->
+<a id="status"></a>
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/section-sec-status.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/section-sec-status-light.svg"/><img src="./brand/readme/section-sec-status.svg" width="100%" alt="04 -- Status"/></picture>
+</p>
+<!-- markframe:block:sec-status:end -->
 
 <!-- markframe:block:status-kpis:start -->
 <p align="center">
@@ -198,7 +218,12 @@ User guides & limitations: [docs/user/README.md](docs/user/README.md) ·
 Requirements: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) ·
 Decisions: [docs/decisions/](docs/decisions/README.md).
 
-## Layout
+<!-- markframe:block:sec-layout:start -->
+<a id="layout"></a>
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/section-sec-layout.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/section-sec-layout-light.svg"/><img src="./brand/readme/section-sec-layout.svg" width="100%" alt="05 -- Layout"/></picture>
+</p>
+<!-- markframe:block:sec-layout:end -->
 
 | Path | What |
 |---|---|
@@ -216,7 +241,12 @@ Decisions: [docs/decisions/](docs/decisions/README.md).
 | `brand/` | hammerhead mark, README SVG modules (`brand/readme/`), and icon motion studies |
 | `cmd/`, `internal/` | Go CLI, daemon, MCP server, fetcher, store, upkeep, and news packages |
 
-## Contributing
+<!-- markframe:block:sec-contributing:start -->
+<a id="contributing"></a>
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/section-sec-contributing.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/section-sec-contributing-light.svg"/><img src="./brand/readme/section-sec-contributing.svg" width="100%" alt="06 -- Contributing"/></picture>
+</p>
+<!-- markframe:block:sec-contributing:end -->
 
 Private repository; read access is by invitation. See [CONTRIBUTING.md](CONTRIBUTING.md),
 [GOVERNANCE.md](GOVERNANCE.md), [MAINTAINERS.md](MAINTAINERS.md),
@@ -227,3 +257,11 @@ licence file lands when the repository goes public ([DR-003](docs/decisions/DR-0
 
 The mascot is a hammerhead. It sees from every side, reports what it saw, and does not tell you what
 it means.
+
+---
+
+<div align="center">
+
+<sub>Visual modules rendered with [markframe](https://github.com/grassclaw/markframe)</sub>
+
+</div>
