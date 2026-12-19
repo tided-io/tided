@@ -179,7 +179,7 @@ func fetchDue(project string, force bool) error {
 			continue
 		}
 		st := store.GetState(m.Project, m.Name)
-		if !force && !store.Stale(m, st) {
+		if !force && !store.Due(m, st, time.Now()) {
 			continue
 		}
 		k := workerDedupeKeyWithState(m, st)
@@ -199,7 +199,7 @@ func fetchDue(project string, force bool) error {
 			failures = append(failures, fmt.Errorf("%s/%s: retry deferred until %s", m.Project, m.Name, st.NextAttempt.Format(time.RFC3339)))
 			continue
 		}
-		if !force && !store.Stale(m, st) {
+		if !force && !store.Due(m, st, time.Now()) {
 			continue
 		}
 		var changed bool
