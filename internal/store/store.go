@@ -111,27 +111,14 @@ func moduleDir(project, name string) string {
 	return filepath.Join(Root(), "modules", project, name)
 }
 
+// writeJSON replaces path atomically (WriteFileAtomic). It does not lock: callers that read,
+// modify and write a shared file hold its lock around the whole cycle (see updateState).
 func writeJSON(path string, v any) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	b, err := json.MarshalIndent(v, "", " ")
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".pending-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(b); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
+	return WriteFileAtomic(path, b, 0o600)
 }
 
 func readJSON(path string, v any) error {
@@ -290,17 +277,34 @@ func putState(project, name string, s State) error {
 	return writeJSON(filepath.Join(moduleDir(project, name), "state.json"), s)
 }
 
+// updateState runs one read/modify/write cycle of a module's state.json under its state.lock, so
+// the daemon, MCP servers and the CLI do not lose each other's updates. fn reports whether to
+// write. state.lock is separate from LockModule's refresh.lock and is always taken last.
+func updateState(project, name string, fn func(s *State) bool) error {
+	unlock, err := LockPath(filepath.Join(moduleDir(project, name), "state.lock"))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	s := GetState(project, name)
+	if !fn(&s) {
+		return nil
+	}
+	return putState(project, name, s)
+}
+
 // RecordAttempt notes a fetch attempt; err != nil appends to the error list (kept to the last 5).
 func RecordAttempt(project, name string, err error) {
-	s := GetState(project, name)
-	s.LastAttempt = time.Now().UTC()
-	if err != nil {
-		s.Errors = append(s.Errors, time.Now().UTC().Format(time.RFC3339)+" "+err.Error())
-		if len(s.Errors) > 5 {
-			s.Errors = s.Errors[len(s.Errors)-5:]
+	_ = updateState(project, name, func(s *State) bool {
+		s.LastAttempt = time.Now().UTC()
+		if err != nil {
+			s.Errors = append(s.Errors, time.Now().UTC().Format(time.RFC3339)+" "+err.Error())
+			if len(s.Errors) > 5 {
+				s.Errors = s.Errors[len(s.Errors)-5:]
+			}
 		}
-	}
-	_ = putState(project, name, s)
+		return true
+	})
 }
 
 // Put stores a fetched version of a single-path module (path "index").
@@ -319,7 +323,6 @@ func PutFiles(project, name string, files []File) (changed bool, err error) {
 // conditional-GET validators (ETag and Last-Modified) returned by the origin.
 func PutFilesWithValidators(project, name string, files []File, etag, lastModified string) (changed bool, err error) {
 	now := time.Now().UTC()
-	s := GetState(project, name)
 	prev, _ := latestIndex(project, name)
 	idx := index{Paths: map[string]entry{}}
 	blobs := map[string][]byte{}
@@ -363,17 +366,21 @@ func PutFilesWithValidators(project, name string, files []File, etag, lastModifi
 		if err := os.Rename(vdir, final); err != nil {
 			return false, err
 		}
-		s.Versions++
-		if prev != nil {
-			s.ChangedSince = now
-		}
 	}
-	s.NextAttempt = time.Time{}
-	s.LastAttempt, s.LastSuccess, s.FreshAsOf = now, now, now
-	s.Errors = nil
-	s.ETag = strings.TrimSpace(etag)
-	s.LastModified = strings.TrimSpace(lastModified)
-	return changed, putState(project, name, s)
+	return changed, updateState(project, name, func(s *State) bool {
+		if changed {
+			s.Versions++
+			if prev != nil {
+				s.ChangedSince = now
+			}
+		}
+		s.NextAttempt = time.Time{}
+		s.LastAttempt, s.LastSuccess, s.FreshAsOf = now, now, now
+		s.Errors = nil
+		s.ETag = strings.TrimSpace(etag)
+		s.LastModified = strings.TrimSpace(lastModified)
+		return true
+	})
 }
 
 // TouchNotModified records a successful HTTP 304 Not Modified conditional poll against an existing
@@ -383,26 +390,29 @@ func PutFilesWithValidators(project, name string, files []File, etag, lastModifi
 func TouchNotModified(project, name, etag, lastModified string) error {
 	prev, _ := latestIndex(project, name)
 	if prev == nil || len(prev.Paths) == 0 {
-		s := GetState(project, name)
-		if s.ETag != "" || s.LastModified != "" {
+		_ = updateState(project, name, func(s *State) bool {
+			if s.ETag == "" && s.LastModified == "" {
+				return false
+			}
 			s.ETag = ""
 			s.LastModified = ""
-			_ = putState(project, name, s)
-		}
+			return true
+		})
 		return fmt.Errorf("module %s/%s received 304 Not Modified without a stored baseline snapshot", project, name)
 	}
 	now := time.Now().UTC()
-	s := GetState(project, name)
-	s.NextAttempt = time.Time{}
-	s.LastAttempt, s.LastSuccess, s.FreshAsOf = now, now, now
-	s.Errors = nil
-	if v := strings.TrimSpace(etag); v != "" {
-		s.ETag = v
-	}
-	if v := strings.TrimSpace(lastModified); v != "" {
-		s.LastModified = v
-	}
-	return putState(project, name, s)
+	return updateState(project, name, func(s *State) bool {
+		s.NextAttempt = time.Time{}
+		s.LastAttempt, s.LastSuccess, s.FreshAsOf = now, now, now
+		s.Errors = nil
+		if v := strings.TrimSpace(etag); v != "" {
+			s.ETag = v
+		}
+		if v := strings.TrimSpace(lastModified); v != "" {
+			s.LastModified = v
+		}
+		return true
+	})
 }
 
 // latestIndex returns the newest version's index and directory, or nil when nothing is stored.
