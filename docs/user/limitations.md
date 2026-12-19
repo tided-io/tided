@@ -57,6 +57,15 @@ unfinished phase item so readers can judge what works today versus what remains 
 - **Single-machine store only.** `tided upkeep` validates configured paths on the local machine
   and does not provide cross-device sync or automatic path-rename tracking
   ([docs/design/reference-upkeep.md](../design/reference-upkeep.md)).
+- **Concurrent processes share the store through advisory locks on a local filesystem.** The
+  daemon, any number of `tided mcp` servers, and the CLI may run at once: module `state.json`
+  and the daily budget counters are updated under an exclusive `flock(2)` lock (`state.lock` per
+  module, `counter.lock` per harness) and replaced atomically (temp file, `fsync`, rename), so
+  concurrent updates are not lost and a crash mid-write leaves the previous file intact. On
+  Windows (tier 2) the lock serialises goroutines within one process only; writes stay atomic,
+  but updates from separate processes can still be lost. The budget check before a read and the
+  charge after it are separate steps, so concurrent reads can overshoot `tokens_per_day` by the
+  reads in flight.
 - **Local CLI, daemon, MCP server, and open `fetch-worker` drivers only.** External UI clients,
   cross-device sync, and custom drivers live outside this repository and attach strictly over the
   documented wire contracts ([DR-003](../decisions/DR-003-open-source-scope-and-contracts.md)).
