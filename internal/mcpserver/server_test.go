@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -420,5 +422,64 @@ func TestMCPLayer1NonceNeutralizesPromptInjectionTags(t *testing.T) {
 	resBody, ok := envelope.UnwrapDelimited(rr.Contents[1].Text, resEnv.DelimiterID)
 	if !ok || strings.Contains(resBody, "</tided-data") {
 		t.Fatalf("resources/read Layer 1 fence invalid: ok=%v body=%q", ok, resBody)
+	}
+}
+
+func TestMCPResourceListFollowsStore(t *testing.T) {
+	t.Setenv("TIDED_HOME", t.TempDir())
+	proj := "livetest"
+	add := func(name string) {
+		t.Helper()
+		m := store.Module{Project: proj, Name: name, Source: "https://example.invalid/" + name, Schedule: "1h", Shape: "page"}
+		if err := store.Add(m); err != nil {
+			t.Fatalf("Add %s: %v", name, err)
+		}
+		if _, err := store.Put(proj, name, []byte("body of "+name+"\n"), "text/plain"); err != nil {
+			t.Fatalf("Put %s: %v", name, err)
+		}
+	}
+	uris := func(cs *mcp.ClientSession) []string {
+		t.Helper()
+		res, err := cs.ListResources(context.Background(), nil)
+		if err != nil {
+			t.Fatalf("ListResources: %v", err)
+		}
+		var out []string
+		for _, r := range res.Resources {
+			out = append(out, r.URI)
+		}
+		return out
+	}
+	has := func(list []string, want string) bool {
+		for _, u := range list {
+			if strings.HasPrefix(u, want) {
+				return true
+			}
+		}
+		return false
+	}
+
+	add("first")
+	cs, closeFn := connectInMemory(t, proj, "live-test")
+	defer closeFn()
+	if l := uris(cs); !has(l, "tided://livetest/first/") || has(l, "tided://livetest/second/") {
+		t.Fatalf("initial list = %v", l)
+	}
+
+	add("second") // added after the server started
+	l := uris(cs)
+	if !has(l, "tided://livetest/second/") {
+		t.Fatalf("module added later is missing from list: %v", l)
+	}
+	res, err := cs.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: l[len(l)-1]})
+	if err != nil || len(res.Contents) == 0 {
+		t.Fatalf("read of a late resource: %v", err)
+	}
+
+	if err := os.RemoveAll(filepath.Join(store.Root(), "modules", proj, "first")); err != nil {
+		t.Fatal(err)
+	}
+	if l := uris(cs); has(l, "tided://livetest/first/") || !has(l, "tided://livetest/second/") {
+		t.Fatalf("list after removal = %v", l)
 	}
 }
