@@ -94,20 +94,25 @@ ranks, answers or chats. The facts the design rests on:
 
 ## 3. Architecture
 
+> **Status.** `tided daemon` exists today as a foreground loop (`tided daemon [-project P] [-tick 10s]`),
+> and `tided mcp` currently reads the store directly, in process. The unix socket, the socket API,
+> the thin MCP client and the launchd agent drawn below are planned (M3) and not yet implemented;
+> see `docs/PHASES.md`.
+
 ```
 harness (Claude Code · Cursor · Codex · a local-model loop · the reference harness in harness/)
    │  MCP over stdio
    ▼
-tided mcp  ── thin client; picks the project from the working directory; no store access
-   │  unix socket  ($HOME/Library/Application Support/tided/tided.sock)
+tided mcp  ── thin client; picks the project from the working directory; no store access (planned; reads the store directly today)
+   │  unix socket  ($HOME/Library/Application Support/tided/tided.sock)  (planned, not yet implemented)
    ▼
-tided daemon  (one per machine; launchd gui/<uid>; no root at any point)
+tided daemon  (one per machine; launchd gui/<uid> (planned); no root at any point)
    ├─ manifest loader      every tided.toml the user has added; one module table, deduped by source
    ├─ scheduler            one tick per module per schedule; jitter; backoff on errors
    ├─ fetch supervisor     starts one fetcher process per fetch; kills it on timeout or crash
    ├─ store                content-addressed versions per module; fresh_as_of / changed_since
    ├─ budget               counts bytes and tokens per read, per harness, per day; refuses over ceiling
-   └─ socket API           read · list · status · add · remove, used by the CLI, the MCP client and the app
+   └─ socket API           read · list · status · add · remove, used by the CLI, the MCP client and the app (planned)
          │ pipe
          ▼
 fetcher (separate process; can fetch and parse, cannot read the store or other modules)
@@ -211,6 +216,8 @@ interval are enforced in the fetcher and configurable per module. The user agent
 daemon is and how to opt out. None of this is optional in the open engine.
 
 ### 5.6 launchd
+
+> Planned (M3, not yet implemented): there is no `tided install` or `tided uninstall` command and no launchd agent or socket today.
 
 The daemon is a per-user LaunchAgent at `$HOME/Library/LaunchAgents/io.tided.daemon.plist`, loaded with
 `launchctl bootstrap gui/<uid>` and removed with `launchctl bootout`. ✅ domains verified in `man

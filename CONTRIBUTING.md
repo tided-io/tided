@@ -1,6 +1,6 @@
 # Contributing to TIDED
 
-TIDED is currently a private repository maintained by `@veronaimars`. Read access and reviews are by invitation; licence terms take effect when the repository goes public (`docs/decisions/DR-003-open-source-scope-and-contracts.md`).
+TIDED is an open-source project licensed under [Apache-2.0](LICENSE) and maintained by `@veronaimars`. Scope and licence terms are set in `docs/decisions/DR-003-open-source-scope-and-contracts.md`.
 
 ## Local proof gate (`hack/ci.sh`)
 

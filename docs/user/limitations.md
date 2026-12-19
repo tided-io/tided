@@ -10,8 +10,9 @@ unfinished phase item so readers can judge what works today versus what remains 
   (`CGO_ENABLED=0 go build -o ./tided ./cmd/tided`). Signed/notarized macOS binaries, the
   Homebrew tap cask (`tided-io/tided`), `install.sh`, and per-user `launchd` service registration
   belong to M3 (manual fresh-VM lab gate currently `pending lab`).
-- **Private repository, no `LICENSE` yet.** Apache-2.0 (`LICENSE` and `NOTICE`) lands at public
-  launch (M6) under [DR-003](../decisions/DR-003-open-source-scope-and-contracts.md).
+- **Licence.** The repository carries the Apache-2.0 [`LICENSE`](../../LICENSE) under
+  [DR-003](../decisions/DR-003-open-source-scope-and-contracts.md). A `NOTICE` file is not yet
+  present.
 - **Platform tiers (DR-002):** macOS (`darwin/arm64`) and Linux (`linux/amd64`) are tier 1 for the
   CLI, daemon, and MCP server; Windows (`windows/amd64`) is tier 2 (compiled in `sh hack/ci.sh`,
   best-effort HTTP fetching).
@@ -34,14 +35,15 @@ unfinished phase item so readers can judge what works today versus what remains 
   `--dump-dom` limits: `robots.txt` is checked on the initial URL before browser launch, and HTTP
   4xx/5xx error pages rendered by Chrome cannot be distinguished from HTTP 200 without moving to
   CDP in a later slice ([docs/findings-m2.md](../findings-m2.md)).
+- **Per-module `driver = "..."` is implemented** (`http`, `chrome`, or an operator-installed
+  external slug, validated by `internal/fetch/driver.go`). The open driver ecosystem and module
+  registry are M5 work ([docs/design/pluggable-drivers.md](../design/pluggable-drivers.md)).
 - **Unimplemented M2 follow-ups:**
   - `R-38` environment-variable credential injection (header/query credentials resolved at fetch
     time without writing secrets to manifests, stores, logs, or envelopes) is not yet implemented.
   - Corporate-root TLS verification against a custom CA fixture has not yet been automated.
 - **Unimplemented manifest features:**
   - `shape = "repo"` (git repository shape named in R-06) is not yet implemented.
-  - `driver = "..."` per-module external driver selection in `tided.toml` is planned for M2
-    follow-up / M5 (currently overridden via `$TIDED_WORKER_BIN` for testing).
 
 ## Read path and MCP boundaries
 
