@@ -98,20 +98,27 @@ func Used(harness string, now time.Time) int {
 	return d.Tokens
 }
 
-// Charge adds tokens to the harness's counter for today.
+// Charge adds tokens to the harness's counter for today. The daemon, every MCP server and the CLI
+// may charge at once, so the read/modify/write holds the harness's counter.lock and the new count
+// replaces the file atomically; Used reads without the lock and sees the old or the new count.
 func Charge(harness string, now time.Time, tokens int) error {
 	p := counterPath(harness, now)
+	unlock, err := store.LockPath(filepath.Join(filepath.Dir(p), "counter.lock"))
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	var d day
 	if b, err := os.ReadFile(p); err == nil {
 		_ = json.Unmarshal(b, &d)
 	}
 	d.Tokens += tokens
 	d.Reads++
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	b, err := json.Marshal(d)
+	if err != nil {
 		return err
 	}
-	b, _ := json.Marshal(d)
-	return os.WriteFile(p, b, 0o644)
+	return store.WriteFileAtomic(p, b, 0o644)
 }
 
 // Decision is what a read may return under the ceilings.
