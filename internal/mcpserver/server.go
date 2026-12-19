@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -73,28 +74,19 @@ func find(project, name string) (store.Module, []byte, string, error) {
 // NewServer constructs an MCP server serving the given project's stored modules.
 func NewServer(project string) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "tided", Version: "0.1.0-dev"}, nil)
-	mods, _ := store.List(project)
-	for _, m := range mods {
-		m := m
-		paths := store.Paths(m.Project, m.Name)
-		if len(paths) == 0 {
-			paths = []string{store.Path}
+	rs := &resourceSync{srv: s, project: project, have: map[string]string{}}
+	rs.sync()
+	// The store changes while the server runs, so re-sync before answering any request that
+	// depends on the resource set. The SDK then emits notifications/resources/list_changed
+	// (debounced) to connected sessions whenever the set actually changed.
+	s.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "resources/list" || method == "resources/read" {
+				rs.sync()
+			}
+			return next(ctx, method, req)
 		}
-		for _, p := range paths {
-			p := p
-			uri := "tided://" + m.Project + "/" + m.Name + "/" + p
-			s.AddResource(&mcp.Resource{URI: uri, Name: m.Project + "/" + m.Name + "/" + p, MIMEType: "application/json",
-				Description: "stored content of " + m.Source + " wrapped in the freshness envelope"},
-				func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-					content, mime, err := store.LatestPath(m.Project, m.Name, p)
-					if err != nil {
-						return nil, mcp.ResourceNotFoundError(req.Params.URI)
-					}
-					env := envelope.ReadWithMeta(uri, m, content, mime, 0, 0, clientName(req.Session))
-					return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: "application/json", Text: env.JSON()}}}, nil
-				})
-		}
-	}
+	})
 	mcp.AddTool(s, &mcp.Tool{Name: "tided_list", Description: "List the modules TIDED keeps for this project with their source, fresh_as_of, changed_since and stale flag."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in listIn) (*mcp.CallToolResult, any, error) {
 			mods, _ := store.List(project)
@@ -145,6 +137,57 @@ func NewServer(project string) *mcp.Server {
 			return text(out), nil, nil
 		})
 	return s
+}
+
+// resourceSync keeps the server's resource list equal to the store: it adds resources for new
+// modules and paths, and removes those that are gone.
+type resourceSync struct {
+	mu      sync.Mutex
+	srv     *mcp.Server
+	project string
+	have    map[string]string // uri -> source, for what is currently registered
+}
+
+func (r *resourceSync) sync() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	mods, _ := store.List(r.project)
+	want := map[string]string{}
+	for _, m := range mods {
+		m := m
+		paths := store.Paths(m.Project, m.Name)
+		if len(paths) == 0 {
+			paths = []string{store.Path}
+		}
+		for _, p := range paths {
+			p := p
+			uri := "tided://" + m.Project + "/" + m.Name + "/" + p
+			want[uri] = m.Source
+			if src, ok := r.have[uri]; ok && src == m.Source {
+				continue
+			}
+			r.srv.AddResource(&mcp.Resource{URI: uri, Name: m.Project + "/" + m.Name + "/" + p, MIMEType: "application/json",
+				Description: "stored content of " + m.Source + " wrapped in the freshness envelope"},
+				func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+					content, mime, err := store.LatestPath(m.Project, m.Name, p)
+					if err != nil {
+						return nil, mcp.ResourceNotFoundError(req.Params.URI)
+					}
+					env := envelope.ReadWithMeta(uri, m, content, mime, 0, 0, clientName(req.Session))
+					return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: "application/json", Text: env.JSON()}}}, nil
+				})
+		}
+	}
+	var gone []string
+	for uri := range r.have {
+		if _, ok := want[uri]; !ok {
+			gone = append(gone, uri)
+		}
+	}
+	if len(gone) > 0 {
+		r.srv.RemoveResources(gone...)
+	}
+	r.have = want
 }
 
 // Run serves the given project over stdio until the client disconnects.
