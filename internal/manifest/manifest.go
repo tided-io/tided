@@ -43,6 +43,7 @@ type Module struct {
 	RenderWait    string       `toml:"render_wait"`
 	Capture       string       `toml:"capture"`
 	Tools         []string     `toml:"tools"`
+	KeepVersions  *int         `toml:"keep_versions"` // nil = store.DefaultKeepVersions; set = at least 1
 }
 
 // Budget is §6.4; every key optional, defaults as in §6.1. Enforced at M1.3.
@@ -122,6 +123,14 @@ func Load(path string) (*Manifest, error) {
 		}
 		if mod.Shape == "" {
 			mod.Shape = "page"
+		}
+		if mod.KeepVersions != nil {
+			if mod.Shape == "news" {
+				return nil, fmt.Errorf("%s: module %q keep_versions does not apply to shape=news (news keeps its own bounded snapshots)", path, mod.Name)
+			}
+			if *mod.KeepVersions < 1 {
+				return nil, fmt.Errorf("%s: module %q keep_versions %d: must be at least 1", path, mod.Name, *mod.KeepVersions)
+			}
 		}
 		if mod.News != nil && mod.Shape != "news" {
 			return nil, fmt.Errorf("%s: module %q news options require shape=news", path, mod.Name)
@@ -248,6 +257,9 @@ func (m *Manifest) Apply() ([]store.Module, error) {
 			RenderWait:    mod.RenderWait,
 			Capture:       mod.Capture,
 			Tools:         mod.Tools,
+		}
+		if mod.KeepVersions != nil {
+			sm.KeepVersions = *mod.KeepVersions
 		}
 		if err := store.Add(sm); err != nil {
 			return out, err

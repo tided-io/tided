@@ -13,6 +13,10 @@ Every read over CLI (`tided read`) or MCP (`resources/read`, `tided_read`) retur
 
 Binary payloads (such as PDFs, archives, images, or invalid UTF-8) set `"binary": true`, return an empty `"content"`, set `"tokens_estimate": 0`, and preserve the exact `sha256`, `bytes`, `source`, and `content_type`.
 
+## Version retention
+
+Each changed fetch stores a complete new version of the module. `keep_versions` (per module in `tided.toml`, default `50`, minimum `1`) bounds how many stored versions are kept: after every successful fetch, changed or not, the keeper removes the oldest versions beyond the limit and never the latest. A removed version is first moved aside under a hidden name, so a concurrent read never sees a half-deleted version. Lowering `keep_versions` trims an existing store on the module's next successful fetch. The `versions` count in `tided status` and `tided_list` counts versions written since the module was added, so it can exceed `keep_versions`. `shape = "news"` does not accept `keep_versions`: it keeps its own two complete snapshots, with article revisions bounded inside each one.
+
 ## Budgets (R-14, R-15)
 
 Projects configure four optional ceilings under `[budget]` in `tided.toml`:

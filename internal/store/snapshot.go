@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -63,7 +62,7 @@ func RecordDeferredAttempt(project, name string, failure error, next time.Time) 
 }
 
 // PruneNews keeps two complete keeper snapshots. Article revision history is already
-// bounded inside each snapshot; generic module version retention is unchanged.
+// bounded inside each snapshot; news ignores keep_versions (see retention.go).
 func PruneNews(project, name string) error {
 	m, err := Get(project, name)
 	if err != nil {
@@ -72,23 +71,5 @@ func PruneNews(project, name string) error {
 	if m.Shape != "news" {
 		return errors.New("news pruning requires a news module")
 	}
-	root := filepath.Join(moduleDir(project, name), "versions")
-	dirs, err := os.ReadDir(root)
-	if err != nil {
-		return err
-	}
-	var names []string
-	for _, d := range dirs {
-		if d.IsDir() && !strings.HasPrefix(d.Name(), ".") {
-			names = append(names, d.Name())
-		}
-	}
-	sort.Strings(names)
-	for len(names) > 2 {
-		if err := os.RemoveAll(filepath.Join(root, names[0])); err != nil {
-			return err
-		}
-		names = names[1:]
-	}
-	return nil
+	return pruneVersions(project, name, newsKeepVersions)
 }

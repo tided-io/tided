@@ -49,6 +49,7 @@ type Module struct {
 	RenderWait    string       `json:"render_wait,omitempty"`    // bounded Go duration (0s..60s) for JS settle wait
 	Capture       string       `json:"capture,omitempty"`        // "" | snapshot | package | screenshot
 	Tools         []string     `json:"tools,omitempty"`          // opt-in tools: redirect_trace, screenshot
+	KeepVersions  int          `json:"keep_versions,omitempty"`  // stored versions retained; 0 = DefaultKeepVersions (§6.5)
 }
 
 type State struct {
@@ -57,7 +58,7 @@ type State struct {
 	LastSuccess  time.Time `json:"last_success"`
 	FreshAsOf    time.Time `json:"fresh_as_of"`
 	ChangedSince time.Time `json:"changed_since"` // when the content last differed from the version before it
-	Versions     int       `json:"versions"`
+	Versions     int       `json:"versions"`      // versions written since the module was added; retention does not lower it
 	Errors       []string  `json:"errors,omitempty"`
 	ETag         string    `json:"etag,omitempty"`
 	LastModified string    `json:"last_modified,omitempty"`
@@ -230,6 +231,12 @@ func Add(m Module) error {
 			return fmt.Errorf("exclude regex %q: %w", pat, err)
 		}
 	}
+	if m.KeepVersions < 0 {
+		return fmt.Errorf("keep_versions %d: must be at least 1", m.KeepVersions)
+	}
+	if m.KeepVersions != 0 && m.Shape == "news" {
+		return errors.New("keep_versions does not apply to shape=news; news keeps its own bounded snapshots")
+	}
 	if m.Shape == "news" {
 		config := news.Config{}
 		if m.News != nil {
@@ -316,7 +323,10 @@ func PutFiles(project, name string, files []File) (changed bool, err error) {
 }
 
 // PutFilesWithValidators stores a version holding every file given and persists any HTTP
-// conditional-GET validators (ETag and Last-Modified) returned by the origin.
+// conditional-GET validators (ETag and Last-Modified) returned by the origin. After the
+// state is written it applies the module's keep_versions retention (retention.go), changed
+// or not, so a store holding more versions than the limit is trimmed on the next fetch.
+// State.Versions keeps counting versions written; pruning does not lower it.
 func PutFilesWithValidators(project, name string, files []File, etag, lastModified string) (changed bool, err error) {
 	now := time.Now().UTC()
 	s := GetState(project, name)
@@ -373,7 +383,10 @@ func PutFilesWithValidators(project, name string, files []File, etag, lastModifi
 	s.Errors = nil
 	s.ETag = strings.TrimSpace(etag)
 	s.LastModified = strings.TrimSpace(lastModified)
-	return changed, putState(project, name, s)
+	if err := putState(project, name, s); err != nil {
+		return changed, err
+	}
+	return changed, pruneModule(project, name)
 }
 
 // TouchNotModified records a successful HTTP 304 Not Modified conditional poll against an existing

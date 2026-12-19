@@ -236,6 +236,7 @@ render = false                      # true needs a Chrome on the machine (§5.2)
 max_pages = 500
 include = ["^/docs/"]               # path regexes; empty = everything under source
 exclude = ["\\.pdf$"]
+keep_versions = 50                  # stored versions kept; oldest pruned after each successful fetch
 
 [[module]]
 name = "advisories"
@@ -321,7 +322,11 @@ $HOME/Library/Application Support/tided/
   budget/<harness>/<utc-day>.json
 ```
 
-Retention is per module (`keep_versions`, default 50); the daemon prunes on each successful fetch.
+Retention is per module (`keep_versions`, default 50, minimum 1); the daemon prunes the oldest
+versions beyond the limit, never the latest, after each successful stored fetch. A pruned version is
+renamed to a hidden `.trash-` directory before removal, so `index.json` of a visible version never
+points at deleted blobs. `shape = "news"` keeps its fixed two snapshots instead and rejects
+`keep_versions`. `state.json` `versions` counts versions written, not versions retained.
 
 ## 6a. Repository boundaries and open contracts
 

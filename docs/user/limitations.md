@@ -47,7 +47,10 @@ unfinished phase item so readers can judge what works today versus what remains 
 
 - **MCP `resources.subscribe` / `notifications/resources/updated` (R-13)** is not yet wired.
 - **`tokens_estimate` is an estimate**, never a tokenizer count ([docs/DESIGN.md](../DESIGN.md) §6.4; currently uncalibrated `bytes/4`).
-- **Generic `keep_versions` pruning is not yet implemented** in `internal/store` (only `shape = "news"` prunes snapshots to its bounded retention ceiling).
+- **Retained versions are full copies.** `keep_versions` (default `50`) bounds how many versions a
+  module keeps, but each stored version holds its own copy of every blob; unchanged files are not
+  yet shared between versions, so disk use grows with `keep_versions` times the module's size.
+  Retention runs after a stored fetch; an HTTP `304 Not Modified` poll does not prune.
 - **Binary artifacts are intentionally withheld from text reads:** PDFs, archives, images, and
   invalid UTF-8 (excluding `image/svg+xml`) return `"binary": true`, `"content": ""`, and
   `"tokens_estimate": 0` with exact `sha256`, `bytes`, `source`, and `content_type`.
