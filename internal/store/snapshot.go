@@ -52,14 +52,15 @@ func Files(project, name string, maxBytes int) ([]File, error) {
 
 // RecordDeferredAttempt preserves the last successful version and persists retry timing.
 func RecordDeferredAttempt(project, name string, failure error, next time.Time) error {
-	s := GetState(project, name)
-	s.LastAttempt = time.Now().UTC()
-	s.NextAttempt = next.UTC()
-	s.Errors = append(s.Errors, s.LastAttempt.Format(time.RFC3339)+" "+failure.Error())
-	if len(s.Errors) > 5 {
-		s.Errors = s.Errors[len(s.Errors)-5:]
-	}
-	return putState(project, name, s)
+	return updateState(project, name, func(s *State) bool {
+		s.LastAttempt = time.Now().UTC()
+		s.NextAttempt = next.UTC()
+		s.Errors = append(s.Errors, s.LastAttempt.Format(time.RFC3339)+" "+failure.Error())
+		if len(s.Errors) > 5 {
+			s.Errors = s.Errors[len(s.Errors)-5:]
+		}
+		return true
+	})
 }
 
 // PruneNews keeps two complete keeper snapshots. Article revision history is already
