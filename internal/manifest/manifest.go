@@ -17,6 +17,7 @@ import (
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/news"
 	"github.com/tided-io/tided/internal/pagecomp"
+	"github.com/tided-io/tided/internal/reader"
 	"github.com/tided-io/tided/internal/store"
 )
 
@@ -27,23 +28,27 @@ type Project struct {
 }
 
 type Module struct {
-	News          *news.Config `toml:"news"`
-	Name          string       `toml:"name"`
-	Source        string       `toml:"source"`
-	Schedule      string       `toml:"schedule"`
-	Shape         string       `toml:"shape"`
-	Render        bool         `toml:"render"`
-	MaxPages      int          `toml:"max_pages"`
-	HostInterval  string       `toml:"host_interval"`
-	MaxConcurrent int          `toml:"max_concurrent"`
-	Include       []string     `toml:"include"`
-	Exclude       []string     `toml:"exclude"`
-	Parsers       []string     `toml:"parsers"`
-	Driver        string       `toml:"driver"`
-	RenderWait    string       `toml:"render_wait"`
-	Capture       string       `toml:"capture"`
-	Tools         []string     `toml:"tools"`
-	KeepVersions  *int         `toml:"keep_versions"` // nil = store.DefaultKeepVersions; set = at least 1
+	News          *news.Config   `toml:"news"`
+	Name          string         `toml:"name"`
+	Source        string         `toml:"source"`
+	Schedule      string         `toml:"schedule"`
+	Shape         string         `toml:"shape"`
+	Render        bool           `toml:"render"`
+	MaxPages      int            `toml:"max_pages"`
+	HostInterval  string         `toml:"host_interval"`
+	MaxConcurrent int            `toml:"max_concurrent"`
+	Include       []string       `toml:"include"`
+	Exclude       []string       `toml:"exclude"`
+	Parsers       []string       `toml:"parsers"`
+	Driver        string         `toml:"driver"`
+	RenderWait    string         `toml:"render_wait"`
+	Capture       string         `toml:"capture"`
+	Tools         []string       `toml:"tools"`
+	KeepVersions  *int           `toml:"keep_versions"` // nil = store.DefaultKeepVersions; set = at least 1
+	Reader        string         `toml:"reader"`
+	ReaderOptions map[string]any `toml:"reader_options"`
+	KeepRaw       bool           `toml:"keep_raw"`
+	Exposure      string         `toml:"exposure"`
 }
 
 // Budget is §6.4; every key optional, defaults as in §6.1. Enforced at M1.3.
@@ -131,6 +136,35 @@ func Load(path string) (*Manifest, error) {
 			if *mod.KeepVersions < 1 {
 				return nil, fmt.Errorf("%s: module %q keep_versions %d: must be at least 1", path, mod.Name, *mod.KeepVersions)
 			}
+		}
+		if err := reader.ValidateSlug(mod.Reader); err != nil {
+			return nil, fmt.Errorf("%s: module %q: %w", path, mod.Name, err)
+		}
+		if mod.Reader != "" {
+			if mod.Shape == "folder" || mod.Shape == "news" || mod.Shape == "pages" {
+				return nil, fmt.Errorf("%s: module %q reader %q applies only to single-resource HTTP shapes", path, mod.Name, mod.Reader)
+			}
+			if mod.Capture == fetch.CapturePackage || mod.Capture == fetch.CaptureScreenshot {
+				return nil, fmt.Errorf("%s: module %q reader %q cannot be combined with capture=%s", path, mod.Name, mod.Reader, mod.Capture)
+			}
+			if fetch.IsExternalDriver(mod.Driver) {
+				return nil, fmt.Errorf("%s: module %q reader %q cannot be combined with external driver %q", path, mod.Name, mod.Reader, mod.Driver)
+			}
+		}
+		if len(mod.ReaderOptions) > 0 && mod.Reader == "" {
+			return nil, fmt.Errorf("%s: module %q reader_options requires reader to be set", path, mod.Name)
+		}
+		if mod.KeepRaw && mod.Reader == "" {
+			return nil, fmt.Errorf("%s: module %q keep_raw requires reader to be set", path, mod.Name)
+		}
+		switch mod.Exposure {
+		case "", "default":
+		case "structured":
+			if mod.Reader == "" && mod.Shape != "components" && mod.Shape != "links" && mod.Shape != "json" {
+				return nil, fmt.Errorf("%s: module %q exposure=structured requires a structured shape (components, links, json) or a reader", path, mod.Name)
+			}
+		default:
+			return nil, fmt.Errorf("%s: module %q exposure %q: want default or structured", path, mod.Name, mod.Exposure)
 		}
 		if mod.News != nil && mod.Shape != "news" {
 			return nil, fmt.Errorf("%s: module %q news options require shape=news", path, mod.Name)
@@ -257,6 +291,10 @@ func (m *Manifest) Apply() ([]store.Module, error) {
 			RenderWait:    mod.RenderWait,
 			Capture:       mod.Capture,
 			Tools:         mod.Tools,
+			Reader:        mod.Reader,
+			ReaderOptions: mod.ReaderOptions,
+			KeepRaw:       mod.KeepRaw,
+			Exposure:      mod.Exposure,
 		}
 		if mod.KeepVersions != nil {
 			sm.KeepVersions = *mod.KeepVersions
