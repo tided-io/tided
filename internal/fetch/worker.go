@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tided-io/tided/internal/reader"
 	"github.com/tided-io/tided/internal/store"
 )
 
@@ -37,23 +38,27 @@ func (l *limitedBuffer) String() string { return l.buf.String() }
 // WorkerRequest is the minimal single-module fetch task passed to the isolated fetch-worker subprocess.
 // It carries zero store paths, zero project identifiers, and zero data from other modules (R-17).
 type WorkerRequest struct {
-	Source         string   `json:"source"`
-	Shape          string   `json:"shape"`
-	MaxBytes       int      `json:"max_bytes,omitempty"`
-	HostIntervalMS int64    `json:"host_interval_ms,omitempty"`
-	MaxConcurrent  int      `json:"max_concurrent,omitempty"`
-	MaxPages       int      `json:"max_pages,omitempty"`
-	Include        []string `json:"include,omitempty"`
-	Exclude        []string `json:"exclude,omitempty"`
-	Parsers        []string `json:"parsers,omitempty"`
-	Driver         string   `json:"driver,omitempty"`
-	RenderWaitMS   int      `json:"render_wait_ms,omitempty"`
-	Capture        string   `json:"capture,omitempty"`
-	Tools          []string `json:"tools,omitempty"`
-	Render         bool     `json:"render,omitempty"`
-	BrowserPath    string   `json:"browser_path,omitempty"`
-	ETag           string   `json:"etag,omitempty"`
-	LastModified   string   `json:"last_modified,omitempty"`
+	Source         string         `json:"source"`
+	Shape          string         `json:"shape"`
+	MaxBytes       int            `json:"max_bytes,omitempty"`
+	HostIntervalMS int64          `json:"host_interval_ms,omitempty"`
+	MaxConcurrent  int            `json:"max_concurrent,omitempty"`
+	MaxPages       int            `json:"max_pages,omitempty"`
+	Include        []string       `json:"include,omitempty"`
+	Exclude        []string       `json:"exclude,omitempty"`
+	Parsers        []string       `json:"parsers,omitempty"`
+	Driver         string         `json:"driver,omitempty"`
+	RenderWaitMS   int            `json:"render_wait_ms,omitempty"`
+	Capture        string         `json:"capture,omitempty"`
+	Tools          []string       `json:"tools,omitempty"`
+	Render         bool           `json:"render,omitempty"`
+	BrowserPath    string         `json:"browser_path,omitempty"`
+	Reader         string         `json:"reader,omitempty"`
+	ReaderBin      string         `json:"reader_bin,omitempty"`
+	ReaderOptions  map[string]any `json:"reader_options,omitempty"`
+	KeepRaw        bool           `json:"keep_raw,omitempty"`
+	ETag           string         `json:"etag,omitempty"`
+	LastModified   string         `json:"last_modified,omitempty"`
 }
 
 // WorkerFile is one fetched and shaped file returned from the isolated worker subprocess.
@@ -111,6 +116,9 @@ func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) 
 	if err := ValidateCapture(req.Capture); err != nil {
 		return WorkerResponse{Error: err.Error()}
 	}
+	if err := reader.ValidateSlug(req.Reader); err != nil {
+		return WorkerResponse{Error: err.Error()}
+	}
 	tools, err := ValidateTools(req.Tools)
 	if err != nil {
 		return WorkerResponse{Error: err.Error()}
@@ -122,6 +130,17 @@ func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) 
 	}
 	if req.Shape == "pages" && (captureMode != CaptureSnapshot || len(tools) > 0) {
 		return WorkerResponse{Error: "shape=pages supports capture=snapshot without single-page tools"}
+	}
+	if req.Reader != "" {
+		if req.Shape == "pages" {
+			return WorkerResponse{Error: fmt.Sprintf("reader %q applies only to single-resource HTTP shapes", req.Reader)}
+		}
+		if captureMode == CapturePackage || captureMode == CaptureScreenshot {
+			return WorkerResponse{Error: fmt.Sprintf("reader %q cannot be combined with capture=%s", req.Reader, captureMode)}
+		}
+		if IsExternalDriver(req.Driver) {
+			return WorkerResponse{Error: fmt.Sprintf("reader %q cannot be combined with external driver %q", req.Reader, req.Driver)}
+		}
 	}
 	useRender := req.Render || strings.EqualFold(strings.TrimSpace(req.Driver), "chrome")
 
@@ -242,6 +261,45 @@ func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) 
 		}
 	}
 
+	if strings.TrimSpace(req.Reader) != "" {
+		rOut, rErr := reader.Dispatch(ctx, req.Reader, req.ReaderBin, reader.Input{
+			Bytes:    body,
+			MIMEType: ct,
+			URL:      finalURL,
+			MaxBytes: maxBytes,
+			Options:  req.ReaderOptions,
+		})
+		if rErr != nil {
+			return WorkerResponse{Error: rErr.Error()}
+		}
+		files := []WorkerFile{{Path: store.Path, Content: rOut.Text, MIMEType: rOut.MIMEType}}
+		if req.KeepRaw {
+			rawMIME := ct
+			if rawMIME == "" {
+				rawMIME = "application/octet-stream"
+			}
+			files = append(files, WorkerFile{Path: "raw", Content: body, MIMEType: rawMIME})
+		}
+		if trace != nil {
+			traceJSON, err := trace.MarshalCanonical()
+			if err != nil {
+				return WorkerResponse{Error: err.Error()}
+			}
+			files = append(files, WorkerFile{Path: "redirects.json", Content: traceJSON, MIMEType: "application/json"})
+		}
+		if len(shotBytes) > 0 {
+			files = append(files, WorkerFile{Path: "screenshot.png", Content: shotBytes, MIMEType: "image/png"})
+		}
+		return WorkerResponse{
+			Files:        files,
+			FinalURL:     finalURL,
+			ContentType:  rOut.MIMEType,
+			RawBytes:     len(body),
+			ETag:         etag,
+			LastModified: lastModified,
+		}
+	}
+
 	content, mime, err := ShapeWithContext(ctx, req.Shape, body, ct, finalURL, useRender, req.Parsers)
 	if err != nil {
 		return WorkerResponse{Error: err.Error()}
@@ -298,6 +356,19 @@ func sanitizedWorkerEnv(tmpDir string) []string {
 // If the worker crashes, exits non-zero, times out, or emits invalid JSON, RunWorker returns an
 // error without affecting the caller process or any store state (R-17).
 func RunWorker(ctx context.Context, workerBin string, req WorkerRequest) (WorkerResponse, error) {
+	if err := reader.ValidateSlug(req.Reader); err != nil {
+		return WorkerResponse{}, err
+	}
+	if req.Reader != "" && IsExternalDriver(req.Driver) {
+		return WorkerResponse{}, fmt.Errorf("reader %q cannot be combined with external driver %q", req.Reader, req.Driver)
+	}
+	if reader.IsExternal(req.Reader) && strings.TrimSpace(req.ReaderBin) == "" {
+		rbin, err := reader.ResolveExternal(req.Reader)
+		if err != nil {
+			return WorkerResponse{}, err
+		}
+		req.ReaderBin = rbin
+	}
 	if workerBin == "" {
 		if IsExternalDriver(req.Driver) {
 			resolved, err := ResolveExternalDriver(req.Driver)
@@ -378,7 +449,7 @@ func RunWorker(ctx context.Context, workerBin string, req WorkerRequest) (Worker
 		if maxOut > 128<<20 {
 			maxOut = 128 << 20
 		}
-	} else if req.Capture == CapturePackage || len(req.Tools) > 0 {
+	} else if req.Capture == CapturePackage || len(req.Tools) > 0 || req.KeepRaw {
 		maxOut = maxOut * 4
 		if maxOut > 64<<20 {
 			maxOut = 64 << 20

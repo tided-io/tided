@@ -38,6 +38,9 @@ func workerReqForModuleWithState(m store.Module, maxBytes int, st store.State) f
 		Capture:       m.Capture,
 		Tools:         m.Tools,
 		Render:        m.Render,
+		Reader:        m.Reader,
+		ReaderOptions: m.ReaderOptions,
+		KeepRaw:       m.KeepRaw,
 	}
 	if d, err := fetch.ValidateRenderWait(m.RenderWait); err == nil && d > 0 {
 		req.RenderWaitMS = int(d.Milliseconds())
@@ -94,6 +97,9 @@ func workerDedupeKeyWithState(m store.Module, st store.State) string {
 		"inc=" + strings.Join(m.Include, "\x1f"),
 		"exc=" + strings.Join(m.Exclude, "\x1f"),
 		"parsers=" + strings.Join(canonicalLowerSet(m.Parsers), "\x1f"),
+		"reader=" + m.Reader,
+		fmt.Sprintf("keep_raw=%v", m.KeepRaw),
+		"reader_opts=" + canonicalJSON(m.ReaderOptions),
 		"hasver=" + hasVer,
 		"etag=" + etag,
 		"lm=" + lm,
@@ -115,6 +121,17 @@ func canonicalLowerSet(items []string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+func canonicalJSON(v any) string {
+	if v == nil {
+		return ""
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // fetchWorkerCommand implements the isolated `tided fetch-worker` child process (R-17).
