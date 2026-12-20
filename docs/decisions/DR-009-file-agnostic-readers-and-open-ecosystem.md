@@ -102,9 +102,11 @@ type Reader interface {
 - **Shared content-addressed blob pool:** Move per-module blobs from duplicated per-version folders
   (`versions/<id>/blobs/<sha256>`) to a shared per-module pool (`blobs/<sha256>`) while keeping
   readers backward-compatible with legacy per-version `blobs/` directories during migration.
-- **Version root hash (Merkle commitment):** Each `versions/<id>/index.json` records `observed_at`
-  (`knowable_at`), sorted `paths` (`path -> {sha256, bytes, mimeType, source_as_of, ...}`), and a
-  deterministic `root_sha256` computed over the canonical sorted `path:sha256` pairs.
+- **Pure content root hash (Merkle tree commitment):** Each `versions/<id>/index.json` records
+  `observed_at` (`knowable_at`), sorted `paths` (`path -> {sha256, bytes, mimeType, source_as_of, ...}`),
+  and a deterministic `content_root_sha256` computed strictly over the canonical sorted
+  `path:sha256` content pairs (Git-tree style: identical files always produce the exact same
+  `content_root_sha256`, while timestamps and event metadata remain separate in `index.json`).
 - **Crash-safe garbage collection:** `pruneModule` (under `state.lock`) removes expired version
   directories first (via `.trash-` rename), then sweeps only blobs in `blobs/` unreferenced by any
   remaining visible or `.pending-*` `index.json`.
