@@ -14,6 +14,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/tided-io/tided/internal/envelope"
 	"github.com/tided-io/tided/internal/fetch"
