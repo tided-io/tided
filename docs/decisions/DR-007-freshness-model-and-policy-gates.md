@@ -140,10 +140,18 @@ integer and `null`-honest rows covering all five trigger modes: **first-time cat
 `knowable_age_s`, `stale_by_event`, `event_seq`, `consecutive_failures`, `silent`, `robots_outcome`,
 `fetch_outcome`, and version diff counts).
 
-Operators who install `graphula` can run deterministic 3-valued freshness, liveness, and
-materiality policies (`tided gate -graph <path>`) where unobserved dates (`null`) route explicitly
-through `unresolved` instead of guessing zero, and verdicts replay identically over historical
-`knowable_at` snapshots.
+Operators who install `graphula` (or optional `graphula-lookup` over the same `graphula/v1` JSONL
+contract) can run deterministic 3-valued freshness, liveness, and materiality policies
+(`tided gate -graph <path>`) with zero compile-time dependency:
+
+- **Partial-query early exit:** unobserved dates (`source_age_s = null`) route explicitly through
+  `unresolved` or prove early-exit when known coordinates already lock the verdict (skipping
+  unnecessary leaf fetches).
+- **Coarse-date uncertainty:** date-only headers (for example `YYYY-MM-DD`, representing a bounded
+  uncertainty interval) can be evaluated via box-through-cliff checks without false certainty.
+- **Triage and replay:** cliff-band ranking surfaces modules closest to a freshness threshold,
+  `v1 -> v2` atlas diffs audit policy blast radius before rollout, and verdicts replay identically
+  over historical `knowable_at` snapshots.
 
 ## Consequences
 
