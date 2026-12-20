@@ -52,20 +52,21 @@ func ExecuteWithClient(ctx context.Context, c *fetch.Client, req Request) (Repor
 	}
 
 	s := &session{
-		ctx:             runCtx,
-		client:          c,
-		req:             norm,
-		rep:             newReport(norm),
-		allowedHosts:    allowedHosts,
-		matchRE:         matchRE,
-		candByURL:       map[string]int{},
-		relocByURL:      map[string]int{},
-		apiSeen:         map[string]bool{},
-		escSeen:         map[string]bool{},
-		limitSeen:       map[string]bool{},
-		sitemapURLs:     map[string]bool{},
-		sitemapsProbed:  map[string]bool{},
-		wellKnownProbed: map[string]bool{},
+		ctx:                runCtx,
+		client:             c,
+		req:                norm,
+		rep:                newReport(norm),
+		allowedHosts:       allowedHosts,
+		matchRE:            matchRE,
+		candByURL:          map[string]int{},
+		relocByURL:         map[string]int{},
+		apiSeen:            map[string]bool{},
+		escSeen:            map[string]bool{},
+		limitSeen:          map[string]bool{},
+		sitemapURLs:        map[string]bool{},
+		sitemapsProbed:     map[string]bool{},
+		robotsSitemapsSeen: map[string]bool{},
+		wellKnownProbed:    map[string]bool{},
 	}
 
 	switch norm.Mode {
@@ -91,8 +92,10 @@ type session struct {
 	allowedHosts map[string]bool
 	matchRE      *regexp.Regexp
 
-	pagesFetched    int
-	sitemapsFetched int
+	pagesFetched       int
+	sitemapsFetched    int
+	lastSeedDelay      time.Duration
+	robotsSitemapsSeen map[string]bool
 
 	candByURL       map[string]int
 	relocByURL      map[string]int
@@ -224,16 +227,16 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 		s.rep.Robots.Outcome = rr.Outcome
 		s.rep.Robots.CrawlDelayMS = rr.CrawlDelay.Milliseconds()
 		if rr.Sitemaps != nil {
-			s.rep.Robots.Sitemaps = append([]string{}, rr.Sitemaps...)
+			for _, sm := range rr.Sitemaps {
+				s.recordRobotsSitemap(sm)
+			}
 		}
 		if err != nil {
 			s.rep.Robots.Error = err.Error()
 		}
 	} else {
 		for _, sm := range rr.Sitemaps {
-			if !containsString(s.rep.Robots.Sitemaps, sm) {
-				s.rep.Robots.Sitemaps = append(s.rep.Robots.Sitemaps, sm)
-			}
+			s.recordRobotsSitemap(sm)
 		}
 	}
 	if rr.Outcome == fetch.RobotsOutcomeHTMLNonRobots {
@@ -249,33 +252,111 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 		s.addLimit("robots_disallowed")
 	}
 
-	queue := append([]string{}, rr.Sitemaps...)
+	s.lastSeedDelay = rr.CrawlDelay
+	queue := make([]string, 0, len(rr.Sitemaps)+1)
+	queued := map[string]bool{}
+	enqueue := func(u string) {
+		if u == "" || queued[u] || s.sitemapsProbed[u] {
+			return
+		}
+		queued[u] = true
+		queue = append(queue, u)
+	}
+	for _, sm := range rr.Sitemaps {
+		enqueue(sm)
+	}
 	if len(queue) == 0 && rr.Origin != "" && s.req.MaxSitemaps > 0 {
 		// Probe conventional /sitemap.xml politely when robots.txt listed none.
-		queue = append(queue, rr.Origin+"/sitemap.xml")
+		enqueue(rr.Origin + "/sitemap.xml")
 	}
-	// Prioritize sitemaps whose path tokens match the seed URL (for example USCODE_sitemap_index.xml
-	// ahead of alphabetical BILLS/BUDGET sitemaps on large portals).
+	// Cap sitemap fetches cleanly on high Crawl-delay origins so archived CMS child sitemaps
+	// (such as Yoast post-sitemap2..N) cannot starve seed/feed discovery.
+	seedCap := s.req.MaxSitemaps
+	if rr.CrawlDelay >= 2*time.Second {
+		delayCap := 2
+		if s.req.Mode == ModeSurface {
+			delayCap = 1
+		}
+		if delayCap < seedCap {
+			seedCap = delayCap
+		}
+	}
+	// Per-request timeout accounts for Crawl-delay sleep plus a 10s network I/O allowance.
+	reqTimeout := rr.CrawlDelay + 10*time.Second
+	smPhaseCtx := s.ctx
+	smPhaseCancel := func() {}
+	if dl, ok := s.ctx.Deadline(); ok {
+		rem := time.Until(dl)
+		budget := rem / 2
+		minPhase := max(20*time.Second, reqTimeout)
+		if budget > minPhase {
+			budget = minPhase
+		}
+		if budget > time.Second {
+			smPhaseCtx, smPhaseCancel = context.WithTimeout(s.ctx, budget)
+		}
+	}
+	defer smPhaseCancel()
+
+	// Prioritize sitemaps by seed-token match, sitemap priority tier (news/post/page/index >
+	// generic > author/tag/category/attachment), and newest parsed UTC <lastmod> descending.
 	seedToks := map[string]bool{}
 	if su, perr := url.Parse(seedURL); perr == nil {
 		seedToks = splitSlugTokens(strings.Trim(su.Path, "/"))
 	}
-	if len(queue) > 1 && len(seedToks) > 0 {
+	childLastMod := map[string]time.Time{}
+	relCache := map[string]int{}
+	relOf := func(u string) int {
+		if len(seedToks) == 0 {
+			return 0
+		}
+		if v, ok := relCache[u]; ok {
+			return v
+		}
+		v := sitemapRelevance(u, seedToks)
+		relCache[u] = v
+		return v
+	}
+	sortQueue := func() {
+		if len(queue) <= 1 {
+			return
+		}
 		sort.SliceStable(queue, func(i, j int) bool {
-			si, sj := sitemapRelevance(queue[i], seedToks), sitemapRelevance(queue[j], seedToks)
-			if si != sj {
-				return si > sj
+			qi, qj := queue[i], queue[j]
+			if len(seedToks) > 0 {
+				si, sj := relOf(qi), relOf(qj)
+				if si != sj {
+					return si > sj
+				}
 			}
-			return queue[i] < queue[j]
+			ti, tj := sitemapKindRank(qi), sitemapKindRank(qj)
+			if ti != tj {
+				return ti < tj
+			}
+			li, lj := childLastMod[qi], childLastMod[qj]
+			if !li.Equal(lj) {
+				return li.After(lj)
+			}
+			return qi < qj
 		})
 	}
+	sortQueue()
+	seedFetched := 0
 	for len(queue) > 0 {
 		if s.ctx.Err() != nil {
 			s.addLimit("timeout")
 			break
 		}
+		if smPhaseCtx.Err() != nil {
+			s.addLimit("sitemap_phase_timeout")
+			break
+		}
 		if s.sitemapsFetched >= s.req.MaxSitemaps {
 			s.addLimit("max_sitemaps")
+			break
+		}
+		if seedFetched >= seedCap {
+			s.addLimit("sitemap_crawl_delay_capped")
 			break
 		}
 		smURL := queue[0]
@@ -289,15 +370,27 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 			continue
 		}
 		s.sitemapsFetched++
-		res, err := s.client.Probe(s.ctx, smURL, s.req.MaxBytes, false)
-		if err != nil || res.StatusCode < 200 || res.StatusCode >= 300 {
+		seedFetched++
+		reqCtx, reqCancel := context.WithTimeout(smPhaseCtx, reqTimeout)
+		res, err := s.client.Probe(reqCtx, smURL, s.req.MaxBytes, false)
+		reqTimedOut := reqCtx.Err() != nil
+		reqCancel()
+		if err != nil {
+			if s.ctx.Err() != nil {
+				s.addLimit("timeout")
+				break
+			}
+			if smPhaseCtx.Err() != nil || reqTimedOut {
+				s.addLimit("sitemap_phase_timeout")
+			}
+			continue
+		}
+		if res.StatusCode < 200 || res.StatusCode >= 300 {
 			continue
 		}
 		parsed := parseSitemapXML(res.Body, 2000)
 		if len(parsed.URLs) > 0 || len(parsed.ChildSitemaps) > 0 {
-			if !containsString(s.rep.Robots.Sitemaps, smURL) {
-				s.rep.Robots.Sitemaps = append(s.rep.Robots.Sitemaps, smURL)
-			}
+			s.recordRobotsSitemap(smURL)
 			s.addCandidate(Candidate{
 				URL:                   smURL,
 				Kind:                  "sitemap",
@@ -311,10 +404,15 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 			})
 		}
 		for _, child := range parsed.ChildSitemaps {
-			if !s.sitemapsProbed[child] {
-				queue = append(queue, child)
+			if lmStr := parsed.ChildLastMod[child]; lmStr != "" {
+				if ts, ok := parseSitemapLastMod(lmStr); ok {
+					childLastMod[child] = ts
+				}
 			}
+			s.recordRobotsSitemap(child)
+			enqueue(child)
 		}
+		sortQueue()
 		for _, u := range parsed.URLs {
 			s.sitemapURLs[u] = true
 		}
@@ -582,14 +680,29 @@ func (s *session) runSurfaceSeed(seed string, primary bool) error {
 	hints := extractAPIHints(doc, res.Body, res.FinalURL, s.hostAllowed)
 	s.addAPIHints(hints)
 
-	// Probe discovered <link rel="alternate"> feeds within budget.
+	// Probe discovered <link rel="alternate"> feeds prioritized by primary feed rank first.
+	alts := append([]htmlAltLink{}, meta.Alternates...)
+	sort.SliceStable(alts, func(i, j int) bool {
+		ri, rj := feedCandidateRank(alts[i].URL, alts[i].Title), feedCandidateRank(alts[j].URL, alts[j].Title)
+		if ri != rj {
+			return ri < rj
+		}
+		return alts[i].URL < alts[j].URL
+	})
 	discoveredFeeds := 0
-	for _, alt := range meta.Alternates {
+	for _, alt := range alts {
 		if !s.urlAllowed(alt.URL) {
+			continue
+		}
+		// Under high Crawl-delay, skip low-priority comment feeds once a primary feed is already verified.
+		if s.lastSeedDelay >= 2*time.Second && discoveredFeeds > 0 && feedCandidateRank(alt.URL, alt.Title) >= 2 {
 			continue
 		}
 		altRes, ok, aerr := s.probePage(alt.URL, false)
 		if aerr != nil || !ok || altRes.StatusCode < 200 || altRes.StatusCode >= 300 {
+			continue
+		}
+		if !isFeedContent(altRes.ContentType, altRes.Body) {
 			continue
 		}
 		discoveredFeeds++
@@ -661,8 +774,9 @@ func (s *session) runSurfaceSeed(seed string, primary bool) error {
 		})
 	}
 
-	// Probe optional well-known machine-readable surfaces once per origin if page budget allows.
-	if seedOrigin != "" && !s.wellKnownProbed[seedOrigin] && s.pagesFetched+3 <= s.req.MaxPages {
+	// Probe optional well-known machine-readable surfaces once per origin if page budget allows
+	// and the origin does not impose a heavy Crawl-delay (where 3 speculative probes burn 6-30s+).
+	if seedOrigin != "" && !s.wellKnownProbed[seedOrigin] && s.pagesFetched+3 <= s.req.MaxPages && s.lastSeedDelay < 2*time.Second {
 		s.wellKnownProbed[seedOrigin] = true
 		for _, wk := range []struct {
 			path  string
@@ -1247,11 +1361,16 @@ func (s *session) finalize() {
 	sort.Strings(s.rep.EscalationHints)
 	sort.Strings(s.rep.LimitsHit)
 	sort.Slice(s.rep.Candidates, func(i, j int) bool {
-		ri, rj := candidateKindRank(s.rep.Candidates[i].Kind), candidateKindRank(s.rep.Candidates[j].Kind)
+		ci, cj := s.rep.Candidates[i], s.rep.Candidates[j]
+		ri, rj := candidateKindRank(ci.Kind), candidateKindRank(cj.Kind)
 		if ri != rj {
 			return ri < rj
 		}
-		return s.rep.Candidates[i].URL < s.rep.Candidates[j].URL
+		si, sj := candidateSubRank(ci), candidateSubRank(cj)
+		if si != sj {
+			return si < sj
+		}
+		return ci.URL < cj.URL
 	})
 	sort.Slice(s.rep.RelocationCandidates, func(i, j int) bool {
 		if s.rep.RelocationCandidates[i].Score != s.rep.RelocationCandidates[j].Score {
@@ -1301,13 +1420,131 @@ func candidateKindRank(kind string) int {
 	}
 }
 
+func candidateSubRank(c Candidate) int {
+	switch c.Kind {
+	case "feed":
+		return feedCandidateRank(c.URL, c.Title)
+	case "sitemap":
+		return sitemapKindRank(c.URL)
+	default:
+		return 0
+	}
+}
+
+// feedCandidateRank ranks primary site syndication feeds (0) ahead of topical/podcast sub-feeds (1)
+// and comment feeds (2) so WordPress /comments/feed/ never outranks /feed/.
+func feedCandidateRank(rawURL, title string) int {
+	lowURL := strings.ToLower(rawURL)
+	lowTitle := strings.ToLower(title)
+	if strings.Contains(lowURL, "/comments/feed") || strings.Contains(lowURL, "/comments.xml") ||
+		strings.Contains(lowURL, "feed=comments") || strings.Contains(lowTitle, "comments feed") ||
+		strings.Contains(lowTitle, "comment feed") {
+		return 2
+	}
+	u, err := url.Parse(lowURL)
+	if err == nil {
+		p := strings.TrimSuffix(u.Path, "/")
+		if strings.Contains(p, "/podcast") || strings.Contains(p, "/category/") || strings.Contains(p, "/tag/") || strings.Contains(p, "/author/") {
+			return 1
+		}
+		switch p {
+		case "/feed", "/rss", "/rss.xml", "/feed.xml", "/atom.xml", "/index.xml", "/feed.json", "/rss/index.xml":
+			return 0
+		}
+		if strings.HasPrefix(p, "/rss/") || strings.HasPrefix(p, "/feeds/") {
+			return 0
+		}
+	}
+	return 1
+}
+
+// sitemapKindRank ranks high-signal sitemaps (index, news, post, article, page, root sitemap.xml = 0)
+// ahead of general sitemaps (1) and low-signal CMS taxonomy/media sitemaps (author, tag, category, attachment = 2).
+func sitemapKindRank(rawURL string) int {
+	low := strings.ToLower(rawURL)
+	p := low
+	if u, err := url.Parse(low); err == nil {
+		p = u.Path
+	}
+	for _, lowSig := range []string{
+		"author-sitemap", "tag-sitemap", "post_tag-sitemap", "category-sitemap",
+		"attachment-sitemap", "media-sitemap", "audio-sitemap", "video-sitemap", "image-sitemap",
+		"local-sitemap", "product_tag-sitemap", "wp-sitemap-taxonomies-", "wp-sitemap-users-",
+	} {
+		if strings.Contains(p, lowSig) {
+			return 2
+		}
+	}
+	if strings.HasSuffix(p, "/sitemap.xml") || strings.HasSuffix(p, "/wp-sitemap.xml") {
+		return 0
+	}
+	for _, highSig := range []string{
+		"sitemap_index", "sitemap-index", "news-sitemap", "post-sitemap",
+		"article-sitemap", "page-sitemap", "wp-sitemap-posts-",
+	} {
+		if strings.Contains(p, highSig) {
+			return 0
+		}
+	}
+	return 1
+}
+
+const maxRobotsSitemapsInventory = 500
+
+func (s *session) recordRobotsSitemap(smURL string) {
+	if smURL == "" || s.robotsSitemapsSeen[smURL] {
+		return
+	}
+	if len(s.rep.Robots.Sitemaps) >= maxRobotsSitemapsInventory {
+		s.addLimit("sitemap_inventory_capped")
+		return
+	}
+	s.robotsSitemapsSeen[smURL] = true
+	s.rep.Robots.Sitemaps = append(s.rep.Robots.Sitemaps, smURL)
+}
+
+var sitemapDateLayouts = []string{
+	time.RFC3339Nano,
+	time.RFC3339,
+	"2006-01-02T15:04Z07:00",
+	"2006-01-02",
+	"2006-01",
+	"2006",
+}
+
+func parseSitemapLastMod(raw string) (time.Time, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}, false
+	}
+	for _, layout := range sitemapDateLayouts {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.UTC(), true
+		}
+	}
+	return time.Time{}, false
+}
+
 func isFeedContent(ct string, body []byte) bool {
 	low := strings.ToLower(ct)
+	head := strings.ToLower(string(body[:minInt(len(body), 2048)]))
 	if strings.Contains(low, "rss") || strings.Contains(low, "atom") || strings.Contains(low, "feed+json") {
 		return true
 	}
-	head := strings.ToLower(string(body[:minInt(len(body), 512)]))
-	return strings.Contains(head, "<rss") || strings.Contains(head, "<feed")
+	if strings.Contains(low, "rdf+xml") || strings.Contains(head, "<rdf:rdf") {
+		if strings.Contains(head, "purl.org/rss/") || strings.Contains(head, "<channel") {
+			return true
+		}
+	}
+	if strings.Contains(head, "<rss") || strings.Contains(head, "<feed") || strings.Contains(head, "<atom:feed") {
+		return true
+	}
+	if strings.Contains(low, "json") || strings.HasPrefix(strings.TrimSpace(head), "{") {
+		if strings.Contains(head, "https://jsonfeed.org/version/") || strings.Contains(head, "http://jsonfeed.org/version/") {
+			return true
+		}
+	}
+	return false
 }
 
 func digestHex(b []byte) string {

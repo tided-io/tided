@@ -120,10 +120,19 @@ func extractHTMLDiscoveryMeta(body []byte, pageURL string) htmlDiscoveryMeta {
 					}
 					if hasToken(rels, "alternate") {
 						kind := ""
+						lowURL := strings.ToLower(resolved)
+						lowTitle := strings.ToLower(title)
+						isOEmbed := strings.Contains(typ, "oembed") || strings.Contains(lowURL, "/wp-json/oembed")
+						isNonFeedMeta := strings.Contains(typ, "opensearch") || strings.Contains(typ, "rsd+xml") ||
+							strings.Contains(typ, "html") || strings.Contains(lowURL, "/wp-json/wp/v2/")
 						switch {
-						case strings.Contains(typ, "rss") || strings.Contains(typ, "atom") || strings.Contains(typ, "feed+json"):
+						case isOEmbed || isNonFeedMeta:
+							kind = ""
+						case strings.Contains(typ, "rss") || strings.Contains(typ, "atom") || strings.Contains(typ, "feed+json") || strings.Contains(typ, "rdf+xml"):
 							kind = "feed"
-						case strings.Contains(typ, "application/json") || strings.Contains(typ, "xml"):
+						case strings.Contains(typ, "json") && (strings.Contains(lowURL, "feed") || strings.Contains(lowTitle, "feed")):
+							kind = "feed"
+						case strings.Contains(typ, "xml") && (strings.Contains(lowURL, "feed") || strings.Contains(lowURL, "rss") || strings.Contains(lowURL, "atom") || strings.HasSuffix(lowURL, "/index.xml") || strings.Contains(lowTitle, "feed") || strings.Contains(lowTitle, "rss") || strings.Contains(lowTitle, "atom")):
 							kind = "feed"
 						}
 						if kind != "" && !seenAlt[resolved] {
@@ -256,6 +265,7 @@ func resolveHTTP(base *url.URL, raw string) string {
 
 type sitemapParsed struct {
 	ChildSitemaps []string
+	ChildLastMod  map[string]string
 	URLs          []string
 }
 
@@ -265,11 +275,13 @@ func parseSitemapXML(body []byte, maxEntries int) sitemapParsed {
 		maxEntries = 2000
 	}
 	dec := xml.NewDecoder(bytes.NewReader(body))
-	var res sitemapParsed
+	res := sitemapParsed{ChildLastMod: map[string]string{}}
 	seenSM := map[string]bool{}
 	seenURL := map[string]bool{}
 	inSitemap := false
 	inURL := false
+	curSitemapLoc := ""
+	curSitemapMod := ""
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
@@ -284,6 +296,8 @@ func parseSitemapXML(body []byte, maxEntries int) sitemapParsed {
 			switch local {
 			case "sitemap":
 				inSitemap = true
+				curSitemapLoc = ""
+				curSitemapMod = ""
 			case "url":
 				inURL = true
 			case "loc":
@@ -299,6 +313,7 @@ func parseSitemapXML(body []byte, maxEntries int) sitemapParsed {
 					continue
 				}
 				if inSitemap {
+					curSitemapLoc = norm
 					if !seenSM[norm] && len(res.ChildSitemaps) < maxEntries {
 						seenSM[norm] = true
 						res.ChildSitemaps = append(res.ChildSitemaps, norm)
@@ -309,11 +324,25 @@ func parseSitemapXML(body []byte, maxEntries int) sitemapParsed {
 						res.URLs = append(res.URLs, norm)
 					}
 				}
+			case "lastmod":
+				if !inSitemap {
+					continue
+				}
+				var lm string
+				if err := dec.DecodeElement(&lm, &el); err != nil {
+					continue
+				}
+				curSitemapMod = strings.TrimSpace(lm)
 			}
 		case xml.EndElement:
 			switch strings.ToLower(el.Name.Local) {
 			case "sitemap":
+				if curSitemapLoc != "" && curSitemapMod != "" && seenSM[curSitemapLoc] {
+					res.ChildLastMod[curSitemapLoc] = curSitemapMod
+				}
 				inSitemap = false
+				curSitemapLoc = ""
+				curSitemapMod = ""
 			case "url":
 				inURL = false
 			}

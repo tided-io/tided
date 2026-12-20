@@ -585,3 +585,162 @@ func TestDiscoverProbeAtomicAndRobotsOutcomes(t *testing.T) {
 		t.Fatalf("expected explicit_disallow, got %+v", repDis.Robots)
 	}
 }
+
+func TestWordPressOEmbedExclusionFeedRankingAndYoastSitemaps(t *testing.T) {
+	hits := map[string]int{}
+	c := newTestFetchClient(func(req *http.Request) (*http.Response, error) {
+		k := req.URL.Host + req.URL.Path
+		hits[k]++
+		switch k {
+		case "wp.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\nSitemap: https://wp.invalid/sitemap_index.xml\n", nil), nil
+		case "wp.invalid/sitemap_index.xml":
+			// Non-vacuous <lastmod> check: post-sitemap2.xml (14:00-05:00 == 19:00Z) is newer than
+			// post-sitemap.xml (17:00Z) despite sorting alphabetically AFTER it, and "unknown" garbage
+			// must never outrank parsed ISO dates.
+			return mkResp(200, "application/xml", `<sitemapindex>
+  <sitemap><loc>https://wp.invalid/author-sitemap.xml</loc><lastmod>2026-12-19T00:00:00Z</lastmod></sitemap>
+  <sitemap><loc>https://wp.invalid/post-sitemap.xml</loc><lastmod>2026-12-18T17:00:00Z</lastmod></sitemap>
+  <sitemap><loc>https://wp.invalid/post-sitemap2.xml</loc><lastmod>2026-12-18T14:00:00-05:00</lastmod></sitemap>
+  <sitemap><loc>https://wp.invalid/post-sitemap3.xml</loc><lastmod>unknown</lastmod></sitemap>
+</sitemapindex>`, nil), nil
+		case "wp.invalid/post-sitemap2.xml":
+			return mkResp(200, "application/xml", `<urlset><url><loc>https://wp.invalid/2026/latest</loc></url></urlset>`, nil), nil
+		case "wp.invalid/post-sitemap.xml":
+			return mkResp(200, "application/xml", `<urlset><url><loc>https://wp.invalid/2026/older</loc></url></urlset>`, nil), nil
+		case "wp.invalid/":
+			html := `<!doctype html><html><head>
+<title>WP News</title>
+<link rel="alternate" type="application/rss+xml" title="WP News &raquo; Comments Feed" href="/comments/feed/" />
+<link rel="alternate" type="application/rss+xml" title="WP News &raquo; Feed" href="/feed/" />
+<link rel="alternate" type="application/json" title="WP JSON Feed" href="/feed.json" />
+<link rel="alternate" type="application/rdf+xml" title="WP RDF Feed" href="/rdf.xml" />
+<link rel="alternate" type="application/rss+xml" title="Broken HTML Feed" href="/broken-feed" />
+<link rel="alternate" type="application/xhtml+xml" title="XHTML Feed Page" href="/feed-page" />
+<link rel="alternate" type="application/json+oembed" href="/wp-json/oembed/1.0/embed?url=https%3A%2F%2Fwp.invalid%2F" />
+<link rel="alternate" type="text/xml+oembed" href="/wp-json/oembed/1.0/embed?url=https%3A%2F%2Fwp.invalid%2F&amp;format=xml" />
+<link rel="alternate" type="application/json" href="/wp-json/wp/v2/pages/1" />
+</head><body><main><p>Real editorial news content for WP News.</p></main></body></html>`
+			return mkResp(200, "text/html", html, nil), nil
+		case "wp.invalid/feed/":
+			return mkResp(200, "application/rss+xml", `<rss version="2.0"><channel><title>Main</title></channel></rss>`, nil), nil
+		case "wp.invalid/comments/feed/":
+			return mkResp(200, "application/rss+xml", `<rss version="2.0"><channel><title>Comments</title></channel></rss>`, nil), nil
+		case "wp.invalid/feed.json":
+			return mkResp(200, "application/json", `{"version":"https://jsonfeed.org/version/1.1","title":"WP JSON Feed","items":[]}`, nil), nil
+		case "wp.invalid/rdf.xml":
+			return mkResp(200, "application/rdf+xml", `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/"><channel><title>RDF</title></channel></rdf:RDF>`, nil), nil
+		case "wp.invalid/broken-feed":
+			return mkResp(200, "text/html", `<html><body>not actually a feed</body></html>`, nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+
+	// 1. WordPress site: oEmbed/wp-json/xhtml/HTML-masquerade excluded; /feed/ + /feed.json + /rdf.xml kept;
+	// /feed/ ranks #1 ahead of /comments/feed/; freshest UTC post-sitemap2.xml beats post-sitemap.xml,
+	// post-sitemap3.xml ("unknown"), and author-sitemap.xml under MaxSitemaps=2.
+	rep, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://wp.invalid/"},
+		MaxSitemaps: 2,
+	})
+	if err != nil {
+		t.Fatalf("surface wp.invalid: %v", err)
+	}
+	var feeds []string
+	feedSet := map[string]bool{}
+	for _, cand := range rep.Candidates {
+		if strings.Contains(cand.URL, "oembed") || strings.Contains(cand.URL, "/wp-json/wp/v2/") ||
+			strings.HasSuffix(cand.URL, "/broken-feed") || strings.HasSuffix(cand.URL, "/feed-page") {
+			t.Fatalf("non-feed URL leaked as candidate: %+v", cand)
+		}
+		if cand.Kind == "feed" {
+			feeds = append(feeds, cand.URL)
+			feedSet[cand.URL] = true
+		}
+	}
+	if len(feeds) != 4 {
+		t.Fatalf("expected 4 valid feeds (/feed.json, /feed/, /rdf.xml, /comments/feed/), got %v", feeds)
+	}
+	// Primary site feeds (/feed/, /feed.json) must rank ahead of general (/rdf.xml) and comment (/comments/feed/) feeds.
+	if !(feeds[0] == "https://wp.invalid/feed.json" && feeds[1] == "https://wp.invalid/feed/") &&
+		!(feeds[0] == "https://wp.invalid/feed/" && feeds[1] == "https://wp.invalid/feed.json") {
+		t.Fatalf("expected primary site feeds (/feed/, /feed.json) in top 2, got feeds=%v", feeds)
+	}
+	if feeds[2] != "https://wp.invalid/rdf.xml" || feeds[3] != "https://wp.invalid/comments/feed/" {
+		t.Fatalf("expected /rdf.xml ranked ahead of /comments/feed/, got feeds=%v", feeds)
+	}
+	if !feedSet["https://wp.invalid/feed.json"] || !feedSet["https://wp.invalid/rdf.xml"] {
+		t.Fatalf("expected JSON Feed (application/json) and RSS 1.0 RDF accepted, got feeds=%v", feeds)
+	}
+	if hits["wp.invalid/post-sitemap2.xml"] != 1 || hits["wp.invalid/post-sitemap.xml"] != 0 ||
+		hits["wp.invalid/post-sitemap3.xml"] != 0 || hits["wp.invalid/author-sitemap.xml"] != 0 {
+		t.Fatalf("expected UTC-freshest post-sitemap2.xml prioritized, got hits=%v", hits)
+	}
+	if len(rep.Robots.Sitemaps) != 5 {
+		t.Fatalf("expected all 5 sitemaps recorded in inventory, got %v", rep.Robots.Sitemaps)
+	}
+
+	// Verify namespaced <atom:feed> detection directly.
+	if !isFeedContent("application/xml", []byte(`<?xml version="1.0"?><atom:feed xmlns:atom="http://www.w3.org/2005/Atom"></atom:feed>`)) {
+		t.Fatal("expected namespaced <atom:feed> accepted by isFeedContent")
+	}
+
+	// 2. Crawl-delay: 12s origin in ModeSurface must NOT expire reqCtx during the 12s sleep,
+	// caps child sitemap fetches to 1 (index only), and skips comment-feed probe.
+	cDelay := newTestFetchClient(func(req *http.Request) (*http.Response, error) {
+		k := req.URL.Host + req.URL.Path
+		hits[k]++
+		switch k {
+		case "delay.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nCrawl-delay: 12\nAllow: /\nSitemap: https://delay.invalid/sitemap_index.xml\n", nil), nil
+		case "delay.invalid/sitemap_index.xml":
+			return mkResp(200, "application/xml", `<sitemapindex>
+  <sitemap><loc>https://delay.invalid/post-sitemap.xml</loc><lastmod>2026-12-18T00:00:00Z</lastmod></sitemap>
+  <sitemap><loc>https://delay.invalid/post-sitemap2.xml</loc><lastmod>2024-04-21T00:00:00Z</lastmod></sitemap>
+</sitemapindex>`, nil), nil
+		case "delay.invalid/":
+			html := `<!doctype html><html><head>
+<link rel="alternate" type="application/rss+xml" title="Delay Comments Feed" href="/comments/feed/" />
+<link rel="alternate" type="application/rss+xml" title="Delay Feed" href="/feed/" />
+</head><body><main><p>Delay site content with enough body text.</p></main></body></html>`
+			return mkResp(200, "text/html", html, nil), nil
+		case "delay.invalid/feed/":
+			return mkResp(200, "application/rss+xml", `<rss version="2.0"><channel><title>Delay</title></channel></rss>`, nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+	// Enforce realistic context-deadline check against Crawl-delay sleep (fails if reqCtx < 12s!).
+	cDelay.Sleep = func(ctx context.Context, d time.Duration) error {
+		if dl, ok := ctx.Deadline(); ok && time.Until(dl) < d {
+			return context.DeadlineExceeded
+		}
+		return nil
+	}
+	repDelay, err := ExecuteWithClient(context.Background(), cDelay, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://delay.invalid/"},
+		MaxSitemaps: 10,
+		TimeoutMS:   60000,
+	})
+	if err != nil {
+		t.Fatalf("surface delay.invalid: %v", err)
+	}
+	if hits["delay.invalid/sitemap_index.xml"] != 1 {
+		t.Fatalf("sitemap_index.xml was killed by reqCtx during 12s Crawl-delay sleep: hits=%v", hits)
+	}
+	if hits["delay.invalid/post-sitemap.xml"] != 0 || hits["delay.invalid/comments/feed/"] != 0 {
+		t.Fatalf("expected high Crawl-delay surface to cap child sitemaps and skip comment feed, hits=%v", hits)
+	}
+	if hits["delay.invalid/llms.txt"] != 0 || hits["delay.invalid/openapi.json"] != 0 || hits["delay.invalid/.well-known/security.txt"] != 0 {
+		t.Fatalf("expected speculative well-known probes skipped under high Crawl-delay, hits=%v", hits)
+	}
+	if !containsString(repDelay.LimitsHit, "sitemap_crawl_delay_capped") {
+		t.Fatalf("expected sitemap_crawl_delay_capped in LimitsHit, got %v", repDelay.LimitsHit)
+	}
+	if len(repDelay.Robots.Sitemaps) != 3 {
+		t.Fatalf("expected child sitemaps recorded in inventory even when capped, got %v", repDelay.Robots.Sitemaps)
+	}
+}
