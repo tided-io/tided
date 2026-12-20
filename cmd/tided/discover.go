@@ -215,6 +215,106 @@ func runDiscoverCLITo(args []string, w io.Writer) error {
 		req.HostIntervalMS = 1
 	}
 
+	normReq, err := req.NormalizeAndValidate()
+	if err != nil {
+		return err
+	}
+
+	if normReq.Mode == discover.ModeProbe && len(normReq.SeedURLs) > 1 {
+		var graphSpec *policy.GraphSpec
+		if *featuresOut && strings.TrimSpace(*graphPath) != "" {
+			spec, err := policy.LoadGraphSpec(strings.TrimSpace(*graphPath))
+			if err != nil {
+				return err
+			}
+			graphSpec = &spec
+		}
+		batchCtx, cancel := context.WithTimeout(context.Background(), time.Duration(normReq.TimeoutMS)*time.Millisecond)
+		defer cancel()
+
+		reports := make([]discover.Report, 0, len(normReq.SeedURLs))
+		var firstErr error
+		succeeded := 0
+		for _, seed := range normReq.SeedURLs {
+			singleReq := normReq
+			singleReq.SeedURLs = []string{seed}
+			if dl, ok := batchCtx.Deadline(); ok {
+				rem := time.Until(dl)
+				if rem <= 0 {
+					if firstErr == nil {
+						firstErr = context.DeadlineExceeded
+					}
+					break
+				}
+				remMS := rem.Milliseconds()
+				if remMS < 5000 {
+					remMS = 5000
+				}
+				if remMS < singleReq.TimeoutMS {
+					singleReq.TimeoutMS = remMS
+				}
+			}
+			rep, werr := runDiscoverWorker(batchCtx, singleReq)
+			if werr != nil {
+				if firstErr == nil {
+					firstErr = werr
+				}
+				// Worker crash (no structured report): fail immediately.
+				if rep.Schema == "" {
+					return werr
+				}
+			} else {
+				succeeded++
+			}
+			rep.Search = searchSummary
+			if *featuresOut {
+				row := rep.PolicyFeatureRow("")
+				if graphSpec != nil {
+					row = policy.ProjectRow(row, *graphSpec)
+				}
+				line, err := row.MarshalCompact()
+				if err != nil {
+					return err
+				}
+				if _, err := w.Write(line); err != nil {
+					return err
+				}
+				continue
+			}
+			reports = append(reports, rep)
+		}
+		if succeeded == 0 && firstErr != nil && !*featuresOut {
+			return firstErr
+		}
+		if *featuresOut {
+			return nil
+		}
+		if *emitTOML {
+			merged := discover.Report{
+				Schema:   discover.SchemaVersion,
+				Mode:     discover.ModeProbe,
+				Driver:   normReq.Driver,
+				SeedURLs: normReq.SeedURLs,
+				Search:   searchSummary,
+			}
+			for _, r := range reports {
+				merged.Candidates = append(merged.Candidates, r.Candidates...)
+				merged.RelocationCandidates = append(merged.RelocationCandidates, r.RelocationCandidates...)
+			}
+			_, err = io.WriteString(w, merged.EmitTOML(projHint))
+			return err
+		}
+		var buf strings.Builder
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(reports); err != nil {
+			return err
+		}
+		_, err = io.WriteString(w, buf.String())
+		return err
+	}
+
 	rep, err := runDiscoverWorker(context.Background(), req)
 	if err != nil {
 		return err

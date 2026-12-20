@@ -225,3 +225,102 @@ func TestDiscoverCLISearchQueryWiringAndFailClosed(t *testing.T) {
 		t.Fatalf("emitted TOML failed manifest.Load: %v", err)
 	}
 }
+
+func TestDiscoverCLIMultiURLProbeFeaturesAndJSON(t *testing.T) {
+	origWorker := runDiscoverWorker
+	t.Cleanup(func() { runDiscoverWorker = origWorker })
+
+	var seenSeeds []string
+	runDiscoverWorker = func(ctx context.Context, req discover.Request) (discover.Report, error) {
+		if len(req.SeedURLs) != 1 {
+			t.Fatalf("multi-URL probe must dispatch one seed per probe call, got %v", req.SeedURLs)
+		}
+		if _, ok := ctx.Deadline(); !ok {
+			t.Fatalf("multi-URL probe must propagate a shared deadline context")
+		}
+		u := req.SeedURLs[0]
+		seenSeeds = append(seenSeeds, u)
+		if strings.Contains(u, "err.invalid") {
+			return discover.Report{
+				Schema:   discover.SchemaVersion,
+				Mode:     discover.ModeProbe,
+				SeedURLs: []string{u},
+				Driver:   "http",
+				Robots:   discover.RobotsSummary{Origin: u, Allowed: true, Status: 200, Outcome: "explicit_allow", Sitemaps: []string{}},
+				Error:    "simulated origin timeout",
+			}, context.DeadlineExceeded
+		}
+		return discover.Report{
+			Schema:   discover.SchemaVersion,
+			Mode:     discover.ModeProbe,
+			SeedURLs: []string{u},
+			Driver:   "http",
+			Robots:   discover.RobotsSummary{Origin: u, Allowed: true, Status: 200, Outcome: "explicit_allow", Sitemaps: []string{}},
+			Diagnosis: discover.Diagnosis{
+				InitialStatus: 200,
+				FinalURL:      u,
+				ContentType:   "text/html",
+			},
+			Candidates: []discover.Candidate{
+				{URL: strings.TrimSuffix(u, "/") + "/feed/", Kind: "feed", RecommendedShape: "feed"},
+			},
+			RelocationCandidates: []discover.RelocationCandidate{},
+			APIHints:             []discover.APIHint{},
+			EscalationHints:      []string{},
+			Nodes:                []discover.GraphNode{},
+			Edges:                []discover.GraphEdge{},
+			LimitsHit:            []string{},
+		}, nil
+	}
+
+	// 1. Multi-URL -mode PROBE -features with duplicate seed + partial error + -graph projection.
+	graphPath := filepath.Join("..", "..", "examples", "policy-gate", "discovery-escalation.graphula.json")
+	var featBuf bytes.Buffer
+	if err := runDiscoverCLITo([]string{
+		"-mode", "PROBE", "-features", "-graph", graphPath,
+		"https://err.invalid/", "https://a.invalid", "https://a.invalid/", "https://b.invalid/",
+	}, &featBuf); err != nil {
+		t.Fatalf("multi-URL probe -features: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(featBuf.String()), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("expected 3 deduplicated JSONL feature lines (incl. partial error row), got %d:\n%s", len(lines), featBuf.String())
+	}
+	if !strings.Contains(lines[0], `"id":"https://err.invalid/"`) ||
+		!strings.Contains(lines[1], `"id":"https://a.invalid/"`) ||
+		!strings.Contains(lines[2], `"id":"https://b.invalid/"`) {
+		t.Fatalf("unexpected multi-URL feature rows:\n%s", featBuf.String())
+	}
+
+	// 2. Multi-URL -mode probe -emit-toml produces ONE valid tided.toml with deduplicated module names.
+	seenSeeds = nil
+	var tomlBuf bytes.Buffer
+	if err := runDiscoverCLITo([]string{"-mode", "probe", "-emit-toml", "https://a.invalid/", "https://b.invalid/"}, &tomlBuf); err != nil {
+		t.Fatalf("multi-URL probe -emit-toml: %v", err)
+	}
+	tomlPath := filepath.Join(t.TempDir(), "tided.toml")
+	if err := os.WriteFile(tomlPath, tomlBuf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mf, err := manifest.Load(tomlPath)
+	if err != nil {
+		t.Fatalf("multi-URL -emit-toml failed manifest.Load: %v\n%s", err, tomlBuf.String())
+	}
+	if len(mf.Modules) != 2 {
+		t.Fatalf("expected 2 merged modules in emitted TOML, got %d", len(mf.Modules))
+	}
+
+	// 3. Multi-URL -mode probe without -features emits a valid 2-element JSON array.
+	seenSeeds = nil
+	var jsonBuf bytes.Buffer
+	if err := runDiscoverCLITo([]string{"-mode", "probe", "https://a.invalid/", "https://b.invalid/"}, &jsonBuf); err != nil {
+		t.Fatalf("multi-URL probe JSON: %v", err)
+	}
+	var reps []discover.Report
+	if err := json.Unmarshal(jsonBuf.Bytes(), &reps); err != nil {
+		t.Fatalf("unmarshal multi-URL JSON array: %v\n%s", err, jsonBuf.String())
+	}
+	if len(reps) != 2 || len(seenSeeds) != 2 || reps[0].SeedURLs[0] != "https://a.invalid/" || reps[1].SeedURLs[0] != "https://b.invalid/" {
+		t.Fatalf("unexpected multi-URL JSON reports: %+v", reps)
+	}
+}
