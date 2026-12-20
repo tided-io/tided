@@ -1,0 +1,9 @@
+# graph_id=tided-freshness-atlas-v1
+# output=verdict
+# axis_x=active_age_s:0..10800
+# axis_y=error_count:0..10
+# default=trust
+rule_id,verdict,expr
+hard_errors,block_errored,error_count >= 3
+hard_stale,refresh_time,active_age_s >= 7200
+oblique_risk,hold_stale,active_age_s + 2400*error_count >= 7200

@@ -61,3 +61,23 @@ tided discover -mode probe -features https://www.govinfo.gov/app/collection/USCO
 `run_relocate` (`404`/`410`), `backoff_retry` (`429`/`5xx`), `adopt_feed`, `run_surface`
 (thin SPA with sitemaps), `escalate_xhr_driver`, `escalate_browser_driver`, `inspect_frames`,
 `adopt_links_or_dig`, `adopt_non_html`, and `adopt_page`.
+
+## Freshness policy (`freshness-policy.graphula.json` and `freshness-rules.csv`)
+
+For time-based and event-based freshness routing over stored modules configured with
+`[module.freshness]`, evaluate `tided features` directly against `freshness-policy.graphula.json`:
+
+```sh
+tided gate -project myproj \
+  -graph examples/policy-gate/freshness-policy.graphula.json \
+  -output verdict
+```
+
+`freshness-policy.graphula.json` separates `first_catchup`, `run_relocate` (`404`/`410`),
+`refresh_event`, `hold_errored`, `warn_silent`, `trust_off_hours`, `refresh_time`, `hold_stale`,
+honest `unresolved` (`source_age_s` or `active_age_s` unobserved), `trust_with_age_caveat`, and
+`trust`.
+
+For optional 2D exact-rational regime compilation and uncertainty box queries with an
+operator-installed `graphula-lookup` binary, `freshness-rules.csv` maps `active_age_s` (0..10800)
+and `error_count` (0..10) over the same `tided features` key names.

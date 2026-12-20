@@ -1,0 +1,133 @@
+{
+  "schema": "graphula/v1",
+  "id": "tided-freshness-policy-v1",
+  "title": "TIDED Time-Based and Event-Based Freshness Policy (v1)",
+  "description": "Deterministic 3-valued freshness routing over `tided features` JSONL rows. Separates first-time catch-up, event invalidation, 404 relocation recovery, silent sources, built-in freshness tiers, missing publisher timestamps (null -> unresolved), active-window staleness, and clean trust verdicts.",
+  "domain": "tided-freshness",
+  "params": [
+    { "name": "versions", "unit": "count", "min": "0", "max": "1000000", "default": "0" },
+    { "name": "error_count", "unit": "count", "min": "0", "max": "100", "default": "0" },
+    { "name": "http_status", "unit": "status", "min": "0", "max": "599", "default": "200" },
+    { "name": "active_age_s", "unit": "seconds", "min": "0", "max": "31536000", "default": "0" },
+    { "name": "source_age_s", "unit": "seconds", "min": "0", "max": "315360000", "default": "0" }
+  ],
+  "circumstances": [
+    { "name": "active_now", "values": ["true", "false"], "default": "true" },
+    { "name": "stale_by_event", "values": ["false", "true"], "default": "false" },
+    { "name": "silent", "values": ["false", "true"], "default": "false" },
+    { "name": "freshness_tier", "values": ["fresh", "stale_held", "missing"], "default": "missing" }
+  ],
+  "nodes": [
+    {
+      "id": "verdict",
+      "description": "Deterministic 3-valued freshness and recovery action preserving null missingness",
+      "citations": ["tided-freshness-policy-v1"],
+      "expr": {
+        "op": "first_match",
+        "label": "freshness_policy_chain",
+        "cases": [
+          {
+            "name": "first_time_catchup",
+            "cond": {
+              "op": "cmp",
+              "cmp": "==",
+              "lhs": { "op": "param", "name": "versions" },
+              "rhs": { "op": "const", "value": "0" }
+            },
+            "then": { "op": "sym", "value": "first_catchup" }
+          },
+          {
+            "name": "relocate_on_404_or_410",
+            "cond": {
+              "op": "and",
+              "args": [
+                { "op": "not", "cond": { "op": "param_missing", "name": "http_status" } },
+                {
+                  "op": "or",
+                  "args": [
+                    { "op": "cmp", "cmp": "==", "lhs": { "op": "param", "name": "http_status" }, "rhs": { "op": "const", "value": "404" } },
+                    { "op": "cmp", "cmp": "==", "lhs": { "op": "param", "name": "http_status" }, "rhs": { "op": "const", "value": "410" } }
+                  ]
+                }
+              ]
+            },
+            "then": { "op": "sym", "value": "run_relocate" }
+          },
+          {
+            "name": "surgical_refresh_on_event",
+            "cond": { "op": "circumstance_eq", "name": "stale_by_event", "value": "true" },
+            "then": { "op": "sym", "value": "refresh_event" }
+          },
+          {
+            "name": "block_on_errors",
+            "cond": {
+              "op": "cmp",
+              "cmp": ">=",
+              "lhs": { "op": "param", "name": "error_count" },
+              "rhs": { "op": "const", "value": "1" }
+            },
+            "then": { "op": "sym", "value": "hold_errored" }
+          },
+          {
+            "name": "warn_silent_source",
+            "cond": { "op": "circumstance_eq", "name": "silent", "value": "true" },
+            "then": { "op": "sym", "value": "warn_silent" }
+          },
+          {
+            "name": "off_hours_hold_fresh",
+            "cond": {
+              "op": "and",
+              "args": [
+                { "op": "circumstance_eq", "name": "active_now", "value": "false" },
+                { "op": "circumstance_eq", "name": "freshness_tier", "value": "fresh" }
+              ]
+            },
+            "then": { "op": "sym", "value": "trust_off_hours" }
+          },
+          {
+            "name": "tier_missing_refresh",
+            "cond": { "op": "circumstance_eq", "name": "freshness_tier", "value": "missing" },
+            "then": { "op": "sym", "value": "refresh_time" }
+          },
+          {
+            "name": "tier_stale_held",
+            "cond": { "op": "circumstance_eq", "name": "freshness_tier", "value": "stale_held" },
+            "then": { "op": "sym", "value": "hold_stale" }
+          },
+          {
+            "name": "active_age_missing",
+            "cond": { "op": "param_missing", "name": "active_age_s" },
+            "then": { "op": "unresolved", "missing": "active_age_s" }
+          },
+          {
+            "name": "stale_beyond_2h_active",
+            "cond": {
+              "op": "cmp",
+              "cmp": ">",
+              "lhs": { "op": "param", "name": "active_age_s" },
+              "rhs": { "op": "const", "value": "7200" }
+            },
+            "then": { "op": "sym", "value": "refresh_time" }
+          },
+          {
+            "name": "source_date_unobserved_active",
+            "cond": { "op": "param_missing", "name": "source_age_s" },
+            "then": { "op": "unresolved", "missing": "source_age_s" }
+          },
+          {
+            "name": "source_content_old_30d",
+            "cond": {
+              "op": "cmp",
+              "cmp": ">",
+              "lhs": { "op": "param", "name": "source_age_s" },
+              "rhs": { "op": "const", "value": "2592000" }
+            },
+            "then": { "op": "sym", "value": "trust_with_age_caveat" }
+          }
+        ],
+        "default": { "op": "sym", "value": "trust" }
+      }
+    }
+  ],
+  "outputs": ["verdict"]
+}

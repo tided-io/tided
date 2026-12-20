@@ -12,8 +12,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tided-io/tided/internal/fetch"
+	"github.com/tided-io/tided/internal/freshness"
 	"github.com/tided-io/tided/internal/pagecomp"
 	"github.com/tided-io/tided/internal/store"
 )
@@ -157,6 +159,16 @@ func intersectCircNames(specs []GraphSpec) []string {
 	return out
 }
 
+func int64Ptr(v int64) *string {
+	s := strconv.FormatInt(v, 10)
+	return &s
+}
+
+func uint64Ptr(v uint64) *string {
+	s := strconv.FormatUint(v, 10)
+	return &s
+}
+
 func intPtr(v int) *string {
 	s := strconv.Itoa(v)
 	return &s
@@ -197,12 +209,32 @@ type schemaPeek struct {
 // ExtractModule builds one canonical FeatureRow from a stored module's manifest,
 // freshness state, and latest stored version artifacts.
 func ExtractModule(m store.Module) FeatureRow {
+	return extractModuleAt(m, time.Now().UTC())
+}
+
+func extractModuleAt(m store.Module, now time.Time) FeatureRow {
 	st := store.GetState(m.Project, m.Name)
 	paths := store.Paths(m.Project, m.Name)
 	pathSet := make(map[string]bool, len(paths))
 	for _, p := range paths {
 		pathSet[p] = true
 	}
+
+	sched, _ := time.ParseDuration(m.Schedule)
+	compFresh, err := freshness.Compile(m.Freshness, sched)
+	if err != nil {
+		compFresh, _ = freshness.Compile(nil, sched)
+	}
+	verTime, _ := store.LatestVersionTime(m.Project, m.Name)
+	fEval := compFresh.Evaluate(freshness.EvalInput{
+		Now:               now,
+		Schedule:          sched,
+		FreshAsOf:         st.FreshAsOf,
+		ChangedSince:      st.ChangedSince,
+		VersionCapturedAt: verTime,
+		LastAttempt:       st.LastAttempt,
+		HasErrors:         len(st.Errors) > 0,
+	})
 
 	circ := map[string]string{
 		"shape":                   m.Shape,
@@ -215,11 +247,28 @@ func ExtractModule(m store.Module) FeatureRow {
 		"stale":                   boolStr(store.Stale(m, st)),
 		"has_errors":              boolStr(len(st.Errors) > 0),
 		"has_changed":             boolStr(!st.ChangedSince.IsZero()),
+		"freshness_tier":          fEval.Tier,
+		"trigger_mode":            fEval.TriggerMode,
+		"active_now":              boolStr(fEval.ActiveNow),
+		"stale_by_event":          boolStr(fEval.StaleByEvent),
+		"silent":                  boolStr(fEval.Silent),
+	}
+
+	var freshAgeS, activeAgeS *string
+	if fEval.FreshAge != nil {
+		freshAgeS = int64Ptr(int64(*fEval.FreshAge / time.Second))
+	}
+	if fEval.ActiveAge != nil {
+		activeAgeS = int64Ptr(int64(*fEval.ActiveAge / time.Second))
 	}
 
 	params := map[string]*string{
 		"versions":                    intPtr(st.Versions),
 		"error_count":                 intPtr(len(st.Errors)),
+		"active_window_mask":          uint64Ptr(fEval.PackedMask),
+		"fresh_age_s":                 freshAgeS,
+		"active_age_s":                activeAgeS,
+		"source_age_s":                nil,
 		"http_status":                 nil,
 		"raw_bytes":                   nil,
 		"components_emitted":          nil,
