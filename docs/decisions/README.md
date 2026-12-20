@@ -9,3 +9,6 @@ options, decision, consequences, date. Decided by the maintainer. Numbered once,
 | [DR-002](DR-002-go-daemon-and-worker-boundary.md) | Go static binary, bounded worker boundary, and platform tiers | decided 2026-10-31, scoped 2026-12-03 |
 | [DR-003](DR-003-open-source-scope-and-contracts.md) | Open-source scope, Apache-2.0 licence, and wire-contract boundary | decided 2026-12-01, scoped 2026-12-03 |
 | [DR-006](DR-006-structural-capture-and-policy-export.md) | Structural extraction, modular capture modes, and decoupled formula-gate export | decided 2026-12-04 |
+| [DR-007](DR-007-freshness-model-and-policy-gates.md) | Time-based and event-based freshness model, packed bitmasks, and policy-gate export | draft (open for review) |
+| [DR-008](DR-008-untrusted-content-mcp-envelope.md) | Untrusted-content trust envelope for MCP reads | draft (open for review) |
+| [DR-009](DR-009-file-agnostic-readers-and-open-ecosystem.md) | File-agnostic Reader interface, Merkle version storage, and open plugin repositories | draft (open for review) |
