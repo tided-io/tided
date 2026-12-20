@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/url"
+	"path"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -28,6 +30,7 @@ type Envelope struct {
 	FreshAsOf      string   `json:"fresh_as_of"`
 	ChangedSince   string   `json:"changed_since,omitempty"`
 	Stale          bool     `json:"stale"`
+	Exposure       string   `json:"exposure,omitempty"`
 	Bytes          int      `json:"bytes"`
 	TokensEstimate int      `json:"tokens_estimate"`
 	Truncated      bool     `json:"truncated"`
@@ -113,6 +116,10 @@ func BuildWithMeta(uri string, m store.Module, content []byte, mimeType string, 
 	if i := strings.Index(ct, ";"); i >= 0 {
 		ct = strings.TrimSpace(ct[:i])
 	}
+	exposure := ""
+	if m.Exposure != "" && m.Exposure != "default" {
+		exposure = m.Exposure
+	}
 	digest := sha256Hex(content)
 	if IsBinary(ct, content) {
 		return Envelope{
@@ -127,6 +134,7 @@ func BuildWithMeta(uri string, m store.Module, content []byte, mimeType string, 
 			FreshAsOf:      fmtTime(s.FreshAsOf),
 			ChangedSince:   fmtTime(s.ChangedSince),
 			Stale:          store.Stale(m, s),
+			Exposure:       exposure,
 			Bytes:          len(content),
 			TokensEstimate: 0,
 			Truncated:      false,
@@ -154,6 +162,7 @@ func BuildWithMeta(uri string, m store.Module, content []byte, mimeType string, 
 		FreshAsOf:      fmtTime(s.FreshAsOf),
 		ChangedSince:   fmtTime(s.ChangedSince),
 		Stale:          store.Stale(m, s),
+		Exposure:       exposure,
 		Bytes:          len(content),
 		TokensEstimate: Estimate(len(content)),
 		Truncated:      start > 0 || end < len(content),
@@ -181,11 +190,26 @@ func Read(uri string, m store.Module, content []byte, start, requested int, harn
 	return ReadWithMeta(uri, m, content, "", start, requested, harness)
 }
 
-// ReadWithMeta is the one read path: it applies the project's ceilings for the named harness,
-// slices or refuses, keeps binary payloads metadata-only, and charges the day's counter with
-// what it returned. A refusal is a normal envelope with content empty, truncated true and
-// refused naming the ceiling (§6.2), never an error.
+// ReadWithMeta is the CLI/operator read path: it applies the project's ceilings for the named
+// harness, slices or refuses, keeps binary payloads metadata-only, and charges the day's counter.
+// Untrusted transports (such as MCP) must call ReadWithOptions(..., allowRaw=false) so client-supplied
+// harness names cannot bypass exposure=structured.
 func ReadWithMeta(uri string, m store.Module, content []byte, mimeType string, start, requested int, harness string) Envelope {
+	return ReadWithOptions(uri, m, content, mimeType, start, requested, harness, true)
+}
+
+// ReadWithOptions enforces exposure policy (before budget accounting) and project read ceilings.
+// When allowRaw is false and m.Exposure == "structured", any raw-prose URI returns a refusal
+// envelope (refused="exposure_structured", content="", truncated=true) regardless of harness name.
+func ReadWithOptions(uri string, m store.Module, content []byte, mimeType string, start, requested int, harness string, allowRaw bool) Envelope {
+	if m.Exposure == "structured" && !allowRaw && IsRawProseURI(uri) {
+		e := BuildWithMeta(uri, m, content, mimeType, 0, 1)
+		e.Content = ""
+		e.TokensEstimate = 0
+		e.Truncated = true
+		e.Refused = "exposure_structured"
+		return e
+	}
 	now := time.Now().UTC()
 	d := budget.Decide(Ceilings(m.Project), harness, now, requested, Estimate)
 	if d.Refused != "" {
@@ -198,4 +222,54 @@ func ReadWithMeta(uri string, m store.Module, content []byte, mimeType string, s
 		_ = budget.Charge(harness, now, Estimate(len(e.Content)))
 	}
 	return e
+}
+
+// IsRawProsePath reports whether a stored module path refers to a raw-prose artifact ("raw",
+// "raw.*", anything nested under "raw/", or a traversal segment "..") after canonicalization.
+func IsRawProsePath(rawPath string) bool {
+	s := strings.ReplaceAll(rawPath, "\\", "/")
+	if unesc, err := url.PathUnescape(s); err == nil {
+		s = strings.ReplaceAll(unesc, "\\", "/")
+	}
+	if i := strings.IndexAny(s, "?#"); i >= 0 {
+		s = s[:i]
+	}
+	// Check segments both before and after path.Clean so "raw/a/.." cannot disguise "raw".
+	for _, candidate := range []string{s, path.Clean("/" + s)} {
+		for _, seg := range strings.Split(strings.Trim(candidate, "/"), "/") {
+			if seg == "" || seg == "." {
+				continue
+			}
+			low := strings.ToLower(seg)
+			if low == "raw" || strings.HasPrefix(low, "raw.") || low == ".." {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// IsRawProseURI reports whether a TIDED URI or bare stored path targets a raw-prose artifact.
+// For tided://<project>/<module>/<path...>, only <path...> is inspected so a module literally
+// named "raw" reading "index" (tided://p/raw/index) does not false-positive.
+func IsRawProseURI(uri string) bool {
+	norm := strings.ReplaceAll(strings.TrimSpace(uri), "\\", "/")
+	if norm == "" {
+		return false
+	}
+	if strings.HasPrefix(strings.ToLower(norm), "tided://") {
+		u, err := url.Parse(norm)
+		if err != nil {
+			return true // fail closed on malformed tided:// URI
+		}
+		// u.Path is "/<module>/<stored-path...>" (host is <project>).
+		trimmed := strings.TrimPrefix(strings.ReplaceAll(u.Path, "\\", "/"), "/")
+		slash := strings.IndexByte(trimmed, '/')
+		if slash < 0 {
+			// No file path after module name (e.g. "tided://p/raw").
+			return false
+		}
+		return IsRawProsePath(trimmed[slash+1:])
+	}
+	return IsRawProsePath(norm)
 }
