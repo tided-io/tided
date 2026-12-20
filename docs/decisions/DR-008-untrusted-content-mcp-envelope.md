@@ -29,13 +29,21 @@ JSON-parsing consumers?
      primary agent integration plane.
 2. **Switch all CLI and MCP reads to framed text immediately with no opt-out.**
    - *Cost of being wrong:* breaks every existing JSON consumer and acceptance test overnight.
-3. **Adopt a versioned two-block trust envelope (Layout B) with collision-safe per-response nonce
-   framing, visible ASCII neutralization with honesty counters, and a `framing` parameter
-   (`delimited` / `none`) with a clean rollout path.**
-   - *Cost of being wrong:* low; framing is deterministic, explicitly honest about every byte altered,
-     and cleanly decoupled from unaltered stored digests (`sha256`).
+3. **Adopt a three-layer MCP defence-in-depth model:**
+   - **Layer 1 (for unstructured prose):** Versioned two-block trust envelope (Layout B) with
+     collision-safe per-response nonce framing and visible ASCII neutralization with honesty
+     counters (`framing = "delimited"` / `"none"`).
+   - **Layer 2 (for high-stakes structured data):** Optional constrained-output exposure per module
+     (`exposure = "structured"`) serving only deterministically extracted fields, columns, tables,
+     or links (`DR-009`) and withholding raw free-form webpage prose over MCP.
+   - **Layer 3 (privilege separation):** Keep default `tided mcp` strictly read-only, while keeping
+     source discovery on a separate, sandboxed, proposal-only lane.
+   - *Cost of being wrong:* low; every layer is additive, deterministic, and cleanly decoupled from
+     unaltered stored digests (`sha256`).
 
 ## Proposed decision (Option 3)
+
+### Layer 1: Two-block trust envelope and nonce framing (for prose reads)
 
 1. **Separate trusted metadata from untrusted content (Layout B):**
    - MCP tool responses (`tided_read`, `tided_grep`, and future `tided_diff`) return two distinct
@@ -57,17 +65,41 @@ JSON-parsing consumers?
      bidirectional Unicode characters.
    - Every neutralization increments `neutralized` and sets `content_altered: true` in Block 1.
    - `sha256` and `bytes` always remain the exact digest and length of the unaltered stored snapshot.
-3. **Budget accounting and rollout compatibility:**
-   - Content slicing (`bytes_per_read` / `tokens_per_read`) applies to the source slice itself so
-     framing wrapper bytes never shrink a module's usable read ceiling; total estimated tokens are
-     reported transparently.
-   - CLI `tided read` defaults to `framing = "none"` (exact JSON envelope) unless `--framing delimited`
-     is requested, preserving all shell pipelines and acceptance scripts.
-   - MCP tools accept `framing` (`delimited` | `none`), shipping opt-in first and switching MCP
-     default to `delimited` once `tided-io/tided-spec` schemas and in-repo harnesses migrate cleanly.
-4. **Honest security boundary:**
-   - All docs state plainly that nonce framing and metadata separation are defence-in-depth
-     mitigations against prompt injection, not a cryptographic guarantee against model compliance.
+
+### Layer 2: Optional constrained-output exposure (`exposure = "structured"`)
+
+- Modules carrying high-stakes structured data (for example financial tables, statutory indices,
+  CSVs, or projected JSON endpoints) may set `exposure = "structured"` (alongside a `Reader` / lens
+  in [DR-009](DR-009-file-agnostic-readers-and-open-ecosystem.md) or `shape = "components"` /
+  `"links"`).
+- Under `exposure = "structured"`, `tided mcp` serves only the deterministically extracted
+  structured projection (projected columns, JSON keys, tables, or links) and refuses raw prose
+  paths (`raw.html`, raw body dumps) over MCP. This reduces the prompt-injection surface before the
+  model sees any third-party narrative text.
+
+### Layer 3: Read-only MCP boundary and separate proposal-only discovery
+
+- Default `tided mcp` remains strictly read-only at compile time (`internal/mcpserver` imports only
+  `budget`, `envelope`, and `store`, never `fetch`, `discover`, or `search`). An injected webpage
+  read through `tided mcp` can never trigger outbound network requests or mutate `tided.toml`.
+- Source discovery (`tided discover`) operates on a separate, sandboxed, **proposal-only** lane
+  (`discover-worker` subprocess with stripped environment and explicit caps, emitting `-emit-toml`
+  proposals without mutating disk config). Operators invoke discovery via CLI or gated agent skills;
+  any future opt-in MCP discovery surface must stay separate from default read-only `tided mcp` and
+  enforce the same proposal-only, origin-bounded invariant.
+
+### Budget accounting, rollout compatibility, and honest security claim
+
+- Content slicing (`bytes_per_read` / `tokens_per_read`) applies to the source slice itself so
+  framing wrapper bytes never shrink a module's usable read ceiling; total estimated tokens are
+  reported transparently.
+- CLI `tided read` defaults to `framing = "none"` (exact JSON envelope) unless `--framing delimited`
+  is requested, preserving all shell pipelines and acceptance scripts.
+- MCP tools accept `framing` (`delimited` | `none`), shipping opt-in first and switching MCP
+  default to `delimited` once `tided-io/tided-spec` schemas and in-repo harnesses migrate cleanly.
+- All docs state plainly that nonce framing, constrained output, and read-only isolation are
+  defence-in-depth mitigations against prompt injection, not a cryptographic guarantee against
+  model compliance.
 
 ## Consequences
 
