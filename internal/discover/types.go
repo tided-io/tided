@@ -231,6 +231,9 @@ type Candidate struct {
 	SHA256                string `json:"sha256,omitempty"`
 	Title                 string `json:"title,omitempty"`
 	Reason                string `json:"reason,omitempty"`
+	SitemapFormat         string `json:"sitemap_format,omitempty"`      // xml | xml_gz | news_xml | news_xml_gz | txt | txt_gz | rss | rss_gz | atom | atom_gz | json_feed | json_feed_gz
+	LatestPublishedAt     string `json:"latest_published_at,omitempty"` // RFC3339 UTC from <news:publication_date> when present
+	NewsItemCount         int    `json:"news_item_count,omitempty"`     // count of Google News <news:news> entries parsed
 }
 
 // RelocationCandidate proposes a replacement URL for a 404/410, permanent redirect, or collapsed index.

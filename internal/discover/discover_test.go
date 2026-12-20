@@ -1,6 +1,8 @@
 package discover
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"io"
@@ -742,5 +744,587 @@ func TestWordPressOEmbedExclusionFeedRankingAndYoastSitemaps(t *testing.T) {
 	}
 	if len(repDelay.Robots.Sitemaps) != 3 {
 		t.Fatalf("expected child sitemaps recorded in inventory even when capped, got %v", repDelay.Robots.Sitemaps)
+	}
+}
+
+func gzipBytes(t *testing.T, data []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	if _, err := gz.Write(data); err != nil {
+		t.Fatalf("gzip write: %v", err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatalf("gzip close: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func mkBytesResp(status int, ct string, body []byte, hdrs map[string]string) *http.Response {
+	h := make(http.Header)
+	if ct != "" {
+		h.Set("Content-Type", ct)
+	}
+	for k, v := range hdrs {
+		h.Set(k, v)
+	}
+	return &http.Response{
+		StatusCode: status,
+		Header:     h,
+		Body:       io.NopCloser(bytes.NewReader(body)),
+	}
+}
+
+func TestDiscoverSitemapEcosystemsGzipGoogleNewsLocalesAndText(t *testing.T) {
+	// 1. Unit checks for CMS sitemapKindRank tiers (Ghost, Shopify, Wix, SEOPress, AIOSEO, Google News, .gz).
+	tierCases := []struct {
+		url  string
+		want int
+	}{
+		{"https://site.invalid/news-sitemap.xml", 0},
+		{"https://site.invalid/monthly-news-sitemap.xml", 0},
+		{"https://site.invalid/sitemap-news.xml.gz", 0},
+		{"https://site.invalid/sitemap.rss", 0},
+		{"https://site.invalid/sitemap-posts.xml", 1},          // Ghost
+		{"https://site.invalid/sitemap-pages.xml", 1},          // Ghost
+		{"https://site.invalid/sitemap_blogs_1.xml", 1},        // Shopify
+		{"https://site.invalid/sitemap_products_1.xml", 1},     // Shopify
+		{"https://site.invalid/sitemap_pages_1.xml", 1},        // Shopify
+		{"https://site.invalid/blog-posts-sitemap.xml", 1},     // Wix
+		{"https://site.invalid/pages-sitemap.xml", 1},          // Wix
+		{"https://site.invalid/event-pages-sitemap.xml", 1},    // Wix
+		{"https://site.invalid/sitemaps.xml", 1},               // SEOPress
+		{"https://site.invalid/sitemaps/post-sitemap1.xml", 1}, // SEOPress
+		{"https://site.invalid/sitemap.txt.gz", 1},             // Sitemaps.org text
+		{"https://site.invalid/sitemap-0.xml", 2},              // Astro/Next.js generic chunk
+		{"https://site.invalid/sitemap-tags.xml", 3},           // Ghost taxonomy
+		{"https://site.invalid/sitemap-authors.xml", 3},        // Ghost taxonomy
+		{"https://site.invalid/sitemap_collections_1.xml", 3},  // Shopify collection
+		{"https://site.invalid/blog-categories-sitemap.xml", 3},
+		{"https://site.invalid/video-news-sitemap.xml", 3}, // video demoted despite "news"
+		{"https://site.invalid/sitemap-news-video.xml", 3},
+		{"https://site.invalid/news-sitemap-video.xml", 3},
+		{"https://site.invalid/author-sitemap.xml.gz", 3},
+	}
+	for _, tc := range tierCases {
+		if got := sitemapKindRank(tc.url); got != tc.want {
+			t.Fatalf("sitemapKindRank(%q) = %d, want %d", tc.url, got, tc.want)
+		}
+	}
+
+	// 2. Gzipped sitemap index + gzipped Google News sitemap + >8 MiB zip bomb + Astro empty xmlns:news guard.
+	newsIndexGZ := gzipBytes(t, []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap><loc>https://news.invalid/news-sitemap.xml.gz</loc><lastmod>2026-12-20T14:00:00Z</lastmod></sitemap>
+  <sitemap><loc>https://news.invalid/astro-pages.xml</loc><lastmod>2026-12-20T12:00:00Z</lastmod></sitemap>
+  <sitemap><loc>https://news.invalid/bomb-sitemap.xml.gz</loc><lastmod>2026-12-20T11:00:00Z</lastmod></sitemap>
+</sitemapindex>`))
+	newsChildGZ := gzipBytes(t, []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://news.invalid/2026/item-4821</loc>
+    <image:image>
+      <image:loc>https://news.invalid/shared-thumb.jpg</image:loc>
+      <image:title>Shared Thumbnail</image:title>
+    </image:image>
+    <news:news>
+      <news:publication><news:name>Grid Desk</news:name><news:language>en</news:language></news:publication>
+      <news:publication_date>2026-12-20T13:00:00Z</news:publication_date>
+      <news:title>Regional Power Grid Advisory Released</news:title>
+    </news:news>
+  </url>
+  <url>
+    <loc>https://news.invalid/2026/item-4821</loc>
+    <news:news>
+      <news:publication><news:name>Grid Desk</news:name><news:language>en</news:language></news:publication>
+      <news:publication_date>2026-12-20T13:00:00Z</news:publication_date>
+      <news:title>Regional Power Grid Advisory Released</news:title>
+    </news:news>
+  </url>
+  <url>
+    <news:news>
+      <news:publication><news:name>Grid Desk</news:name><news:language>en</news:language></news:publication>
+      <news:publication_date>2026-12-20T09:05:00-05:00</news:publication_date>
+      <news:title>Water Reservoir Update</news:title>
+    </news:news>
+    <image:image>
+      <image:loc>https://news.invalid/shared-thumb.jpg</image:loc>
+      <image:title>Shared Thumbnail</image:title>
+    </image:image>
+    <loc>https://news.invalid/2026/item-4822</loc>
+  </url>
+</urlset>`))
+	// Astro declares xmlns:news on standard non-news sitemaps; must NOT be mislabeled news_xml.
+	astroXML := `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">
+  <url><loc>https://news.invalid/about</loc></url>
+</urlset>`
+	// Real 9 MiB zero-filled gzip bomb (~10 KB compressed on wire, > 8 MiB decompressed limit).
+	bombGZ := gzipBytes(t, make([]byte, maxSitemapDecompressedBytes+1024*1024))
+
+	cNews := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.Path {
+		case "news.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\nSitemap: https://news.invalid/sitemap_index.xml.gz\nSitemap: https://news.invalid/sitemap.rss\n", nil), nil
+		case "news.invalid/sitemap_index.xml.gz":
+			return mkBytesResp(200, "application/gzip", newsIndexGZ, nil), nil
+		case "news.invalid/news-sitemap.xml.gz":
+			return mkBytesResp(200, "application/x-gzip", newsChildGZ, nil), nil
+		case "news.invalid/astro-pages.xml":
+			return mkResp(200, "application/xml", astroXML, nil), nil
+		case "news.invalid/bomb-sitemap.xml.gz":
+			return mkBytesResp(200, "application/gzip", bombGZ, nil), nil
+		case "news.invalid/sitemap.rss":
+			rss := `<?xml version="1.0"?><rss version="2.0"><channel><title>AIOSEO RSS Sitemap</title><item><title>Latest Update</title><link>https://news.invalid/latest-update</link></item></channel></rss>`
+			return mkResp(200, "application/rss+xml", rss, nil), nil
+		case "news.invalid/":
+			return mkResp(200, "text/html", `<html><body><main><p>News portal landing page with ample body text for static classification.</p></main></body></html>`, nil), nil
+		case "news.invalid/old/power-grid-advisory":
+			return mkResp(404, "text/html", `<html><body>Not Found</body></html>`, nil), nil
+		case "news.invalid/2026/item-4821":
+			return mkResp(200, "text/html", `<html><body><h1>Regional Power Grid Advisory Released</h1></body></html>`, nil), nil
+		case "news.invalid/2026/item-4822":
+			return mkResp(200, "text/html", `<html><body><h1>Water Reservoir Update</h1></body></html>`, nil), nil
+		case "news.invalid/shared-thumb.jpg":
+			return mkResp(200, "image/jpeg", "fake-jpg", nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+
+	repNews, err := ExecuteWithClient(context.Background(), cNews, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://news.invalid/"},
+		MaxSitemaps: 10,
+	})
+	if err != nil {
+		t.Fatalf("surface news.invalid: %v", err)
+	}
+	if !containsString(repNews.LimitsHit, "sitemap_gzip_limit") {
+		t.Fatalf("expected sitemap_gzip_limit on 9 MiB gzip bomb, got LimitsHit=%v", repNews.LimitsHit)
+	}
+	var gotNewsSM, gotAstroSM, gotRSSSM, gotIndexGZ bool
+	var smOrder []string
+	for _, cand := range repNews.Candidates {
+		if cand.URL == "https://news.invalid/bomb-sitemap.xml.gz" {
+			t.Fatalf("gzip bomb must never be emitted as candidate: %+v", cand)
+		}
+		if cand.Kind == "sitemap" {
+			smOrder = append(smOrder, cand.URL)
+		}
+		switch cand.URL {
+		case "https://news.invalid/sitemap_index.xml.gz":
+			gotIndexGZ = cand.SitemapFormat == "xml_gz"
+		case "https://news.invalid/news-sitemap.xml.gz":
+			gotNewsSM = cand.SitemapFormat == "news_xml_gz" &&
+				cand.NewsItemCount == 2 &&
+				cand.LatestPublishedAt == "2026-12-20T14:05:00Z"
+		case "https://news.invalid/astro-pages.xml":
+			gotAstroSM = cand.SitemapFormat == "xml" && cand.NewsItemCount == 0 && cand.LatestPublishedAt == ""
+		case "https://news.invalid/sitemap.rss":
+			gotRSSSM = cand.Kind == "feed" && cand.RecommendedShape == "feed" && cand.SitemapFormat == "rss"
+		}
+	}
+	if !gotIndexGZ || !gotNewsSM || !gotAstroSM || !gotRSSSM {
+		t.Fatalf("unexpected sitemap ecosystem candidates (idx=%v news=%v astro=%v rss=%v): %+v",
+			gotIndexGZ, gotNewsSM, gotAstroSM, gotRSSSM, repNews.Candidates)
+	}
+	if len(smOrder) == 0 || smOrder[0] != "https://news.invalid/news-sitemap.xml.gz" {
+		t.Fatalf("expected Google News sitemap ranked #1 among sitemaps, got %v", smOrder)
+	}
+
+	// Direct check that <image:loc> did not pollute parsed URLs, NewsItemCount, or URLTitles.
+	rawNewsXML, wasGZ, gzErr := decompressSitemapIfGzip(newsChildGZ, maxSitemapDecompressedBytes)
+	if gzErr != nil || !wasGZ {
+		t.Fatalf("decompress newsChildGZ: wasGZ=%v err=%v", wasGZ, gzErr)
+	}
+	parsedNews := parseSitemapXML(rawNewsXML, 100)
+	if len(parsedNews.URLs) != 2 || containsString(parsedNews.URLs, "https://news.invalid/shared-thumb.jpg") {
+		t.Fatalf("<image:loc> polluted parsed URLs: %v", parsedNews.URLs)
+	}
+	if parsedNews.NewsItemCount != 2 || parsedNews.LatestPublishedAt.UTC().Format(time.RFC3339) != "2026-12-20T14:05:00Z" {
+		t.Fatalf("unexpected parsed news stats: count=%d latest=%v", parsedNews.NewsItemCount, parsedNews.LatestPublishedAt)
+	}
+	if parsedNews.URLTitles["https://news.invalid/2026/item-4821"] != "Regional Power Grid Advisory Released" ||
+		parsedNews.URLTitles["https://news.invalid/2026/item-4822"] != "Water Reservoir Update" ||
+		parsedNews.URLTitles["https://news.invalid/shared-thumb.jpg"] != "" {
+		t.Fatalf("<image:loc>/<image:title> corrupted URLTitles: %+v", parsedNews.URLTitles)
+	}
+
+	// Non-vacuous 404 relocation via <news:title>: slug /2026/item-4821 shares ZERO path tokens with
+	// /old/power-grid-advisory, so it can only match via anchor_label_match from <news:title>.
+	repRel, err := ExecuteWithClient(context.Background(), cNews, Request{
+		Mode:        ModeRelocate,
+		SeedURLs:    []string{"https://news.invalid/old/power-grid-advisory"},
+		MaxSitemaps: 10,
+	})
+	if err != nil {
+		t.Fatalf("relocate via gzipped news sitemap: %v", err)
+	}
+	if len(repRel.RelocationCandidates) == 0 ||
+		repRel.RelocationCandidates[0].CandidateURL != "https://news.invalid/2026/item-4821" ||
+		!containsString(repRel.RelocationCandidates[0].MatchSignals, "anchor_label_match") {
+		t.Fatalf("expected title-matched relocation to /2026/item-4821 with anchor_label_match, got %+v", repRel.RelocationCandidates)
+	}
+
+	// Verify EmitTOML on report with news_xml_gz, xml_gz, and rss candidates produces a valid manifest.
+	tomlText := repNews.EmitTOML("news-eco")
+	tomlPath := filepath.Join(t.TempDir(), "tided.toml")
+	if err := os.WriteFile(tomlPath, []byte(tomlText), 0o644); err != nil {
+		t.Fatalf("write toml: %v", err)
+	}
+	if _, err := manifest.Load(tomlPath); err != nil {
+		t.Fatalf("EmitTOML failed manifest.Load: %v\n%s", err, tomlText)
+	}
+
+	// 3. Locale-prefix demotion: root seed demotes /ltamex/ and /es/ below root and /sitemaps/ container;
+	// explicit /ltamex/ seed promotes /ltamex/page-sitemap.xml to #1.
+	localeHits := map[string]int{}
+	cLoc := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		k := r.URL.Host + r.URL.Path
+		localeHits[k]++
+		switch k {
+		case "multi.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\nSitemap: https://multi.invalid/sitemap_index.xml\n", nil), nil
+		case "multi.invalid/sitemap_index.xml":
+			return mkResp(200, "application/xml", `<sitemapindex>
+  <sitemap><loc>https://multi.invalid/ltamex/page-sitemap.xml</loc><lastmod>2026-12-20T12:00:00Z</lastmod></sitemap>
+  <sitemap><loc>https://multi.invalid/es/post-sitemap.xml</loc><lastmod>2026-12-20T12:00:00Z</lastmod></sitemap>
+  <sitemap><loc>https://multi.invalid/page-sitemap.xml</loc><lastmod>2026-12-19T12:00:00Z</lastmod></sitemap>
+  <sitemap><loc>https://multi.invalid/sitemaps/post-sitemap1.xml</loc><lastmod>2026-12-19T11:00:00Z</lastmod></sitemap>
+</sitemapindex>`, nil), nil
+		case "multi.invalid/page-sitemap.xml", "multi.invalid/sitemaps/post-sitemap1.xml",
+			"multi.invalid/ltamex/page-sitemap.xml", "multi.invalid/es/post-sitemap.xml":
+			return mkResp(200, "application/xml", `<urlset><url><loc>https://multi.invalid/doc</loc></url></urlset>`, nil), nil
+		case "multi.invalid/", "multi.invalid/ltamex/":
+			return mkResp(200, "text/html", `<html><body><main><p>Multilingual organization portal page content.</p></main></body></html>`, nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+	if _, err := ExecuteWithClient(context.Background(), cLoc, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://multi.invalid/"},
+		MaxSitemaps: 3, // index + 2 child fetches -> must pick root /page-sitemap.xml + /sitemaps/post-sitemap1.xml
+	}); err != nil {
+		t.Fatalf("surface multi.invalid root: %v", err)
+	}
+	if localeHits["multi.invalid/page-sitemap.xml"] != 1 || localeHits["multi.invalid/sitemaps/post-sitemap1.xml"] != 1 ||
+		localeHits["multi.invalid/ltamex/page-sitemap.xml"] != 0 || localeHits["multi.invalid/es/post-sitemap.xml"] != 0 {
+		t.Fatalf("expected root + /sitemaps/ container prioritized ahead of /ltamex/ and /es/ on root seed, hits=%v", localeHits)
+	}
+
+	localeHits = map[string]int{}
+	if _, err := ExecuteWithClient(context.Background(), cLoc, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://multi.invalid/ltamex/"},
+		MaxSitemaps: 2, // index + 1 child -> must pick /ltamex/page-sitemap.xml
+	}); err != nil {
+		t.Fatalf("surface multi.invalid /ltamex/: %v", err)
+	}
+	if localeHits["multi.invalid/ltamex/page-sitemap.xml"] != 1 || localeHits["multi.invalid/page-sitemap.xml"] != 0 {
+		t.Fatalf("expected /ltamex/page-sitemap.xml prioritized when seeding /ltamex/, hits=%v", localeHits)
+	}
+
+	// 4. SEOPress fallback (/sitemaps.xml) when robots.txt omits Sitemap: + stops probing once found.
+	fbHits := map[string]int{}
+	cSEO := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		k := r.URL.Host + r.URL.Path
+		fbHits[k]++
+		switch k {
+		case "seopress.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\n", nil), nil
+		case "seopress.invalid/sitemaps.xml":
+			return mkResp(200, "application/xml", `<sitemapindex><sitemap><loc>https://seopress.invalid/sitemaps/post-sitemap1.xml</loc></sitemap></sitemapindex>`, nil), nil
+		case "seopress.invalid/sitemaps/post-sitemap1.xml":
+			return mkResp(200, "application/xml", `<urlset><url><loc>https://seopress.invalid/post-1</loc></url></urlset>`, nil), nil
+		case "seopress.invalid/":
+			return mkResp(200, "text/html", `<html><body><main><p>SEOPress powered publication page content.</p></main></body></html>`, nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+	repSEO, err := ExecuteWithClient(context.Background(), cSEO, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://seopress.invalid/"},
+		MaxSitemaps: 6,
+	})
+	if err != nil {
+		t.Fatalf("surface seopress.invalid: %v", err)
+	}
+	if fbHits["seopress.invalid/sitemaps.xml"] != 1 || fbHits["seopress.invalid/sitemaps/post-sitemap1.xml"] != 1 {
+		t.Fatalf("expected SEOPress /sitemaps.xml fallback discovered and expanded, hits=%v", fbHits)
+	}
+	if fbHits["seopress.invalid/sitemap-index.xml"] != 0 || fbHits["seopress.invalid/sitemap.txt"] != 0 {
+		t.Fatalf("fallback probing must stop immediately once a valid sitemap is found, hits=%v", fbHits)
+	}
+	if !containsString(repSEO.Robots.Sitemaps, "https://seopress.invalid/sitemaps.xml") {
+		t.Fatalf("expected discovered /sitemaps.xml recorded in inventory, got %v", repSEO.Robots.Sitemaps)
+	}
+
+	// 5. Plain-text sitemap.txt + gzipped sitemap.txt.gz + strict rejection of prose/robots.txt/HTML.
+	txtGZ := gzipBytes(t, []byte("https://txt.invalid/a\nhttps://txt.invalid/b\n"))
+	cTxt := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.Path {
+		case "txt.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\nSitemap: https://txt.invalid/sitemap.txt\nSitemap: https://txt.invalid/archive.txt.gz\nSitemap: https://txt.invalid/not-a-sitemap.txt\n", nil), nil
+		case "txt.invalid/sitemap.txt":
+			return mkResp(200, "text/plain; charset=utf-8", "\xef\xbb\xbfhttps://txt.invalid/one\n\nhttps://txt.invalid/two\n", nil), nil
+		case "txt.invalid/archive.txt.gz":
+			return mkBytesResp(200, "application/gzip", txtGZ, nil), nil
+		case "txt.invalid/not-a-sitemap.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nDisallow: /admin\n", nil), nil
+		case "txt.invalid/":
+			return mkResp(200, "text/html", `<html><body><main><p>Plain-text sitemap site content.</p></main></body></html>`, nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+	repTxt, err := ExecuteWithClient(context.Background(), cTxt, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://txt.invalid/"},
+		MaxSitemaps: 5,
+	})
+	if err != nil {
+		t.Fatalf("surface txt.invalid: %v", err)
+	}
+	var gotTxt, gotTxtGZ bool
+	for _, cand := range repTxt.Candidates {
+		if cand.URL == "https://txt.invalid/not-a-sitemap.txt" {
+			t.Fatalf("non-URL text file must not be accepted as sitemap.txt: %+v", cand)
+		}
+		if cand.URL == "https://txt.invalid/sitemap.txt" && cand.SitemapFormat == "txt" {
+			gotTxt = true
+		}
+		if cand.URL == "https://txt.invalid/archive.txt.gz" && cand.SitemapFormat == "txt_gz" {
+			gotTxtGZ = true
+		}
+	}
+	if !gotTxt || !gotTxtGZ {
+		t.Fatalf("expected both txt and txt_gz sitemaps parsed (txt=%v txt_gz=%v): %+v", gotTxt, gotTxtGZ, repTxt.Candidates)
+	}
+	if p := parseSitemapText([]byte("<html><body>https://x.invalid/</body></html>"), "text/html", 10); len(p.URLs) != 0 {
+		t.Fatalf("HTML body must be rejected by parseSitemapText: %+v", p)
+	}
+	// Trailing non-URL prose or >64 KiB line AFTER maxEntries must still fail closed.
+	if p := parseSitemapText([]byte("https://a.invalid/1\nhttps://a.invalid/2\nnot a url\n"), "text/plain", 2); len(p.URLs) != 0 {
+		t.Fatalf("trailing non-URL after maxEntries must be rejected: %+v", p)
+	}
+	longTail := "https://a.invalid/1\nhttps://a.invalid/2\nhttps://a.invalid/" + strings.Repeat("a", 70*1024) + "\n"
+	if p := parseSitemapText([]byte(longTail), "text/plain", 2); len(p.URLs) != 0 {
+		t.Fatalf(">64KiB trailing line after maxEntries must be rejected: %+v", p)
+	}
+	// Reject Unicode NBSP, non-http schemes, embedded credentials, and >4096-byte URLs; accept CRLF.
+	for _, bad := range []string{
+		"https://a.invalid/one\u00a0extra\n",
+		"ftp://a.invalid/file\n",
+		"https://user:pass@a.invalid/secret\n",
+		"https://a.invalid/" + strings.Repeat("x", 4100) + "\n",
+	} {
+		if p := parseSitemapText([]byte(bad), "text/plain", 10); len(p.URLs) != 0 {
+			t.Fatalf("invalid sitemap.txt %q must be rejected: %+v", bad[:minInt(len(bad), 40)], p)
+		}
+	}
+	if p := parseSitemapText([]byte("https://a.invalid/1\r\nhttps://a.invalid/2\r\n"), "text/plain", 10); len(p.URLs) != 2 {
+		t.Fatalf("valid CRLF sitemap.txt should parse 2 URLs, got %+v", p)
+	}
+
+	// 6. Fallback budget, multi-seed same-origin dedupe, and DefaultMaxSitemaps reaching /sitemap.txt (6th path).
+	txtOnlyHits := map[string]int{}
+	cTxtOnly := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		k := r.URL.Host + r.URL.Path
+		txtOnlyHits[k]++
+		switch k {
+		case "txtonly.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\n", nil), nil
+		case "txtonly.invalid/sitemap.txt":
+			return mkResp(200, "text/plain", "https://txtonly.invalid/page1\n", nil), nil
+		case "txtonly.invalid/":
+			return mkResp(200, "text/html", `<html><body><main><p>Site with only sitemap.txt content.</p></main></body></html>`, nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+	repTxtOnly, err := ExecuteWithClient(context.Background(), cTxtOnly, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://txtonly.invalid/"},
+		MaxSitemaps: DefaultMaxSitemaps, // 5; 404 fallback misses must not block 6th path /sitemap.txt
+	})
+	if err != nil {
+		t.Fatalf("surface txtonly.invalid: %v", err)
+	}
+	var foundFallbackTxt bool
+	for _, cand := range repTxtOnly.Candidates {
+		if cand.URL == "https://txtonly.invalid/sitemap.txt" && cand.SitemapFormat == "txt" && cand.DiscoveredVia == "sitemap_fallback" {
+			foundFallbackTxt = true
+		}
+	}
+	if !foundFallbackTxt {
+		t.Fatalf("expected /sitemap.txt discovered under DefaultMaxSitemaps=5, hits=%v cands=%+v", txtOnlyHits, repTxtOnly.Candidates)
+	}
+
+	// Multi-seed same-origin with explicit robots.txt sitemap must NOT trigger fallback probes on seed 2;
+	// multi-seed across two origins must NOT let sitemap-less origin 1 starve origin 2's robots.txt sitemap.
+	msHits := map[string]int{}
+	cMS := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		k := r.URL.Host + r.URL.Path
+		msHits[k]++
+		switch k {
+		case "same.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\nSitemap: https://same.invalid/custom.xml\n", nil), nil
+		case "same.invalid/custom.xml":
+			return mkResp(200, "application/xml", `<urlset><url><loc>https://same.invalid/p</loc></url></urlset>`, nil), nil
+		case "same.invalid/a", "same.invalid/b":
+			return mkResp(200, "text/html", `<html><body><main><p>Same origin multi-seed content.</p></main></body></html>`, nil), nil
+		case "nosm.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\n", nil), nil
+		case "nosm.invalid/":
+			return mkResp(200, "text/html", `<html><body><main><p>Origin without sitemap content.</p></main></body></html>`, nil), nil
+		case "hassm.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\nSitemap: https://hassm.invalid/sitemap.xml\n", nil), nil
+		case "hassm.invalid/sitemap.xml":
+			return mkResp(200, "application/xml", `<urlset><url><loc>https://hassm.invalid/item</loc></url></urlset>`, nil), nil
+		case "hassm.invalid/":
+			return mkResp(200, "text/html", `<html><body><main><p>Origin with explicit sitemap content.</p></main></body></html>`, nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+	if _, err := ExecuteWithClient(context.Background(), cMS, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://same.invalid/a", "https://same.invalid/b"},
+		MaxSitemaps: DefaultMaxSitemaps,
+	}); err != nil {
+		t.Fatalf("surface same.invalid multi-seed: %v", err)
+	}
+	for _, fb := range []string{"/sitemap.xml", "/sitemap_index.xml", "/wp-sitemap.xml", "/sitemaps.xml", "/sitemap-index.xml", "/sitemap.txt"} {
+		if msHits["same.invalid"+fb] != 0 {
+			t.Fatalf("same-origin seed 2 fired speculative fallback %s despite explicit robots.txt sitemap: hits=%v", fb, msHits)
+		}
+	}
+	if _, err := ExecuteWithClient(context.Background(), cMS, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://nosm.invalid/", "https://hassm.invalid/"},
+		MaxSitemaps: DefaultMaxSitemaps,
+	}); err != nil {
+		t.Fatalf("surface nosm + hassm multi-seed: %v", err)
+	}
+	if msHits["hassm.invalid/sitemap.xml"] != 1 || msHits["nosm.invalid/sitemap_index.xml"] != 0 {
+		t.Fatalf("multi-seed fallback starved hassm.invalid or expanded past /sitemap.xml: hits=%v", msHits)
+	}
+
+	// 7. Feed sitemap parsing (RSS <media:title>, Atom <source>, JSON Feed, rss_gz) + caller MaxBytes gzip cap + corrupt/multistream gzip.
+	rssWithMedia := `<?xml version="1.0"?><rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><item><title>Direct RSS Title</title><link>https://feedsm.invalid/r1</link><media:content><media:title>Nested Media Title</media:title></media:content></item></channel></rss>`
+	rURLs, rTitles := parseFeedSitemapEntries([]byte(rssWithMedia), "rss", 10)
+	if len(rURLs) != 1 || rURLs[0] != "https://feedsm.invalid/r1" || rTitles["https://feedsm.invalid/r1"] != "Direct RSS Title" {
+		t.Fatalf("RSS nested media:title clobbered direct title: urls=%v titles=%v", rURLs, rTitles)
+	}
+	atomWithSource := `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><source><title>Source Feed</title><link href="https://wrong.invalid/src"/></source><title>Direct Atom Title</title><link rel="alternate" href="https://feedsm.invalid/a1"/></entry></feed>`
+	aURLs, aTitles := parseFeedSitemapEntries([]byte(atomWithSource), "atom", 10)
+	if len(aURLs) != 1 || aURLs[0] != "https://feedsm.invalid/a1" || aTitles["https://feedsm.invalid/a1"] != "Direct Atom Title" {
+		t.Fatalf("Atom nested <source> clobbered entry URL/title: urls=%v titles=%v", aURLs, aTitles)
+	}
+
+	// Integration: Atom, JSON Feed, rss_gz, corrupt gzip, and tight MaxBytes=32KiB rejecting 256KiB gzip expansion.
+	rssGZ := gzipBytes(t, []byte(rssWithMedia))
+	bigFor32K := gzipBytes(t, []byte("<urlset>"+strings.Repeat("<url><loc>https://feedsm.invalid/x</loc></url>", 5000)+"</urlset>"))
+	// Multistream gzip bomb (two concatenated 5 MiB gzip streams > 8 MiB ceiling).
+	var multiBomb bytes.Buffer
+	multiBomb.Write(gzipBytes(t, make([]byte, 5<<20)))
+	multiBomb.Write(gzipBytes(t, make([]byte, 5<<20)))
+	if _, _, err := decompressSitemapIfGzip(multiBomb.Bytes(), maxSitemapDecompressedBytes); err != errSitemapGzipTooLarge {
+		t.Fatalf("expected errSitemapGzipTooLarge on multistream bomb, got %v", err)
+	}
+	if _, _, err := decompressSitemapIfGzip([]byte{0x1f, 0x8b, 0x08, 0x00, 0xff}, maxSitemapDecompressedBytes); err == nil || err == errSitemapGzipTooLarge {
+		t.Fatalf("expected corrupt gzip parse error (not gzip_limit), got %v", err)
+	}
+
+	cFeedSM := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.Path {
+		case "feedsm.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\nSitemap: https://feedsm.invalid/atom.xml\nSitemap: https://feedsm.invalid/feed.json\nSitemap: https://feedsm.invalid/sitemap.rss.gz\nSitemap: https://feedsm.invalid/big.xml.gz\nSitemap: https://feedsm.invalid/corrupt.xml.gz\n", nil), nil
+		case "feedsm.invalid/atom.xml":
+			return mkResp(200, "application/atom+xml", atomWithSource, nil), nil
+		case "feedsm.invalid/feed.json":
+			return mkResp(200, "application/feed+json", `{"version":"https://jsonfeed.org/version/1.1","title":"JF","items":[{"url":"https://feedsm.invalid/j1","title":"JSON Item"}]}`, nil), nil
+		case "feedsm.invalid/sitemap.rss.gz":
+			return mkBytesResp(200, "application/gzip", rssGZ, nil), nil
+		case "feedsm.invalid/big.xml.gz":
+			return mkBytesResp(200, "application/gzip", bigFor32K, nil), nil
+		case "feedsm.invalid/corrupt.xml.gz":
+			return mkBytesResp(200, "application/gzip", []byte{0x1f, 0x8b, 0x08, 0x00, 0x01, 0x02}, nil), nil
+		case "feedsm.invalid/":
+			return mkResp(200, "text/html", `<html><body><main><p>Feed sitemap format matrix page content.</p></main></body></html>`, nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+	repFeedSM, err := ExecuteWithClient(context.Background(), cFeedSM, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://feedsm.invalid/"},
+		MaxSitemaps: 10,
+		MaxBytes:    32 << 10, // 32 KiB -> 64 KiB decompressed ceiling must reject 256 KiB big.xml.gz
+	})
+	if err != nil {
+		t.Fatalf("surface feedsm.invalid: %v", err)
+	}
+	if !containsString(repFeedSM.LimitsHit, "sitemap_gzip_limit") {
+		t.Fatalf("expected caller MaxBytes=32KiB to enforce 64KiB gzip limit on big.xml.gz, got LimitsHit=%v", repFeedSM.LimitsHit)
+	}
+	var gotAtom, gotJF, gotRSSGZ bool
+	for _, cand := range repFeedSM.Candidates {
+		if cand.URL == "https://feedsm.invalid/big.xml.gz" || cand.URL == "https://feedsm.invalid/corrupt.xml.gz" {
+			t.Fatalf("oversized/corrupt gzip sitemap leaked into candidates: %+v", cand)
+		}
+		switch cand.URL {
+		case "https://feedsm.invalid/atom.xml":
+			gotAtom = cand.Kind == "feed" && cand.RecommendedShape == "feed" && cand.SitemapFormat == "atom"
+		case "https://feedsm.invalid/feed.json":
+			gotJF = cand.Kind == "sitemap" && cand.RecommendedShape == "json" && cand.SitemapFormat == "json_feed"
+		case "https://feedsm.invalid/sitemap.rss.gz":
+			gotRSSGZ = cand.Kind == "sitemap" && cand.RecommendedShape == "raw" && cand.SitemapFormat == "rss_gz"
+		}
+	}
+	if !gotAtom || !gotJF || !gotRSSGZ {
+		t.Fatalf("expected atom/json_feed/rss_gz classified cleanly (atom=%v jf=%v rss_gz=%v): %+v", gotAtom, gotJF, gotRSSGZ, repFeedSM.Candidates)
+	}
+
+	// 8. Per-host locale isolation in candidateSubRank: seeding a.invalid/es/docs must NOT waive
+	// locale penalty on b.invalid/es/post-sitemap.xml vs b.invalid/post-sitemap.xml.
+	cHostLoc := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.Path {
+		case "a.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\n", nil), nil
+		case "a.invalid/es/docs":
+			return mkResp(200, "text/html", `<html><body><main><p>Host A Spanish docs content.</p></main></body></html>`, nil), nil
+		case "b.invalid/robots.txt":
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\nSitemap: https://b.invalid/es/post-sitemap.xml\nSitemap: https://b.invalid/post-sitemap.xml\n", nil), nil
+		case "b.invalid/es/post-sitemap.xml", "b.invalid/post-sitemap.xml":
+			return mkResp(200, "application/xml", `<urlset><url><loc>https://b.invalid/p</loc></url></urlset>`, nil), nil
+		case "b.invalid/":
+			return mkResp(200, "text/html", `<html><body><main><p>Host B root English content.</p></main></body></html>`, nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+	repHostLoc, err := ExecuteWithClient(context.Background(), cHostLoc, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://a.invalid/es/docs", "https://b.invalid/"},
+		MaxSitemaps: 5,
+	})
+	if err != nil {
+		t.Fatalf("surface cross-origin locale isolation: %v", err)
+	}
+	var bSitemaps []string
+	for _, cand := range repHostLoc.Candidates {
+		if cand.Kind == "sitemap" && strings.HasPrefix(cand.URL, "https://b.invalid/") {
+			bSitemaps = append(bSitemaps, cand.URL)
+		}
+	}
+	if len(bSitemaps) != 2 || bSitemaps[0] != "https://b.invalid/post-sitemap.xml" {
+		t.Fatalf("a.invalid/es/ seed leaked locale waiver onto b.invalid sitemaps: got %v", bSitemaps)
 	}
 }

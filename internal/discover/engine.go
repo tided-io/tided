@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/url"
 	"path"
 	"regexp"
@@ -51,22 +52,38 @@ func ExecuteWithClient(ctx context.Context, c *fetch.Client, req Request) (Repor
 		matchRE, _ = regexp.Compile(norm.Match)
 	}
 
+	seedFirstSegsByHost := map[string]map[string]bool{}
+	for _, rawSeed := range norm.SeedURLs {
+		if u, perr := url.Parse(rawSeed); perr == nil {
+			if seg := firstPathSegment(rawSeed); seg != "" {
+				host := strings.ToLower(u.Host)
+				if seedFirstSegsByHost[host] == nil {
+					seedFirstSegsByHost[host] = map[string]bool{}
+				}
+				seedFirstSegsByHost[host][seg] = true
+			}
+		}
+	}
+
 	s := &session{
-		ctx:                runCtx,
-		client:             c,
-		req:                norm,
-		rep:                newReport(norm),
-		allowedHosts:       allowedHosts,
-		matchRE:            matchRE,
-		candByURL:          map[string]int{},
-		relocByURL:         map[string]int{},
-		apiSeen:            map[string]bool{},
-		escSeen:            map[string]bool{},
-		limitSeen:          map[string]bool{},
-		sitemapURLs:        map[string]bool{},
-		sitemapsProbed:     map[string]bool{},
-		robotsSitemapsSeen: map[string]bool{},
-		wellKnownProbed:    map[string]bool{},
+		ctx:                 runCtx,
+		client:              c,
+		req:                 norm,
+		rep:                 newReport(norm),
+		allowedHosts:        allowedHosts,
+		seedFirstSegsByHost: seedFirstSegsByHost,
+		matchRE:             matchRE,
+		candByURL:           map[string]int{},
+		relocByURL:          map[string]int{},
+		apiSeen:             map[string]bool{},
+		escSeen:             map[string]bool{},
+		limitSeen:           map[string]bool{},
+		sitemapURLs:         map[string]bool{},
+		sitemapURLTitles:    map[string]string{},
+		sitemapsProbed:      map[string]bool{},
+		originFallbackDone:  map[string]bool{},
+		robotsSitemapsSeen:  map[string]bool{},
+		wellKnownProbed:     map[string]bool{},
 	}
 
 	switch norm.Mode {
@@ -85,26 +102,29 @@ func ExecuteWithClient(ctx context.Context, c *fetch.Client, req Request) (Repor
 }
 
 type session struct {
-	ctx          context.Context
-	client       *fetch.Client
-	req          Request
-	rep          Report
-	allowedHosts map[string]bool
-	matchRE      *regexp.Regexp
+	ctx                 context.Context
+	client              *fetch.Client
+	req                 Request
+	rep                 Report
+	allowedHosts        map[string]bool
+	seedFirstSegsByHost map[string]map[string]bool
+	matchRE             *regexp.Regexp
 
 	pagesFetched       int
 	sitemapsFetched    int
 	lastSeedDelay      time.Duration
 	robotsSitemapsSeen map[string]bool
 
-	candByURL       map[string]int
-	relocByURL      map[string]int
-	apiSeen         map[string]bool
-	escSeen         map[string]bool
-	limitSeen       map[string]bool
-	sitemapURLs     map[string]bool
-	sitemapsProbed  map[string]bool
-	wellKnownProbed map[string]bool
+	candByURL          map[string]int
+	relocByURL         map[string]int
+	apiSeen            map[string]bool
+	escSeen            map[string]bool
+	limitSeen          map[string]bool
+	sitemapURLs        map[string]bool
+	sitemapURLTitles   map[string]string
+	sitemapsProbed     map[string]bool
+	originFallbackDone map[string]bool
+	wellKnownProbed    map[string]bool
 }
 
 func (s *session) hostAllowed(host string) bool {
@@ -265,9 +285,22 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 	for _, sm := range rr.Sitemaps {
 		enqueue(sm)
 	}
-	if len(queue) == 0 && rr.Origin != "" && s.req.MaxSitemaps > 0 {
-		// Probe conventional /sitemap.xml politely when robots.txt listed none.
-		enqueue(rr.Origin + "/sitemap.xml")
+	var fallbackPaths []string
+	if len(rr.Sitemaps) == 0 && !s.originFallbackDone[rr.Origin] && rr.Origin != "" && s.req.MaxSitemaps > 0 {
+		s.originFallbackDone[rr.Origin] = true
+		// Probe conventional sitemap index paths politely once per origin when robots.txt listed none,
+		// stopping immediately on the first valid sitemap found. Multi-seed and high-delay origins stay
+		// bounded to /sitemap.xml only.
+		fallbackPaths = []string{"/sitemap.xml"}
+		if rr.CrawlDelay < 2*time.Second && len(s.req.SeedURLs) == 1 {
+			fallbackPaths = append(fallbackPaths,
+				"/sitemap_index.xml",
+				"/wp-sitemap.xml",
+				"/sitemaps.xml",
+				"/sitemap-index.xml",
+				"/sitemap.txt",
+			)
+		}
 	}
 	// Cap sitemap fetches cleanly on high Crawl-delay origins so archived CMS child sitemaps
 	// (such as Yoast post-sitemap2..N) cannot starve seed/feed discovery.
@@ -298,11 +331,15 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 	}
 	defer smPhaseCancel()
 
-	// Prioritize sitemaps by seed-token match, sitemap priority tier (news/post/page/index >
-	// generic > author/tag/category/attachment), and newest parsed UTC <lastmod> descending.
+	// Prioritize sitemaps by seed-token match, CMS kind tier (news > index/post/page/blog/product >
+	// generic > author/tag/category/attachment), locale/regional prefix penalty, and newest UTC <lastmod>.
 	seedToks := map[string]bool{}
+	localSeedSegs := map[string]bool{}
 	if su, perr := url.Parse(seedURL); perr == nil {
 		seedToks = splitSlugTokens(strings.Trim(su.Path, "/"))
+	}
+	if seg := firstPathSegment(seedURL); seg != "" {
+		localSeedSegs[seg] = true
 	}
 	childLastMod := map[string]time.Time{}
 	relCache := map[string]int{}
@@ -333,6 +370,10 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 			if ti != tj {
 				return ti < tj
 			}
+			pi, pj := sitemapLocalePenalty(qi, localSeedSegs), sitemapLocalePenalty(qj, localSeedSegs)
+			if pi != pj {
+				return pi < pj
+			}
 			li, lj := childLastMod[qi], childLastMod[qj]
 			if !li.Equal(lj) {
 				return li.After(lj)
@@ -342,7 +383,8 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 	}
 	sortQueue()
 	seedFetched := 0
-	for len(queue) > 0 {
+	foundValidForSeed := false
+	for len(queue) > 0 || (!foundValidForSeed && len(fallbackPaths) > 0) {
 		if s.ctx.Err() != nil {
 			s.addLimit("timeout")
 			break
@@ -351,16 +393,27 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 			s.addLimit("sitemap_phase_timeout")
 			break
 		}
+		isFallback := len(queue) == 0
 		if s.sitemapsFetched >= s.req.MaxSitemaps {
-			s.addLimit("max_sitemaps")
+			if !isFallback {
+				s.addLimit("max_sitemaps")
+			}
 			break
 		}
 		if seedFetched >= seedCap {
-			s.addLimit("sitemap_crawl_delay_capped")
+			if !isFallback {
+				s.addLimit("sitemap_crawl_delay_capped")
+			}
 			break
 		}
-		smURL := queue[0]
-		queue = queue[1:]
+		var smURL string
+		if !isFallback {
+			smURL = queue[0]
+			queue = queue[1:]
+		} else {
+			smURL = rr.Origin + fallbackPaths[0]
+			fallbackPaths = fallbackPaths[1:]
+		}
 		if s.sitemapsProbed[smURL] {
 			continue
 		}
@@ -369,8 +422,10 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 			s.addLimit("off_host_skipped")
 			continue
 		}
-		s.sitemapsFetched++
-		seedFetched++
+		if !isFallback {
+			s.sitemapsFetched++
+			seedFetched++
+		}
 		reqCtx, reqCancel := context.WithTimeout(smPhaseCtx, reqTimeout)
 		res, err := s.client.Probe(reqCtx, smURL, s.req.MaxBytes, false)
 		reqTimedOut := reqCtx.Err() != nil
@@ -388,33 +443,161 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
 			continue
 		}
-		parsed := parseSitemapXML(res.Body, 2000)
+		gzLimit := maxSitemapDecompressedBytes
+		if s.req.MaxBytes > 0 && s.req.MaxBytes < maxSitemapDecompressedBytes/2 {
+			gzLimit = s.req.MaxBytes * 2
+		}
+		body, wasGzip, gzErr := decompressSitemapIfGzip(res.Body, gzLimit)
+		if gzErr != nil {
+			if errors.Is(gzErr, errSitemapGzipTooLarge) {
+				s.addLimit("sitemap_gzip_limit")
+			}
+			continue
+		}
+		via := "robots_sitemap"
+		if isFallback {
+			via = "sitemap_fallback"
+		}
+
+		// 1. Try Sitemaps 0.9 XML (<urlset>, <sitemapindex>, Google News <news:news>).
+		parsed := parseSitemapXML(body, 2000)
 		if len(parsed.URLs) > 0 || len(parsed.ChildSitemaps) > 0 {
+			if isFallback {
+				s.sitemapsFetched++
+				seedFetched++
+			}
+			foundValidForSeed = true
+			fallbackPaths = nil
 			s.recordRobotsSitemap(smURL)
+			format := "xml"
+			reason := "XML sitemap listing publisher URLs"
+			if parsed.IsNewsSitemap {
+				format = "news_xml"
+				reason = "Google News XML sitemap (48h publication corridor)"
+			}
+			if wasGzip {
+				format += "_gz"
+				if !parsed.IsNewsSitemap {
+					reason = "Gzipped XML sitemap listing publisher URLs"
+				}
+			}
+			latestPub := ""
+			if !parsed.LatestPublishedAt.IsZero() {
+				latestPub = parsed.LatestPublishedAt.UTC().Format(time.RFC3339)
+			}
 			s.addCandidate(Candidate{
 				URL:                   smURL,
 				Kind:                  "sitemap",
 				RecommendedShape:      "raw",
-				DiscoveredVia:         "robots_sitemap",
+				DiscoveredVia:         via,
 				ETagSupported:         res.ETag != "",
 				LastModifiedSupported: res.LastModified != "",
 				ContentType:           res.ContentType,
 				SHA256:                digestHex(res.Body),
-				Reason:                "XML sitemap listing publisher URLs",
+				Reason:                reason,
+				SitemapFormat:         format,
+				LatestPublishedAt:     latestPub,
+				NewsItemCount:         parsed.NewsItemCount,
 			})
-		}
-		for _, child := range parsed.ChildSitemaps {
-			if lmStr := parsed.ChildLastMod[child]; lmStr != "" {
-				if ts, ok := parseSitemapLastMod(lmStr); ok {
-					childLastMod[child] = ts
+			for _, child := range parsed.ChildSitemaps {
+				if lmStr := parsed.ChildLastMod[child]; lmStr != "" {
+					if ts, ok := parseSitemapLastMod(lmStr); ok {
+						childLastMod[child] = ts
+					}
+				}
+				s.recordRobotsSitemap(child)
+				enqueue(child)
+			}
+			sortQueue()
+			for _, u := range parsed.URLs {
+				s.sitemapURLs[u] = true
+				if title := parsed.URLTitles[u]; title != "" && s.sitemapURLTitles[u] == "" {
+					s.sitemapURLTitles[u] = title
 				}
 			}
-			s.recordRobotsSitemap(child)
-			enqueue(child)
+			continue
 		}
-		sortQueue()
-		for _, u := range parsed.URLs {
-			s.sitemapURLs[u] = true
+
+		// 2. Support RSS/Atom/JSON Feed sitemaps (e.g., AIOSEO /sitemap.rss).
+		if isFeedContent(res.ContentType, body) {
+			if isFallback {
+				s.sitemapsFetched++
+				seedFetched++
+			}
+			foundValidForSeed = true
+			fallbackPaths = nil
+			s.recordRobotsSitemap(smURL)
+			baseFmt := classifyFeedSitemapFormat(res.ContentType, body)
+			feedURLs, feedTitles := parseFeedSitemapEntries(body, baseFmt, 2000)
+			for _, u := range feedURLs {
+				s.sitemapURLs[u] = true
+				if title := feedTitles[u]; title != "" && s.sitemapURLTitles[u] == "" {
+					s.sitemapURLTitles[u] = title
+				}
+			}
+			kind := "feed"
+			shape := "feed"
+			format := baseFmt
+			reason := "RSS sitemap (fast change corridor)"
+			switch baseFmt {
+			case "atom":
+				reason = "Atom feed sitemap (fast change corridor)"
+			case "json_feed":
+				kind = "sitemap"
+				shape = "json"
+				reason = "JSON Feed sitemap (fast change corridor)"
+			}
+			if wasGzip {
+				kind = "sitemap"
+				shape = "raw"
+				format = baseFmt + "_gz"
+				reason = "Gzipped feed sitemap"
+			}
+			s.addCandidate(Candidate{
+				URL:                   smURL,
+				Kind:                  kind,
+				RecommendedShape:      shape,
+				DiscoveredVia:         via,
+				ETagSupported:         res.ETag != "",
+				LastModifiedSupported: res.LastModified != "",
+				ContentType:           res.ContentType,
+				SHA256:                digestHex(res.Body),
+				Reason:                reason,
+				SitemapFormat:         format,
+			})
+			continue
+		}
+
+		// 3. Support Sitemaps.org 0.9 plain-text sitemaps (sitemap.txt / sitemap.txt.gz).
+		if parsedTxt := parseSitemapText(body, res.ContentType, 2000); len(parsedTxt.URLs) > 0 {
+			if isFallback {
+				s.sitemapsFetched++
+				seedFetched++
+			}
+			foundValidForSeed = true
+			fallbackPaths = nil
+			s.recordRobotsSitemap(smURL)
+			format := "txt"
+			reason := "Plain-text sitemap listing publisher URLs"
+			if wasGzip {
+				format = "txt_gz"
+				reason = "Gzipped plain-text sitemap listing publisher URLs"
+			}
+			s.addCandidate(Candidate{
+				URL:                   smURL,
+				Kind:                  "sitemap",
+				RecommendedShape:      "raw",
+				DiscoveredVia:         via,
+				ETagSupported:         res.ETag != "",
+				LastModifiedSupported: res.LastModified != "",
+				ContentType:           res.ContentType,
+				SHA256:                digestHex(res.Body),
+				Reason:                reason,
+				SitemapFormat:         format,
+			})
+			for _, u := range parsedTxt.URLs {
+				s.sitemapURLs[u] = true
+			}
 		}
 	}
 	return rr.Origin, rr.Allowed, nil
@@ -926,9 +1109,9 @@ func (s *session) recoverRelocations(oldURL string, seedBody []byte) {
 		}
 	}
 
-	// 1. Score URLs discovered in robots.txt / sitemap XML.
+	// 1. Score URLs discovered in robots.txt / sitemaps (including Google News & RSS sitemap titles).
 	for smURL := range s.sitemapURLs {
-		consider(smURL, "", "sitemap")
+		consider(smURL, s.sitemapURLTitles[smURL], "sitemap")
 	}
 
 	// 2. Inspect links inside the 404/410 HTML body itself (many real portals render live site navigation there).
@@ -1366,7 +1549,7 @@ func (s *session) finalize() {
 		if ri != rj {
 			return ri < rj
 		}
-		si, sj := candidateSubRank(ci), candidateSubRank(cj)
+		si, sj := s.candidateSubRank(ci), s.candidateSubRank(cj)
 		if si != sj {
 			return si < sj
 		}
@@ -1420,12 +1603,20 @@ func candidateKindRank(kind string) int {
 	}
 }
 
-func candidateSubRank(c Candidate) int {
+func (s *session) candidateSubRank(c Candidate) int {
 	switch c.Kind {
 	case "feed":
 		return feedCandidateRank(c.URL, c.Title)
 	case "sitemap":
-		return sitemapKindRank(c.URL)
+		rank := sitemapKindRank(c.URL)
+		if c.SitemapFormat == "news_xml" || c.SitemapFormat == "news_xml_gz" {
+			rank = 0
+		}
+		var hostSegs map[string]bool
+		if u, err := url.Parse(c.URL); err == nil {
+			hostSegs = s.seedFirstSegsByHost[strings.ToLower(u.Host)]
+		}
+		return rank*2 + sitemapLocalePenalty(c.URL, hostSegs)
 	default:
 		return 0
 	}
@@ -1458,33 +1649,121 @@ func feedCandidateRank(rawURL, title string) int {
 	return 1
 }
 
-// sitemapKindRank ranks high-signal sitemaps (index, news, post, article, page, root sitemap.xml = 0)
-// ahead of general sitemaps (1) and low-signal CMS taxonomy/media sitemaps (author, tag, category, attachment = 2).
+// sitemapKindRank ranks news corridors (0) ahead of primary CMS content/index sitemaps (1),
+// generic/numbered chunks (2), and low-signal taxonomy/media/collection sitemaps (3).
 func sitemapKindRank(rawURL string) int {
 	low := strings.ToLower(rawURL)
 	p := low
 	if u, err := url.Parse(low); err == nil {
 		p = u.Path
 	}
+	p = strings.TrimSuffix(p, ".gz")
+	base := path.Base(p)
 	for _, lowSig := range []string{
-		"author-sitemap", "tag-sitemap", "post_tag-sitemap", "category-sitemap",
-		"attachment-sitemap", "media-sitemap", "audio-sitemap", "video-sitemap", "image-sitemap",
-		"local-sitemap", "product_tag-sitemap", "wp-sitemap-taxonomies-", "wp-sitemap-users-",
+		"author-sitemap", "authors-sitemap", "sitemap-authors", "sitemap_authors",
+		"tag-sitemap", "tags-sitemap", "post_tag-sitemap", "sitemap-tags", "sitemap_tags",
+		"category-sitemap", "categories-sitemap", "blog-categories-sitemap", "blog-tags-sitemap",
+		"attachment-sitemap", "media-sitemap", "audio-sitemap",
+		"video-sitemap", "videos-sitemap", "sitemap-video", "sitemap_video",
+		"image-sitemap", "images-sitemap", "sitemap-image", "sitemap_image",
+		"local-sitemap", "product_tag-sitemap", "product_cat-sitemap",
+		"wp-sitemap-taxonomies-", "wp-sitemap-users-", "sitemap_collections_",
 	} {
 		if strings.Contains(p, lowSig) {
-			return 2
+			return 3
 		}
 	}
-	if strings.HasSuffix(p, "/sitemap.xml") || strings.HasSuffix(p, "/wp-sitemap.xml") {
+	for _, mediaTok := range []string{
+		"video-", "videos-", "-video", "_video",
+		"image-", "images-", "-image", "_image",
+		"audio-", "-audio", "_audio", "media-",
+	} {
+		if strings.HasPrefix(base, mediaTok) || strings.Contains(base, mediaTok) {
+			return 3
+		}
+	}
+	if strings.HasSuffix(p, "/sitemap.rss") {
 		return 0
 	}
-	for _, highSig := range []string{
-		"sitemap_index", "sitemap-index", "news-sitemap", "post-sitemap",
-		"article-sitemap", "page-sitemap", "wp-sitemap-posts-",
+	for _, newsSig := range []string{
+		"news-sitemap", "news_sitemap", "sitemap-news", "sitemap_news",
 	} {
-		if strings.Contains(p, highSig) {
+		if strings.Contains(p, newsSig) {
 			return 0
 		}
+	}
+	for _, rootSuffix := range []string{
+		"/sitemap.xml", "/wp-sitemap.xml", "/sitemaps.xml",
+		"/sitemap_index.xml", "/sitemap-index.xml", "/sitemap.txt",
+	} {
+		if strings.HasSuffix(p, rootSuffix) {
+			return 1
+		}
+	}
+	for _, highSig := range []string{
+		"sitemap_index", "sitemap-index",
+		"post-sitemap", "posts-sitemap", "article-sitemap", "articles-sitemap",
+		"page-sitemap", "pages-sitemap", "wp-sitemap-posts-",
+		"sitemap-posts", "sitemap-pages",
+		"sitemap_blogs_", "sitemap_pages_", "sitemap_products_",
+		"blog-posts-sitemap", "store-products-sitemap", "event-pages-sitemap",
+	} {
+		if strings.Contains(p, highSig) {
+			return 1
+		}
+	}
+	return 2
+}
+
+var sitemapContainerDirs = map[string]bool{
+	"sitemap":    true,
+	"sitemaps":   true,
+	"xml":        true,
+	"seo":        true,
+	"rss":        true,
+	"feeds":      true,
+	"feed":       true,
+	"bulkdata":   true,
+	"wp-content": true,
+	"static":     true,
+	"assets":     true,
+}
+
+func firstPathSegment(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	trimmed := strings.Trim(u.Path, "/")
+	if trimmed == "" {
+		return ""
+	}
+	if idx := strings.IndexByte(trimmed, '/'); idx >= 0 {
+		return strings.ToLower(trimmed[:idx])
+	}
+	return strings.ToLower(trimmed)
+}
+
+// sitemapLocalePenalty returns 1 for nested regional/locale subsite sitemaps (e.g., /ltamex/page-sitemap.xml
+// or /es/sitemap.xml) when the seed URL did not target that prefix, keeping root sitemaps and standard
+// container directories (/sitemaps/, /sitemap/) at 0.
+func sitemapLocalePenalty(rawURL string, seedFirstSegs map[string]bool) int {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return 0
+	}
+	trimmed := strings.Trim(u.Path, "/")
+	if trimmed == "" {
+		return 0
+	}
+	idx := strings.IndexByte(trimmed, '/')
+	if idx < 0 {
+		// Root-level sitemap (/post-sitemap.xml, /sitemap.xml).
+		return 0
+	}
+	first := strings.ToLower(trimmed[:idx])
+	if seedFirstSegs[first] || sitemapContainerDirs[first] {
+		return 0
 	}
 	return 1
 }

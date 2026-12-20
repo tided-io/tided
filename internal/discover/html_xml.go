@@ -1,14 +1,20 @@
 package discover
 
 import (
+	"bufio"
 	"bytes"
+	"compress/gzip"
+	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"io"
 	"net/url"
 	"path"
 	"regexp"
 	"sort"
 	"strings"
+	"time"
+	"unicode"
 
 	"golang.org/x/net/html"
 
@@ -263,25 +269,81 @@ func resolveHTTP(base *url.URL, raw string) string {
 	return norm
 }
 
-type sitemapParsed struct {
-	ChildSitemaps []string
-	ChildLastMod  map[string]string
-	URLs          []string
+const maxSitemapDecompressedBytes = 8 << 20 // 8 MiB hard ceiling against gzip bombs
+
+var errSitemapGzipTooLarge = errors.New("gzipped sitemap exceeds decompressed byte limit")
+
+// decompressSitemapIfGzip detects raw gzipped sitemaps (magic 0x1f 0x8b) and inflates them
+// under a strict decompressed byte ceiling. Plain or transport-decompressed bodies pass through unchanged.
+func decompressSitemapIfGzip(body []byte, maxBytes int) ([]byte, bool, error) {
+	if len(body) < 2 || body[0] != 0x1f || body[1] != 0x8b {
+		return body, false, nil
+	}
+	if maxBytes <= 0 || maxBytes > maxSitemapDecompressedBytes {
+		maxBytes = maxSitemapDecompressedBytes
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		return nil, true, err
+	}
+	defer gz.Close()
+	out, err := io.ReadAll(io.LimitReader(gz, int64(maxBytes)+1))
+	if err != nil {
+		return nil, true, err
+	}
+	if len(out) > maxBytes {
+		return nil, true, errSitemapGzipTooLarge
+	}
+	return out, true, nil
 }
 
-// parseSitemapXML parses Sitemaps 0.9 <urlset> and <sitemapindex> documents with a bounded entry ceiling.
+type sitemapParsed struct {
+	ChildSitemaps     []string
+	ChildLastMod      map[string]string
+	URLs              []string
+	URLTitles         map[string]string
+	IsNewsSitemap     bool
+	NewsItemCount     int
+	LatestPublishedAt time.Time
+}
+
+func isCoreSitemapNamespace(space string) bool {
+	return space == "" ||
+		strings.Contains(space, "sitemaps.org/schemas/sitemap") ||
+		strings.Contains(space, "google.com/schemas/sitemap/0.")
+}
+
+func isNewsSitemapNamespace(space string) bool {
+	return space == "" || strings.Contains(space, "sitemap-news") || space == "news"
+}
+
+// parseSitemapXML parses Sitemaps 0.9 <urlset>, <sitemapindex>, and Google News <news:news>
+// extension documents with a bounded entry ceiling and strict depth/namespace scoping so nested
+// extension elements (such as <image:loc> or <video:title>) never pollute URL or news metadata.
 func parseSitemapXML(body []byte, maxEntries int) sitemapParsed {
 	if maxEntries <= 0 {
 		maxEntries = 2000
 	}
 	dec := xml.NewDecoder(bytes.NewReader(body))
-	res := sitemapParsed{ChildLastMod: map[string]string{}}
+	res := sitemapParsed{
+		ChildLastMod: map[string]string{},
+		URLTitles:    map[string]string{},
+	}
 	seenSM := map[string]bool{}
 	seenURL := map[string]bool{}
+	seenNewsURL := map[string]bool{}
+	depth := 0
 	inSitemap := false
 	inURL := false
+	containerDepth := 0
+	inNews := false
+	newsDepth := 0
+	hasNewsBlock := false
 	curSitemapLoc := ""
 	curSitemapMod := ""
+	curURLLoc := ""
+	curNewsTitle := ""
+	curNewsPubDate := ""
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
@@ -292,20 +354,42 @@ func parseSitemapXML(body []byte, maxEntries int) sitemapParsed {
 		}
 		switch el := tok.(type) {
 		case xml.StartElement:
+			depth++
 			local := strings.ToLower(el.Name.Local)
+			space := strings.ToLower(el.Name.Space)
 			switch local {
 			case "sitemap":
-				inSitemap = true
-				curSitemapLoc = ""
-				curSitemapMod = ""
+				if !inSitemap && !inURL && isCoreSitemapNamespace(space) {
+					inSitemap = true
+					containerDepth = depth
+					curSitemapLoc = ""
+					curSitemapMod = ""
+				}
 			case "url":
-				inURL = true
+				if !inSitemap && !inURL && isCoreSitemapNamespace(space) {
+					inURL = true
+					containerDepth = depth
+					inNews = false
+					newsDepth = 0
+					hasNewsBlock = false
+					curURLLoc = ""
+					curNewsTitle = ""
+					curNewsPubDate = ""
+				}
+			case "news":
+				if inURL && !inNews && depth == containerDepth+1 && isNewsSitemapNamespace(space) {
+					inNews = true
+					newsDepth = depth
+					hasNewsBlock = true
+				}
 			case "loc":
-				if !inSitemap && !inURL {
+				if (!inSitemap && !inURL) || depth != containerDepth+1 || !isCoreSitemapNamespace(space) {
 					continue
 				}
 				var loc string
-				if err := dec.DecodeElement(&loc, &el); err != nil {
+				err := dec.DecodeElement(&loc, &el)
+				depth-- // DecodeElement consumes the matching EndElement
+				if err != nil {
 					continue
 				}
 				norm, err := normalizeHTTPURL(loc)
@@ -319,38 +403,288 @@ func parseSitemapXML(body []byte, maxEntries int) sitemapParsed {
 						res.ChildSitemaps = append(res.ChildSitemaps, norm)
 					}
 				} else if inURL {
+					curURLLoc = norm
 					if !seenURL[norm] && len(res.URLs) < maxEntries {
 						seenURL[norm] = true
 						res.URLs = append(res.URLs, norm)
 					}
 				}
 			case "lastmod":
-				if !inSitemap {
+				if !inSitemap || depth != containerDepth+1 || !isCoreSitemapNamespace(space) {
 					continue
 				}
 				var lm string
-				if err := dec.DecodeElement(&lm, &el); err != nil {
+				err := dec.DecodeElement(&lm, &el)
+				depth--
+				if err != nil {
 					continue
 				}
 				curSitemapMod = strings.TrimSpace(lm)
+			case "publication_date":
+				if !inNews || depth != newsDepth+1 || !isNewsSitemapNamespace(space) {
+					continue
+				}
+				var pd string
+				err := dec.DecodeElement(&pd, &el)
+				depth--
+				if err != nil {
+					continue
+				}
+				if curNewsPubDate == "" {
+					curNewsPubDate = strings.TrimSpace(pd)
+				}
+			case "title":
+				if !inNews || depth != newsDepth+1 || !isNewsSitemapNamespace(space) {
+					continue
+				}
+				var title string
+				err := dec.DecodeElement(&title, &el)
+				depth--
+				if err != nil {
+					continue
+				}
+				if curNewsTitle == "" {
+					curNewsTitle = strings.TrimSpace(title)
+				}
 			}
 		case xml.EndElement:
-			switch strings.ToLower(el.Name.Local) {
-			case "sitemap":
+			local := strings.ToLower(el.Name.Local)
+			if inSitemap && local == "sitemap" && depth == containerDepth {
 				if curSitemapLoc != "" && curSitemapMod != "" && seenSM[curSitemapLoc] {
 					res.ChildLastMod[curSitemapLoc] = curSitemapMod
 				}
 				inSitemap = false
+				containerDepth = 0
 				curSitemapLoc = ""
 				curSitemapMod = ""
-			case "url":
+			} else if inNews && local == "news" && depth == newsDepth {
+				inNews = false
+				newsDepth = 0
+			} else if inURL && local == "url" && depth == containerDepth {
+				if curURLLoc != "" && hasNewsBlock && seenURL[curURLLoc] && !seenNewsURL[curURLLoc] {
+					seenNewsURL[curURLLoc] = true
+					res.IsNewsSitemap = true
+					res.NewsItemCount++
+					if curNewsTitle != "" {
+						res.URLTitles[curURLLoc] = curNewsTitle
+					}
+					if ts, ok := parseSitemapLastMod(curNewsPubDate); ok {
+						if res.LatestPublishedAt.IsZero() || ts.After(res.LatestPublishedAt) {
+							res.LatestPublishedAt = ts
+						}
+					}
+				}
 				inURL = false
+				containerDepth = 0
+				inNews = false
+				newsDepth = 0
+				hasNewsBlock = false
+				curURLLoc = ""
+				curNewsTitle = ""
+				curNewsPubDate = ""
+			}
+			if depth > 0 {
+				depth--
 			}
 		}
 	}
 	sort.Strings(res.ChildSitemaps)
 	sort.Strings(res.URLs)
 	return res
+}
+
+// parseSitemapText parses a strict Sitemaps.org 0.9 plain-text sitemap (one http/https URL per line,
+// zero non-URL lines across the entire document). Rejects HTML, XML, JSON, robots.txt, Unicode whitespace,
+// overlong lines, and trailing non-URL prose fail-closed.
+func parseSitemapText(body []byte, contentType string, maxEntries int) sitemapParsed {
+	if maxEntries <= 0 {
+		maxEntries = 2000
+	}
+	lowCT := strings.ToLower(contentType)
+	if strings.Contains(lowCT, "html") || strings.Contains(lowCT, "xml") || strings.Contains(lowCT, "json") {
+		return sitemapParsed{}
+	}
+	trimmed := bytes.TrimPrefix(body, []byte{0xEF, 0xBB, 0xBF})
+	trimmed = bytes.TrimSpace(trimmed)
+	if len(trimmed) == 0 || trimmed[0] == '<' || trimmed[0] == '{' || trimmed[0] == '[' {
+		return sitemapParsed{}
+	}
+
+	res := sitemapParsed{
+		ChildLastMod: map[string]string{},
+		URLTitles:    map[string]string{},
+	}
+	seen := map[string]bool{}
+	sc := bufio.NewScanner(bytes.NewReader(trimmed))
+	sc.Buffer(make([]byte, 0, 8192), 64*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		if len(line) > 4096 || strings.IndexFunc(line, unicode.IsSpace) >= 0 {
+			return sitemapParsed{}
+		}
+		low := strings.ToLower(line)
+		if !strings.HasPrefix(low, "http://") && !strings.HasPrefix(low, "https://") {
+			return sitemapParsed{}
+		}
+		norm, err := normalizeHTTPURL(line)
+		if err != nil {
+			return sitemapParsed{}
+		}
+		if len(res.URLs) < maxEntries && !seen[norm] {
+			seen[norm] = true
+			res.URLs = append(res.URLs, norm)
+		}
+	}
+	if sc.Err() != nil || len(res.URLs) == 0 {
+		return sitemapParsed{}
+	}
+	sort.Strings(res.URLs)
+	return res
+}
+
+// classifyFeedSitemapFormat distinguishes RSS, Atom, and JSON Feed formats declared as sitemaps.
+func classifyFeedSitemapFormat(contentType string, body []byte) string {
+	lowCT := strings.ToLower(contentType)
+	head := strings.ToLower(string(body[:minInt(len(body), 2048)]))
+	if strings.Contains(lowCT, "feed+json") ||
+		((strings.Contains(lowCT, "json") || strings.HasPrefix(strings.TrimSpace(head), "{")) &&
+			(strings.Contains(head, "https://jsonfeed.org/version/") || strings.Contains(head, "http://jsonfeed.org/version/"))) {
+		return "json_feed"
+	}
+	if strings.Contains(lowCT, "atom") || strings.Contains(head, "<feed") || strings.Contains(head, "<atom:feed") {
+		return "atom"
+	}
+	return "rss"
+}
+
+// parseFeedSitemapEntries extracts bounded item URLs and titles from RSS, Atom, or JSON Feed sitemaps
+// declared in robots.txt Sitemap directives, restricting XML extraction strictly to direct item/entry children.
+func parseFeedSitemapEntries(body []byte, format string, maxEntries int) ([]string, map[string]string) {
+	if maxEntries <= 0 {
+		maxEntries = 2000
+	}
+	if format == "json_feed" {
+		var jf struct {
+			Items []struct {
+				URL   string `json:"url"`
+				Title string `json:"title"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(body, &jf); err != nil {
+			return nil, map[string]string{}
+		}
+		seen := map[string]bool{}
+		var urls []string
+		titles := map[string]string{}
+		for _, it := range jf.Items {
+			norm, err := normalizeHTTPURL(it.URL)
+			if err != nil {
+				continue
+			}
+			if !seen[norm] && len(urls) < maxEntries {
+				seen[norm] = true
+				urls = append(urls, norm)
+				if t := strings.TrimSpace(it.Title); t != "" {
+					titles[norm] = t
+				}
+			}
+		}
+		sort.Strings(urls)
+		return urls, titles
+	}
+
+	dec := xml.NewDecoder(bytes.NewReader(body))
+	seen := map[string]bool{}
+	var urls []string
+	titles := map[string]string{}
+	depth := 0
+	inItem := false
+	itemDepth := 0
+	curURL := ""
+	curTitle := ""
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF || err != nil {
+			break
+		}
+		switch el := tok.(type) {
+		case xml.StartElement:
+			depth++
+			local := strings.ToLower(el.Name.Local)
+			switch local {
+			case "item", "entry":
+				if !inItem {
+					inItem = true
+					itemDepth = depth
+					curURL = ""
+					curTitle = ""
+				}
+			case "title":
+				if !inItem || depth != itemDepth+1 {
+					continue
+				}
+				var t string
+				err := dec.DecodeElement(&t, &el)
+				depth--
+				if err == nil && curTitle == "" {
+					curTitle = strings.TrimSpace(t)
+				}
+			case "link":
+				if !inItem || depth != itemDepth+1 {
+					continue
+				}
+				href := ""
+				rel := ""
+				for _, a := range el.Attr {
+					switch strings.ToLower(a.Name.Local) {
+					case "href":
+						href = strings.TrimSpace(a.Value)
+					case "rel":
+						rel = strings.ToLower(strings.TrimSpace(a.Value))
+					}
+				}
+				if href != "" {
+					if rel == "" || rel == "alternate" {
+						if norm, err := normalizeHTTPURL(href); err == nil && curURL == "" {
+							curURL = norm
+						}
+					}
+					continue
+				}
+				var raw string
+				err := dec.DecodeElement(&raw, &el)
+				depth--
+				if err == nil {
+					if norm, err := normalizeHTTPURL(raw); err == nil && curURL == "" {
+						curURL = norm
+					}
+				}
+			}
+		case xml.EndElement:
+			local := strings.ToLower(el.Name.Local)
+			if inItem && (local == "item" || local == "entry") && depth == itemDepth {
+				if curURL != "" && !seen[curURL] && len(urls) < maxEntries {
+					seen[curURL] = true
+					urls = append(urls, curURL)
+					if curTitle != "" {
+						titles[curURL] = curTitle
+					}
+				}
+				inItem = false
+				itemDepth = 0
+				curURL = ""
+				curTitle = ""
+			}
+			if depth > 0 {
+				depth--
+			}
+		}
+	}
+	sort.Strings(urls)
+	return urls, titles
 }
 
 func detectThinSPA(doc pagecomp.Document, meta htmlDiscoveryMeta, visibleTextBytes, staticLinkCount int) bool {
