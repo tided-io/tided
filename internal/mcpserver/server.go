@@ -82,6 +82,9 @@ func NewServer(project string) *mcp.Server {
 		}
 		for _, p := range paths {
 			p := p
+			if m.Exposure == "structured" && envelope.IsRawProsePath(p) {
+				continue
+			}
 			uri := "tided://" + m.Project + "/" + m.Name + "/" + p
 			s.AddResource(&mcp.Resource{URI: uri, Name: m.Project + "/" + m.Name + "/" + p, MIMEType: "application/json",
 				Description: "stored content of " + m.Source + " wrapped in the freshness envelope"},
@@ -90,7 +93,7 @@ func NewServer(project string) *mcp.Server {
 					if err != nil {
 						return nil, mcp.ResourceNotFoundError(req.Params.URI)
 					}
-					env := envelope.ReadWithMeta(uri, m, content, mime, 0, 0, clientName(req.Session))
+					env := envelope.ReadWithOptions(uri, m, content, mime, 0, 0, clientName(req.Session), false)
 					return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: "application/json", Text: env.JSON()}}}, nil
 				})
 		}
@@ -114,19 +117,27 @@ func NewServer(project string) *mcp.Server {
 			m, content, mime, err := find(project, in.Module)
 			uri := uriOf(m)
 			if err == nil && in.Path != "" {
+				if m.Exposure == "structured" && envelope.IsRawProsePath(in.Path) {
+					uri = "tided://" + m.Project + "/" + m.Name + "/" + in.Path
+					return text(envelope.ReadWithOptions(uri, m, nil, "", in.Start, in.MaxBytes, clientName(req.Session), false).JSON()), nil, nil
+				}
 				content, mime, err = store.LatestPath(m.Project, m.Name, in.Path)
 				uri = "tided://" + m.Project + "/" + m.Name + "/" + in.Path
 			}
 			if err != nil {
 				return text("error: " + err.Error()), nil, nil
 			}
-			return text(envelope.ReadWithMeta(uri, m, content, mime, in.Start, in.MaxBytes, clientName(req.Session)).JSON()), nil, nil
+			return text(envelope.ReadWithOptions(uri, m, content, mime, in.Start, in.MaxBytes, clientName(req.Session), false).JSON()), nil, nil
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "tided_grep", Description: "Search a module's stored content line by line with a regular expression. Enforces project read budgets (R-15) and returns up to 40 matching lines as line:text with fresh_as_of first."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in grepIn) (*mcp.CallToolResult, any, error) {
 			m, content, mime, err := find(project, in.Module)
 			if err != nil {
 				return text("error: " + err.Error()), nil, nil
+			}
+			if m.Exposure == "structured" && in.Path != "" && envelope.IsRawProsePath(in.Path) {
+				uri := "tided://" + m.Project + "/" + m.Name + "/" + in.Path
+				return text(envelope.ReadWithOptions(uri, m, nil, "", 0, 0, clientName(req.Session), false).JSON()), nil, nil
 			}
 			harness := clientName(req.Session)
 			now := time.Now().UTC()
@@ -138,7 +149,7 @@ func NewServer(project string) *mcp.Server {
 				refused.Refused = d.Refused
 				return text(refused.JSON()), nil, nil
 			}
-			out := grepWithLimit(m, content, mime, in.Pattern, in.Path, d.MaxBytes)
+			out := grepWithLimit(m, content, mime, in.Pattern, in.Path, d.MaxBytes, m.Exposure == "structured")
 			if !strings.HasPrefix(out, "error:") {
 				_ = budget.Charge(harness, now, envelope.Estimate(len(out)))
 			}
@@ -160,10 +171,10 @@ func Grep(m store.Module, content []byte, pattern string) string {
 
 // GrepPath is Grep limited to stored paths under prefix (a directory or one file) when prefix is set.
 func GrepPath(m store.Module, content []byte, pattern, prefix string) string {
-	return grepWithLimit(m, content, "", pattern, prefix, 0)
+	return grepWithLimit(m, content, "", pattern, prefix, 0, false)
 }
 
-func grepWithLimit(m store.Module, content []byte, mime, pattern, prefix string, maxBytes int) string {
+func grepWithLimit(m store.Module, content []byte, mime, pattern, prefix string, maxBytes int, excludeRaw bool) string {
 	prefix = strings.TrimPrefix(strings.TrimPrefix(prefix, "./"), "/")
 	if prefix == "." {
 		prefix = ""
@@ -207,6 +218,9 @@ func grepWithLimit(m store.Module, content []byte, mime, pattern, prefix string,
 	}
 	if len(paths) > 1 {
 		for _, p := range paths {
+			if excludeRaw && envelope.IsRawProsePath(p) {
+				continue
+			}
 			if prefix != "" && p != prefix && !strings.HasPrefix(p, strings.TrimSuffix(prefix, "/")+"/") {
 				continue
 			}
