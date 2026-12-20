@@ -40,7 +40,7 @@ done
 echo "==> [ci] 6. go test -race"
 if [ "${TIDED_CI_SKIP_LOOPBACK:-0}" = "1" ]; then
   echo "  note: TIDED_CI_SKIP_LOOPBACK=1 -> running non-loopback packages (internal/news needs loopback TCP)"
-  go test -race ./cmd/tided ./internal/budget ./internal/discover ./internal/envelope ./internal/fetch ./internal/manifest ./internal/mcpserver ./internal/pagecomp ./internal/policy ./internal/robots ./internal/store ./internal/upkeep
+  go test -race ./cmd/tided ./internal/budget ./internal/discover ./internal/envelope ./internal/fetch ./internal/manifest ./internal/mcpserver ./internal/pagecomp ./internal/policy ./internal/reader ./internal/robots ./internal/store ./internal/upkeep
 else
   go test -race ./...
 fi
