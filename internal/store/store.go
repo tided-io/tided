@@ -32,24 +32,28 @@ type File struct {
 }
 
 type Module struct {
-	News          *news.Config `json:"news,omitempty"`
-	Project       string       `json:"project"`
-	Name          string       `json:"name"`
-	Source        string       `json:"source"`
-	Schedule      string       `json:"schedule"`                 // Go duration; stale when last success is older than this
-	Shape         string       `json:"shape"`                    // page | pages | raw | feed | json | links | components | folder | news
-	Render        bool         `json:"render,omitempty"`         // headless browser render tier (§5.2)
-	MaxPages      int          `json:"max_pages,omitempty"`      // page cap for shape=pages (§6.1)
-	HostInterval  string       `json:"host_interval,omitempty"`  // per-origin minimum request interval (§5.5)
-	MaxConcurrent int          `json:"max_concurrent,omitempty"` // per-origin concurrency limit (§5.5)
-	Include       []string     `json:"include,omitempty"`        // path regexes for shape=pages (§6.1)
-	Exclude       []string     `json:"exclude,omitempty"`        // path regexes for shape=pages (§6.1)
-	Parsers       []string     `json:"parsers,omitempty"`        // optional module selection for shape=components or capture=package
-	Driver        string       `json:"driver,omitempty"`         // "" | http | chrome | external driver slug
-	RenderWait    string       `json:"render_wait,omitempty"`    // bounded Go duration (0s..60s) for JS settle wait
-	Capture       string       `json:"capture,omitempty"`        // "" | snapshot | package | screenshot
-	Tools         []string     `json:"tools,omitempty"`          // opt-in tools: redirect_trace, screenshot
-	KeepVersions  int          `json:"keep_versions,omitempty"`  // stored versions retained; 0 = DefaultKeepVersions (§6.5)
+	News          *news.Config   `json:"news,omitempty"`
+	Project       string         `json:"project"`
+	Name          string         `json:"name"`
+	Source        string         `json:"source"`
+	Schedule      string         `json:"schedule"`                 // Go duration; stale when last success is older than this
+	Shape         string         `json:"shape"`                    // page | pages | raw | feed | json | links | components | folder | news
+	Render        bool           `json:"render,omitempty"`         // headless browser render tier (§5.2)
+	MaxPages      int            `json:"max_pages,omitempty"`      // page cap for shape=pages (§6.1)
+	HostInterval  string         `json:"host_interval,omitempty"`  // per-origin minimum request interval (§5.5)
+	MaxConcurrent int            `json:"max_concurrent,omitempty"` // per-origin concurrency limit (§5.5)
+	Include       []string       `json:"include,omitempty"`        // path regexes for shape=pages (§6.1)
+	Exclude       []string       `json:"exclude,omitempty"`        // path regexes for shape=pages (§6.1)
+	Parsers       []string       `json:"parsers,omitempty"`        // optional module selection for shape=components or capture=package
+	Driver        string         `json:"driver,omitempty"`         // "" | http | chrome | external driver slug
+	RenderWait    string         `json:"render_wait,omitempty"`    // bounded Go duration (0s..60s) for JS settle wait
+	Capture       string         `json:"capture,omitempty"`        // "" | snapshot | package | screenshot
+	Tools         []string       `json:"tools,omitempty"`          // opt-in tools: redirect_trace, screenshot
+	KeepVersions  int            `json:"keep_versions,omitempty"`  // stored versions retained; 0 = DefaultKeepVersions (§6.5)
+	Reader        string         `json:"reader,omitempty"`         // "" | csv | json-select | external reader slug
+	ReaderOptions map[string]any `json:"reader_options,omitempty"` // bounded options passed to Reader
+	KeepRaw       bool           `json:"keep_raw,omitempty"`       // store raw bytes beside reader-extracted index
+	Exposure      string         `json:"exposure,omitempty"`       // "" | default | structured (withholds raw prose over MCP)
 }
 
 type State struct {
@@ -236,6 +240,35 @@ func Add(m Module) error {
 	}
 	if m.KeepVersions != 0 && m.Shape == "news" {
 		return errors.New("keep_versions does not apply to shape=news; news keeps its own bounded snapshots")
+	}
+	if m.Reader != "" {
+		if m.Shape == "folder" || m.Shape == "news" || m.Shape == "pages" {
+			return fmt.Errorf("reader %q applies only to single-resource HTTP shapes", m.Reader)
+		}
+		if m.Capture == "package" || m.Capture == "screenshot" {
+			return fmt.Errorf("reader %q cannot be combined with capture=%s", m.Reader, m.Capture)
+		}
+		if m.Driver != "" && m.Driver != "http" && m.Driver != "chrome" {
+			return fmt.Errorf("reader %q cannot be combined with external driver %q", m.Reader, m.Driver)
+		}
+		if !driverSlugRE.MatchString(m.Reader) {
+			return fmt.Errorf("reader %q: want built-in (csv, json-select) or lowercase slug [a-z0-9_-] (1-32 chars)", m.Reader)
+		}
+	}
+	if len(m.ReaderOptions) > 0 && m.Reader == "" {
+		return errors.New("reader_options requires reader to be set")
+	}
+	if m.KeepRaw && m.Reader == "" {
+		return errors.New("keep_raw requires reader to be set")
+	}
+	switch m.Exposure {
+	case "", "default":
+	case "structured":
+		if m.Reader == "" && m.Shape != "components" && m.Shape != "links" && m.Shape != "json" {
+			return errors.New("exposure=structured requires a structured shape (components, links, json) or a reader")
+		}
+	default:
+		return fmt.Errorf("exposure %q: want default or structured", m.Exposure)
 	}
 	if m.Shape == "news" {
 		config := news.Config{}
@@ -482,7 +515,7 @@ func LatestPath(project, name, path string) ([]byte, string, error) {
 // Latest returns the index for news, package/screenshot/tooled bundles, and single-path modules.
 // Other multi-path modules (such as folders and pages) return joined content, each under a "## <path>" line.
 func Latest(project, name string) ([]byte, string, error) {
-	if m, err := Get(project, name); err == nil && (m.Shape == "news" || m.Capture == "package" || m.Capture == "screenshot" || len(m.Tools) > 0) {
+	if m, err := Get(project, name); err == nil && (m.Shape == "news" || m.Capture == "package" || m.Capture == "screenshot" || len(m.Tools) > 0 || m.Reader != "") {
 		if content, mime, err := LatestPath(project, name, Path); err == nil {
 			return content, mime, nil
 		}
