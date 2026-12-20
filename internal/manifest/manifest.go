@@ -15,6 +15,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/tided-io/tided/internal/fetch"
+	"github.com/tided-io/tided/internal/freshness"
 	"github.com/tided-io/tided/internal/news"
 	"github.com/tided-io/tided/internal/pagecomp"
 	"github.com/tided-io/tided/internal/reader"
@@ -28,27 +29,28 @@ type Project struct {
 }
 
 type Module struct {
-	News          *news.Config   `toml:"news"`
-	Name          string         `toml:"name"`
-	Source        string         `toml:"source"`
-	Schedule      string         `toml:"schedule"`
-	Shape         string         `toml:"shape"`
-	Render        bool           `toml:"render"`
-	MaxPages      int            `toml:"max_pages"`
-	HostInterval  string         `toml:"host_interval"`
-	MaxConcurrent int            `toml:"max_concurrent"`
-	Include       []string       `toml:"include"`
-	Exclude       []string       `toml:"exclude"`
-	Parsers       []string       `toml:"parsers"`
-	Driver        string         `toml:"driver"`
-	RenderWait    string         `toml:"render_wait"`
-	Capture       string         `toml:"capture"`
-	Tools         []string       `toml:"tools"`
-	KeepVersions  *int           `toml:"keep_versions"` // nil = store.DefaultKeepVersions; set = at least 1
-	Reader        string         `toml:"reader"`
-	ReaderOptions map[string]any `toml:"reader_options"`
-	KeepRaw       bool           `toml:"keep_raw"`
-	Exposure      string         `toml:"exposure"`
+	News          *news.Config      `toml:"news"`
+	Name          string            `toml:"name"`
+	Source        string            `toml:"source"`
+	Schedule      string            `toml:"schedule"`
+	Shape         string            `toml:"shape"`
+	Render        bool              `toml:"render"`
+	MaxPages      int               `toml:"max_pages"`
+	HostInterval  string            `toml:"host_interval"`
+	MaxConcurrent int               `toml:"max_concurrent"`
+	Include       []string          `toml:"include"`
+	Exclude       []string          `toml:"exclude"`
+	Parsers       []string          `toml:"parsers"`
+	Driver        string            `toml:"driver"`
+	RenderWait    string            `toml:"render_wait"`
+	Capture       string            `toml:"capture"`
+	Tools         []string          `toml:"tools"`
+	KeepVersions  *int              `toml:"keep_versions"` // nil = store.DefaultKeepVersions; set = at least 1
+	Reader        string            `toml:"reader"`
+	ReaderOptions map[string]any    `toml:"reader_options"`
+	KeepRaw       bool              `toml:"keep_raw"`
+	Exposure      string            `toml:"exposure"`
+	Freshness     *freshness.Config `toml:"freshness"` // optional [module.freshness] active-window bitmask
 }
 
 // Budget is §6.4; every key optional, defaults as in §6.1. Enforced at M1.3.
@@ -92,6 +94,9 @@ func Load(path string) (*Manifest, error) {
 	for _, key := range metadata.Undecoded() {
 		if strings.HasPrefix(key.String(), "module.news.") {
 			return nil, fmt.Errorf("%s: unknown news option %s", path, key.String())
+		}
+		if strings.HasPrefix(key.String(), "module.freshness.") {
+			return nil, fmt.Errorf("%s: unknown freshness option %s", path, key.String())
 		}
 	}
 	m.Path = path
@@ -251,6 +256,12 @@ func Load(path string) (*Manifest, error) {
 		default:
 			return nil, fmt.Errorf("%s: module %q shape %q: want page, pages, raw, json, feed, links, components, folder or news", path, mod.Name, mod.Shape)
 		}
+		if mod.Freshness != nil {
+			sched, _ := time.ParseDuration(mod.Schedule)
+			if _, err := freshness.Compile(mod.Freshness, sched); err != nil {
+				return nil, fmt.Errorf("%s: module %q: %w", path, mod.Name, err)
+			}
+		}
 	}
 	return &m, nil
 }
@@ -295,6 +306,7 @@ func (m *Manifest) Apply() ([]store.Module, error) {
 			ReaderOptions: mod.ReaderOptions,
 			KeepRaw:       mod.KeepRaw,
 			Exposure:      mod.Exposure,
+			Freshness:     mod.Freshness,
 		}
 		if mod.KeepVersions != nil {
 			sm.KeepVersions = *mod.KeepVersions
