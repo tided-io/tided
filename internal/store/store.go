@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tided-io/tided/internal/freshness"
 	"github.com/tided-io/tided/internal/news"
 	"github.com/tided-io/tided/internal/pagecomp"
 )
@@ -32,28 +33,29 @@ type File struct {
 }
 
 type Module struct {
-	News          *news.Config   `json:"news,omitempty"`
-	Project       string         `json:"project"`
-	Name          string         `json:"name"`
-	Source        string         `json:"source"`
-	Schedule      string         `json:"schedule"`                 // Go duration; stale when last success is older than this
-	Shape         string         `json:"shape"`                    // page | pages | raw | feed | json | links | components | folder | news
-	Render        bool           `json:"render,omitempty"`         // headless browser render tier (§5.2)
-	MaxPages      int            `json:"max_pages,omitempty"`      // page cap for shape=pages (§6.1)
-	HostInterval  string         `json:"host_interval,omitempty"`  // per-origin minimum request interval (§5.5)
-	MaxConcurrent int            `json:"max_concurrent,omitempty"` // per-origin concurrency limit (§5.5)
-	Include       []string       `json:"include,omitempty"`        // path regexes for shape=pages (§6.1)
-	Exclude       []string       `json:"exclude,omitempty"`        // path regexes for shape=pages (§6.1)
-	Parsers       []string       `json:"parsers,omitempty"`        // optional module selection for shape=components or capture=package
-	Driver        string         `json:"driver,omitempty"`         // "" | http | chrome | external driver slug
-	RenderWait    string         `json:"render_wait,omitempty"`    // bounded Go duration (0s..60s) for JS settle wait
-	Capture       string         `json:"capture,omitempty"`        // "" | snapshot | package | screenshot
-	Tools         []string       `json:"tools,omitempty"`          // opt-in tools: redirect_trace, screenshot
-	KeepVersions  int            `json:"keep_versions,omitempty"`  // stored versions retained; 0 = DefaultKeepVersions (§6.5)
-	Reader        string         `json:"reader,omitempty"`         // "" | csv | json-select | external reader slug
-	ReaderOptions map[string]any `json:"reader_options,omitempty"` // bounded options passed to Reader
-	KeepRaw       bool           `json:"keep_raw,omitempty"`       // store raw bytes beside reader-extracted index
-	Exposure      string         `json:"exposure,omitempty"`       // "" | default | structured (withholds raw prose over MCP)
+	News          *news.Config      `json:"news,omitempty"`
+	Project       string            `json:"project"`
+	Name          string            `json:"name"`
+	Source        string            `json:"source"`
+	Schedule      string            `json:"schedule"`                 // Go duration; stale when last success is older than this
+	Shape         string            `json:"shape"`                    // page | pages | raw | feed | json | links | components | folder | news
+	Render        bool              `json:"render,omitempty"`         // headless browser render tier (§5.2)
+	MaxPages      int               `json:"max_pages,omitempty"`      // page cap for shape=pages (§6.1)
+	HostInterval  string            `json:"host_interval,omitempty"`  // per-origin minimum request interval (§5.5)
+	MaxConcurrent int               `json:"max_concurrent,omitempty"` // per-origin concurrency limit (§5.5)
+	Include       []string          `json:"include,omitempty"`        // path regexes for shape=pages (§6.1)
+	Exclude       []string          `json:"exclude,omitempty"`        // path regexes for shape=pages (§6.1)
+	Parsers       []string          `json:"parsers,omitempty"`        // optional module selection for shape=components or capture=package
+	Driver        string            `json:"driver,omitempty"`         // "" | http | chrome | external driver slug
+	RenderWait    string            `json:"render_wait,omitempty"`    // bounded Go duration (0s..60s) for JS settle wait
+	Capture       string            `json:"capture,omitempty"`        // "" | snapshot | package | screenshot
+	Tools         []string          `json:"tools,omitempty"`          // opt-in tools: redirect_trace, screenshot
+	KeepVersions  int               `json:"keep_versions,omitempty"`  // stored versions retained; 0 = DefaultKeepVersions (§6.5)
+	Reader        string            `json:"reader,omitempty"`         // "" | csv | json-select | external reader slug
+	ReaderOptions map[string]any    `json:"reader_options,omitempty"` // bounded options passed to Reader
+	KeepRaw       bool              `json:"keep_raw,omitempty"`       // store raw bytes beside reader-extracted index
+	Exposure      string            `json:"exposure,omitempty"`       // "" | default | structured (withholds raw prose over MCP)
+	Freshness     *freshness.Config `json:"freshness,omitempty"`      // optional active-window bitmask and freshness contract
 }
 
 type State struct {
@@ -270,6 +272,12 @@ func Add(m Module) error {
 	default:
 		return fmt.Errorf("exposure %q: want default or structured", m.Exposure)
 	}
+	if m.Freshness != nil {
+		sched, _ := time.ParseDuration(m.Schedule)
+		if _, err := freshness.Compile(m.Freshness, sched); err != nil {
+			return err
+		}
+	}
 	if m.Shape == "news" {
 		config := news.Config{}
 		if m.News != nil {
@@ -482,6 +490,20 @@ func loadIndex(project, name string) (*index, string, error) {
 		return nil, "", err
 	}
 	return &idx, last, nil
+}
+
+// LatestVersionTime returns the UTC capture timestamp of the module's newest stored version
+// (derived from its version directory name), or (zero, false) when nothing is stored.
+func LatestVersionTime(project, name string) (time.Time, bool) {
+	idx, dir := latestIndex(project, name)
+	if idx == nil || dir == "" {
+		return time.Time{}, false
+	}
+	ts, err := time.Parse("2006-01-02T15-04-05.000000000Z", filepath.Base(dir))
+	if err != nil {
+		return time.Time{}, false
+	}
+	return ts.UTC(), true
 }
 
 // Paths lists the stored paths of a module's newest version, sorted.
