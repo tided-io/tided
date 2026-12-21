@@ -38,6 +38,7 @@ func runFetchOneShot(args []string, stdout, stderr io.Writer) error {
 	toolsFlag := fs.String("tools", "", "comma-separated tools: screenshot, redirect_trace")
 	parsersFlag := fs.String("parsers", "", "comma-separated HTML5 parsers for shape=components or capture=package")
 	readerName := fs.String("reader", "", "reader slug (csv, json-select, pdf, ...)")
+	headerEnvFlag := fs.String("header-env", "", "comma-separated Header=ENV_VAR auth mappings resolved at fetch time (R-38)")
 	maxBytes := fs.Int("max-bytes", fetch.MaxBytes, "maximum bytes per fetch")
 	screenshotOut := fs.String("screenshot-out", "", "write captured PNG snapshot directly to this file path")
 	outPath := fs.String("out", "", "write primary output to file (or package artifacts to directory)")
@@ -149,6 +150,18 @@ func runFetchOneShot(args []string, stdout, stderr io.Writer) error {
 		setScopedEnv("TIDED_WAIT_SELECTOR", v)
 	}
 
+	var resolvedHeaders map[string]string
+	if strings.TrimSpace(*headerEnvFlag) != "" {
+		hm, herr := parseHeaderEnvFlag(*headerEnvFlag)
+		if herr != nil {
+			return herr
+		}
+		resolvedHeaders, herr = fetch.ResolveHeadersEnv(hm)
+		if herr != nil {
+			return herr
+		}
+	}
+
 	req := fetch.WorkerRequest{
 		Source:       targetURL,
 		Shape:        effShape,
@@ -160,6 +173,7 @@ func runFetchOneShot(args []string, stdout, stderr io.Writer) error {
 		Tools:        tools,
 		Render:       *render,
 		Reader:       strings.TrimSpace(*readerName),
+		Headers:      resolvedHeaders,
 	}
 
 	resp, err := runFetchWorker(context.Background(), req)
@@ -263,4 +277,23 @@ func runFetchOneShot(args []string, stdout, stderr io.Writer) error {
 		_, _ = stdout.Write(resp.Files[0].Content)
 	}
 	return nil
+}
+
+func parseHeaderEnvFlag(raw string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		k, v, ok := strings.Cut(part, "=")
+		if !ok {
+			return nil, fmt.Errorf("header-env %q: want Header=ENV_VAR", part)
+		}
+		out[strings.TrimSpace(k)] = strings.TrimSpace(v)
+	}
+	if err := fetch.ValidateHeadersEnv(out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

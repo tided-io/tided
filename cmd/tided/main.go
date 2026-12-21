@@ -162,7 +162,12 @@ func fetchOne(m store.Module) (changed bool, err error) {
 	}
 	st := store.GetState(m.Project, m.Name)
 	maxBytes := envelope.Ceilings(m.Project).BytesPerFetch
-	resp, err := runFetchWorker(context.Background(), workerReqForModuleWithState(m, maxBytes, st))
+	wreq, rerr := resolveModuleWorkerReq(m, maxBytes, st)
+	if rerr != nil {
+		store.RecordAttempt(m.Project, m.Name, rerr)
+		return false, rerr
+	}
+	resp, err := runFetchWorker(context.Background(), wreq)
 	if err != nil {
 		store.RecordAttempt(m.Project, m.Name, err)
 		return false, err
@@ -204,6 +209,20 @@ func main() {
 	if cmd == "discover-worker" {
 		if err := discoverWorkerCommand(); err != nil {
 			fmt.Fprintln(os.Stderr, "discover-worker:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if cmd == "news-worker" {
+		if err := newsWorkerCommand(); err != nil {
+			fmt.Fprintln(os.Stderr, "news-worker:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if cmd == "upkeep-worker" {
+		if err := upkeepWorkerCommand(); err != nil {
+			fmt.Fprintln(os.Stderr, "upkeep-worker:", err)
 			os.Exit(1)
 		}
 		return
@@ -258,6 +277,7 @@ func main() {
 		render := fs.Bool("render", false, "render JavaScript via a local Chrome/Chromium binary (errored: no browser if absent)")
 		hostInterval := fs.String("host-interval", "", "minimum per-origin request interval, a Go duration")
 		maxPages := fs.Int("max-pages", 0, "maximum pages to fetch for shape=pages")
+		headerEnvFlag := fs.String("header-env", "", "comma-separated Header=ENV_VAR auth mappings resolved at fetch time (R-38)")
 		// flags may follow the url
 		var url string
 		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -287,6 +307,15 @@ func main() {
 				}
 			}
 		}
+		var headersEnv map[string]string
+		if strings.TrimSpace(*headerEnvFlag) != "" {
+			var herr error
+			headersEnv, herr = parseHeaderEnvFlag(*headerEnvFlag)
+			if herr != nil {
+				fmt.Fprintln(os.Stderr, "add:", herr)
+				os.Exit(2)
+			}
+		}
 		m := store.Module{
 			Project:      *project,
 			Name:         *name,
@@ -301,6 +330,7 @@ func main() {
 			RenderWait:   strings.TrimSpace(*renderWaitFlag),
 			Capture:      strings.TrimSpace(*captureFlag),
 			Tools:        tools,
+			HeadersEnv:   headersEnv,
 		}
 		if err := store.Add(m); err != nil {
 			fmt.Fprintln(os.Stderr, "add:", err)
@@ -389,6 +419,7 @@ func main() {
 		ticker := time.NewTicker(*tick)
 		defer ticker.Stop()
 		leadTime := (*tick * 9) / 10
+		upkeep.UseIsolatedWorker("")
 		runTick := func() {
 			if scope == "" {
 				if err := upkeep.Tick(store.Root()); err != nil {

@@ -52,6 +52,7 @@ type Module struct {
 	KeepRaw       bool              `toml:"keep_raw"`
 	Exposure      string            `toml:"exposure"`
 	Freshness     *freshness.Config `toml:"freshness"` // optional [module.freshness] active-window bitmask
+	HeadersEnv    map[string]string `toml:"headers_env"`
 }
 
 // Budget is §6.4; every key optional, defaults as in §6.1. Enforced at M1.3.
@@ -291,6 +292,14 @@ func Load(path string) (*Manifest, error) {
 		default:
 			return nil, fmt.Errorf("%s: module %q shape %q: want page, pages, raw, json, feed, links, components, folder or news", path, mod.Name, mod.Shape)
 		}
+		if len(mod.HeadersEnv) > 0 {
+			if mod.Shape == "folder" || mod.Shape == "news" {
+				return nil, fmt.Errorf("%s: module %q: headers_env applies only to HTTP shapes", path, mod.Name)
+			}
+			if err := fetch.ValidateHeadersEnv(mod.HeadersEnv); err != nil {
+				return nil, fmt.Errorf("%s: module %q: %w", path, mod.Name, err)
+			}
+		}
 		if mod.Freshness != nil {
 			sched, _ := time.ParseDuration(mod.Schedule)
 			if _, err := freshness.Compile(mod.Freshness, sched); err != nil {
@@ -342,6 +351,7 @@ func (m *Manifest) Apply() ([]store.Module, error) {
 			KeepRaw:       mod.KeepRaw,
 			Exposure:      mod.Exposure,
 			Freshness:     mod.Freshness,
+			HeadersEnv:    mod.HeadersEnv,
 		}
 		if mod.KeepVersions != nil {
 			sm.KeepVersions = *mod.KeepVersions

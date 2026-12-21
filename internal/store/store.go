@@ -26,6 +26,42 @@ const Path = "index" // the path of a single-source module (page, raw, feed)
 
 var driverSlugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
+var (
+	headerNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`)
+	envVarNameRE = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,127}$`)
+)
+
+func validateHeadersEnvNames(m map[string]string) error {
+	if len(m) > 16 {
+		return fmt.Errorf("headers_env has %d entries (max 16)", len(m))
+	}
+	forbidden := map[string]bool{
+		"host": true, "user-agent": true, "content-length": true, "transfer-encoding": true,
+		"connection": true, "keep-alive": true, "proxy-authorization": true,
+		"if-none-match": true, "if-modified-since": true, "te": true, "upgrade": true,
+	}
+	seen := map[string]string{}
+	for rawName, rawEnv := range m {
+		name := strings.TrimSpace(rawName)
+		envName := strings.TrimSpace(rawEnv)
+		if !headerNameRE.MatchString(name) {
+			return fmt.Errorf("headers_env header %q: invalid header name", rawName)
+		}
+		lower := strings.ToLower(name)
+		if forbidden[lower] {
+			return fmt.Errorf("headers_env header %q is reserved", name)
+		}
+		if prev, dup := seen[lower]; dup {
+			return fmt.Errorf("headers_env duplicate header %q and %q", prev, name)
+		}
+		seen[lower] = name
+		if !envVarNameRE.MatchString(envName) {
+			return fmt.Errorf("headers_env[%q] = %q: must be an uppercase env var name", name, rawEnv)
+		}
+	}
+	return nil
+}
+
 var identRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // ValidateIdent validates a project or module identifier so it cannot traverse outside the store root.
@@ -80,6 +116,7 @@ type Module struct {
 	KeepRaw       bool              `json:"keep_raw,omitempty"`       // store raw bytes beside reader-extracted index
 	Exposure      string            `json:"exposure,omitempty"`       // "" | default | structured (withholds raw prose over MCP)
 	Freshness     *freshness.Config `json:"freshness,omitempty"`      // optional active-window bitmask and freshness contract
+	HeadersEnv    map[string]string `json:"headers_env,omitempty"`    // R-38 header name -> env var name (never literal values)
 }
 
 type State struct {
@@ -324,6 +361,14 @@ func validateModule(m *Module) error {
 		}
 	default:
 		return fmt.Errorf("exposure %q: want default or structured", m.Exposure)
+	}
+	if len(m.HeadersEnv) > 0 {
+		if m.Shape == "folder" || m.Shape == "news" {
+			return errors.New("headers_env applies only to HTTP shapes")
+		}
+		if err := validateHeadersEnvNames(m.HeadersEnv); err != nil {
+			return err
+		}
 	}
 	if m.Freshness != nil {
 		sched, _ := time.ParseDuration(m.Schedule)

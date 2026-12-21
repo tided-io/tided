@@ -320,7 +320,7 @@ type FetchResult struct {
 	RedirectTrace *RedirectTrace
 }
 
-func (c *Client) doOnce(ctx context.Context, u *url.URL, maxBytes int, etag, lastModified string) ([]byte, int, http.Header, error) {
+func (c *Client) doOnce(ctx context.Context, u *url.URL, maxBytes int, etag, lastModified string, extraHeaders map[string]string) ([]byte, int, http.Header, error) {
 	origin := originOf(u)
 	release, err := c.acquireOrigin(ctx, origin)
 	if err != nil {
@@ -336,6 +336,9 @@ func (c *Client) doOnce(ctx context.Context, u *url.URL, maxBytes int, etag, las
 	}
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", "*/*")
+	for k, v := range extraHeaders {
+		req.Header.Set(http.CanonicalHeaderKey(k), v)
+	}
 	if v := strings.TrimSpace(etag); v != "" {
 		req.Header.Set("If-None-Match", v)
 	}
@@ -541,7 +544,7 @@ func (c *Client) fetchRobots(ctx context.Context, start *url.URL) (robotsEntry, 
 			return robotsEntry{}, fmt.Errorf("robots check: redirect loop at %s", u.String())
 		}
 		seen[u.String()] = true
-		body, status, hdr, err := c.doOnce(ctx, u, maxRobotsBytes, "", "")
+		body, status, hdr, err := c.doOnce(ctx, u, maxRobotsBytes, "", "", nil)
 		if err != nil {
 			return robotsEntry{status: status}, fmt.Errorf("robots check: %w", err)
 		}
@@ -618,6 +621,16 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 		return FetchResult{}, err
 	}
 	initialURL := u.String()
+	initialOrigin := originOf(u)
+	authHeaders := requestHeadersFromCtx(ctx)
+	if len(authHeaders) > 0 {
+		if err := validateResolvedHeaders(authHeaders); err != nil {
+			return FetchResult{}, err
+		}
+		if err := allowAuthTransport(u, c.netPolicy().AllowLoopback); err != nil {
+			return FetchResult{}, err
+		}
+	}
 	var trace *RedirectTrace
 	if recordTrace {
 		trace = &RedirectTrace{
@@ -629,6 +642,7 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 		}
 	}
 	seen := map[string]bool{}
+	sawCrossOrigin := false
 	for hop := 0; hop <= maxRedirects; hop++ {
 		if err := netguard.ValidateHost(u.Hostname(), c.netPolicy()); err != nil {
 			return FetchResult{}, fmt.Errorf("%s: %w", u.String(), err)
@@ -637,6 +651,9 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 			return FetchResult{}, fmt.Errorf("%s: redirect loop", u.String())
 		}
 		seen[u.String()] = true
+		if originOf(u) != initialOrigin {
+			sawCrossOrigin = true
+		}
 
 		if err := c.checkRobots(ctx, u); err != nil {
 			return FetchResult{}, err
@@ -645,7 +662,11 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 		if hop == 0 {
 			reqETag, reqLM = etag, lastModified
 		}
-		body, status, hdr, err := c.doOnce(ctx, u, maxBytes, reqETag, reqLM)
+		var hopHeaders map[string]string
+		if len(authHeaders) > 0 && !sawCrossOrigin && originOf(u) == initialOrigin {
+			hopHeaders = authHeaders
+		}
+		body, status, hdr, err := c.doOnce(ctx, u, maxBytes, reqETag, reqLM, hopHeaders)
 		if err != nil {
 			return FetchResult{}, err
 		}

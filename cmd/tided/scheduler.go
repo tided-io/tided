@@ -252,7 +252,14 @@ func fetchDueWithOptions(opts FetchOptions) error {
 					changed, err = fetchOne(m)
 				} else {
 					k := workerDedupeKeyWithState(m, st)
-					resp, ferr := runDeduped(context.Background(), k, workerReqForModuleWithState(m, keyLimits[k], st))
+					wreq, rerr := resolveModuleWorkerReq(m, keyLimits[k], st)
+					var resp fetch.WorkerResponse
+					var ferr error
+					if rerr != nil {
+						ferr = rerr
+					} else {
+						resp, ferr = runDeduped(context.Background(), k, wreq)
+					}
 					modLimit := projectLimit(m.Project)
 					err = ferr
 					if err == nil && !resp.NotModified && modLimit > 0 {

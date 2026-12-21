@@ -25,6 +25,18 @@ func workerReqForModule(m store.Module, maxBytes int) fetch.WorkerRequest {
 	return workerReqForModuleWithState(m, maxBytes, store.State{})
 }
 
+func resolveModuleWorkerReq(m store.Module, maxBytes int, st store.State) (fetch.WorkerRequest, error) {
+	req := workerReqForModuleWithState(m, maxBytes, st)
+	if len(m.HeadersEnv) > 0 {
+		hdrs, err := fetch.ResolveHeadersEnv(m.HeadersEnv)
+		if err != nil {
+			return fetch.WorkerRequest{}, err
+		}
+		req.Headers = hdrs
+	}
+	return req, nil
+}
+
 func workerReqForModuleWithState(m store.Module, maxBytes int, st store.State) fetch.WorkerRequest {
 	req := fetch.WorkerRequest{
 		Source:        m.Source,
@@ -101,6 +113,7 @@ func workerDedupeKeyWithState(m store.Module, st store.State) string {
 		"reader=" + m.Reader,
 		fmt.Sprintf("keep_raw=%v", m.KeepRaw),
 		"reader_opts=" + canonicalJSON(m.ReaderOptions),
+		"headers_env=" + canonicalJSON(m.HeadersEnv),
 		"hasver=" + hasVer,
 		"etag=" + etag,
 		"lm=" + lm,

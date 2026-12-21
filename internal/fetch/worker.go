@@ -39,27 +39,28 @@ func (l *limitedBuffer) String() string { return l.buf.String() }
 // WorkerRequest is the minimal single-module fetch task passed to the isolated fetch-worker subprocess.
 // It carries zero store paths, zero project identifiers, and zero data from other modules (R-17).
 type WorkerRequest struct {
-	Source         string         `json:"source"`
-	Shape          string         `json:"shape"`
-	MaxBytes       int            `json:"max_bytes,omitempty"`
-	HostIntervalMS int64          `json:"host_interval_ms,omitempty"`
-	MaxConcurrent  int            `json:"max_concurrent,omitempty"`
-	MaxPages       int            `json:"max_pages,omitempty"`
-	Include        []string       `json:"include,omitempty"`
-	Exclude        []string       `json:"exclude,omitempty"`
-	Parsers        []string       `json:"parsers,omitempty"`
-	Driver         string         `json:"driver,omitempty"`
-	RenderWaitMS   int            `json:"render_wait_ms,omitempty"`
-	Capture        string         `json:"capture,omitempty"`
-	Tools          []string       `json:"tools,omitempty"`
-	Render         bool           `json:"render,omitempty"`
-	BrowserPath    string         `json:"browser_path,omitempty"`
-	Reader         string         `json:"reader,omitempty"`
-	ReaderBin      string         `json:"reader_bin,omitempty"`
-	ReaderOptions  map[string]any `json:"reader_options,omitempty"`
-	KeepRaw        bool           `json:"keep_raw,omitempty"`
-	ETag           string         `json:"etag,omitempty"`
-	LastModified   string         `json:"last_modified,omitempty"`
+	Source         string            `json:"source"`
+	Shape          string            `json:"shape"`
+	MaxBytes       int               `json:"max_bytes,omitempty"`
+	HostIntervalMS int64             `json:"host_interval_ms,omitempty"`
+	MaxConcurrent  int               `json:"max_concurrent,omitempty"`
+	MaxPages       int               `json:"max_pages,omitempty"`
+	Include        []string          `json:"include,omitempty"`
+	Exclude        []string          `json:"exclude,omitempty"`
+	Parsers        []string          `json:"parsers,omitempty"`
+	Driver         string            `json:"driver,omitempty"`
+	RenderWaitMS   int               `json:"render_wait_ms,omitempty"`
+	Capture        string            `json:"capture,omitempty"`
+	Tools          []string          `json:"tools,omitempty"`
+	Render         bool              `json:"render,omitempty"`
+	BrowserPath    string            `json:"browser_path,omitempty"`
+	Reader         string            `json:"reader,omitempty"`
+	ReaderBin      string            `json:"reader_bin,omitempty"`
+	ReaderOptions  map[string]any    `json:"reader_options,omitempty"`
+	KeepRaw        bool              `json:"keep_raw,omitempty"`
+	ETag           string            `json:"etag,omitempty"`
+	LastModified   string            `json:"last_modified,omitempty"`
+	Headers        map[string]string `json:"headers,omitempty"` // R-38 resolved per-fetch auth headers (stdin only, never persisted)
 }
 
 // WorkerFile is one fetched and shaped file returned from the isolated worker subprocess.
@@ -109,6 +110,12 @@ func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) 
 	}
 	if req.MaxConcurrent > 0 {
 		ctx = withMaxConcurrent(ctx, req.MaxConcurrent)
+	}
+	if len(req.Headers) > 0 {
+		if err := validateResolvedHeaders(req.Headers); err != nil {
+			return WorkerResponse{Error: err.Error()}
+		}
+		ctx = withRequestHeaders(ctx, req.Headers)
 	}
 	maxBytes := req.MaxBytes
 	if maxBytes <= 0 {
