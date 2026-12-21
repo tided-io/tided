@@ -217,13 +217,12 @@ daemon is and how to opt out. None of this is optional in the open engine.
 
 ### 5.6 launchd
 
-> Planned (M3, not yet implemented): there is no `tided install` or `tided uninstall` command and no launchd agent or socket today.
-
 The daemon is a per-user LaunchAgent at `$HOME/Library/LaunchAgents/io.tided.daemon.plist`, loaded with
-`launchctl bootstrap gui/<uid>` and removed with `launchctl bootout`. ✅ domains verified in `man
+`launchctl bootstrap gui/<uid>` and removed with `launchctl bootout` via `tided install` / `tided uninstall`
+(and per-user `systemd --user` units on Linux). ✅ domains verified in `man
 launchctl`, macOS 26, 2026-11-08. No LaunchDaemon, no root, no privileged helper: a stale read is
-never worth a privilege. `tided uninstall` removes the agent, the socket and the binary link and
-leaves the store unless asked.
+never worth a privilege. `tided uninstall` removes the agent and stops the running daemon while
+leaving the store intact unless `--purge` is passed.
 
 ## 6. Schemas and contracts, written out
 

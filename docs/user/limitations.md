@@ -6,15 +6,17 @@ unfinished phase item so readers can judge what works today versus what remains 
 
 ## Pre-launch and packaging
 
-- **No public release tag or signed macOS binary distribution yet.** Build from source with Go 1.27+
-  (`CGO_ENABLED=0 go build -o ./tided ./cmd/tided`) or build local release archives with
-  `sh hack/release.sh 0.1.0`. `tided install` / `tided uninstall` (per-user `launchd` / `systemd --user`),
-  verified `install.sh`, `packaging/homebrew/Casks/tided.rb`, and `hack/release.sh` are shipped;
-  Apple Developer ID signing/notarization, publishing `v0.1.0` to the Homebrew tap, and the manual
-  fresh-macOS-VM Gatekeeper lab gate (`docs/findings-m3.md`) remain `pending lab` in M3.
-- **Licence.** The repository carries the Apache-2.0 [`LICENSE`](../../LICENSE) under
-  [DR-003](../decisions/DR-003-open-source-scope-and-contracts.md). A `NOTICE` file is not yet
-  present.
+- **Pre-release distribution (`v0.1.0-rc.1`); signed macOS Developer ID cask pending lab.** Install
+  today from source via `brew install tided-io/tided/tided` (source-build Formula, zero Gatekeeper
+  prompt), build from source with Go 1.27+ (`CGO_ENABLED=0 go build -o ./tided ./cmd/tided`), or
+  build local release archives with `sh hack/release.sh 0.1.0`. `tided install` / `tided uninstall`
+  (per-user `launchd` / `systemd --user`), checksum-verified `install.sh`,
+  `packaging/homebrew/Casks/tided.rb`, and `hack/release.sh` (with `xcrun notarytool` support) are
+  shipped; Apple Developer ID signing/notarization of the binary cask and the manual fresh-macOS-VM
+  Gatekeeper lab gate (`docs/findings-m3.md`) remain `pending lab` in M3.
+- **Licence.** The repository carries the Apache-2.0 [`LICENSE`](../../LICENSE), [`NOTICE`](../../NOTICE),
+  and [`CHANGELOG.md`](../../CHANGELOG.md) under
+  [DR-003](../decisions/DR-003-open-source-scope-and-contracts.md).
 - **Platform tiers (DR-002):** macOS (`darwin/arm64`) and Linux (`linux/amd64`) are tier 1 for the
   CLI, daemon, and MCP server; Windows (`windows/amd64`) is tier 2 (compiled in `sh hack/ci.sh`,
   best-effort HTTP fetching).
@@ -40,7 +42,8 @@ unfinished phase item so readers can judge what works today versus what remains 
 
 ## Read path and MCP boundaries
 
-- **MCP `resources.subscribe` / `notifications/resources/updated` (R-13)** is not yet wired.
+- **MCP `resources.subscribe` (`notifications/resources/updated`)** is wired in `internal/mcpserver`
+  and polls subscribed modules for new versions while honoring `exposure = "structured"`.
 - **`tokens_estimate` is an estimate**, never a tokenizer count ([docs/DESIGN.md](../DESIGN.md) §6.4; currently uncalibrated `bytes/4`).
 - **Retained versions share deduplicated blobs (DR-010).** `keep_versions` (default `50`) bounds
   how many version manifests a module keeps, while identical file payloads are stored once under

@@ -39,6 +39,6 @@
     <text x="280.0" y="356" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Single local commit gate</text>
     <text x="528.0" y="356" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">brand, vet, 3-OS, -race, M0–M2.8</text>
     <line x1="0" y1="372.75" x2="820" y2="372.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
-    <text x="0" y="394" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 17 GO PACKAGES + PORTABLE SKILLS &amp; GATES</text>
+    <text x="0" y="394" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 18 GO PACKAGES + PORTABLE SKILLS &amp; GATES</text>
   </g>
 </svg>

@@ -5,13 +5,14 @@ the phase that delivers it and the design section that says how (`docs/DESIGN.md
 and distribution facts the rows rest on are in §B with the source and the date each was read.
 Terms are defined once in `docs/DESIGN.md` §0.
 
-Requirements baseline: v0.1, 2026-11-08; status verified 2026-12-04 (`sh hack/ci.sh` GREEN on
-macOS `darwin/arm64`, Go 1.27). `docs/PHASES.md` records M0, M1, M2.0, M2.3 (upkeep), M2.4
-(news), M2.5 (structural page components), M2.6 (modular crawler core modes), and M2.7 (decoupled
-formula policy gates) done, and M2.1-a1 met (`hack/acceptance/m2.sh`: `M2: met`); umbrella M2
-remains `in_progress` while `R-38` auth headers, corporate-root TLS fixture, and `news`/`upkeep`
-worker isolation remain open follow-ups; M3 packaging is pending lab verification. Automated checks
-run through `sh hack/ci.sh` and `hack/acceptance/phases.json`.
+Requirements baseline: v0.1, 2026-11-08; status verified 2026-12-21 (`sh hack/ci.sh` GREEN on
+macOS `darwin/arm64`, Go 1.27). `docs/PHASES.md` records M0, M1, and M2 (including M2.1–M2.8,
+`R-38` auth headers, corporate-root TLS CA loading, `news-worker`/`upkeep-worker` isolation,
+`DR-007` freshness/corridor/relocation, `DR-008` MCP framing/exposure, `DR-009` readers/history/diff/removals,
+`R-13` MCP `resources.subscribe`, and adaptive fetch recipes) as **done**; M3 packaging software
+deliverables (`tided install`/`uninstall`, `install.sh`, `hack/release.sh`, Homebrew tap templates)
+are shipped while Developer ID signing/notarization and the fresh-macOS-VM Gatekeeper check remain
+`pending lab`. Automated checks run through `sh hack/ci.sh` and `hack/acceptance/phases.json`.
 
 These phase-bound rows cover the open keeper, its pluggable `fetch-worker` driver contract
 (`docs/design/pluggable-drivers.md`), and the reference harness (`harness/`). External UI clients
@@ -46,7 +47,7 @@ and custom fetch drivers live in separate repositories and attach over the same 
 | R-10 | `tided mcp` is an MCP server over stdio; resources are listed as `tided://<project>/<module>/<path>` | M0 | §6.2 |
 | R-11 | Every read returns `fresh_as_of`, `changed_since`, `stale`, `bytes`, `tokens_estimate` and `truncated` with the content, in the envelope in §6.2, on every client | M0 | §6.2 |
 | R-12 | Reads are exact and bounded: the path asked for, cut at the byte and token ceilings, never ranked, summarised or answered | M0 | §2, §6.2 |
-| R-13 | A client that declares `resources.subscribe` receives `notifications/resources/updated` when a module stores a new version (planned; not yet wired in `internal/mcpserver`) | M5 (planned) | §6.2 |
+| R-13 | A client that declares `resources.subscribe` receives `notifications/resources/updated` when a module stores a new version (implemented in `internal/mcpserver/subscribe.go`, honoring `exposure = "structured"`) | M2 | §6.2 |
 
 ### A.4 Budget
 
@@ -118,7 +119,7 @@ and custom fetch drivers live in separate repositories and attach over the same 
 | R-55 | *(Proposed)* Event-based freshness and corridor change-detection subgraphs (local `sitemap.xml`, feeds, hub link diffs, HTTP headers, site metadata, plus pluggable external liveness event hooks) invalidate only affected nodes/edges via causal `invalidated_at`, `invalidated_by`, and monotonic `event_seq` without overwriting `fresh_as_of`, treating a node as event-stale whenever `invalidated_at > fresh_as_of` until surgically re-verified. | proposed | [DR-007](decisions/DR-007-freshness-model-and-policy-gates.md) |
 | R-56 | *(Proposed)* MCP read and diff responses enforce three-layer defence in depth: (1) `framing = "delimited"` separating keeper-authored metadata from collision-safe nonce-fenced untrusted bytes with visible ASCII escaping (`neutralized`, `content_altered`, unaltered `sha256`, CLI `framing = "none"` default), (2) optional per-module constrained `exposure = "structured"` serving only deterministically extracted fields/tables/links while withholding raw prose over MCP, and (3) strictly read-only default `tided mcp` separated from sandboxed proposal-only discovery. | proposed | [DR-008](decisions/DR-008-untrusted-content-mcp-envelope.md) |
 | R-57 | *(Proposed)* Format extraction sits behind a file-agnostic Go `Reader` interface (`internal/reader`) shipping zero-dependency stdlib readers (`csv`, `json-select`, alongside HTML5) in core and fail-closed isolated external `tided-reader-<slug>` subprocess plugins (first target: `tided-reader-pdf` in `tided-io/tided-plugins`), storing canonical extracted text as `index` (optional `keep_raw`) without overwriting prior good versions on reader errors. | proposed | [DR-009](decisions/DR-009-file-agnostic-readers-and-open-ecosystem.md) |
-| R-58 | *(Proposed)* Module version storage supports a shared content-addressed `blobs/<sha256>` pool with deterministic pure-content `content_root_sha256` Merkle commitments and crash-safe mark-and-sweep GC (backward-compatible with legacy per-version `blobs/`), exposing bounded `tided_versions`, `version` / `as_of` historical reads, stdlib `tided_diff`, and deterministic per-module `removals.jsonl` for structured shapes. | proposed | [DR-009](decisions/DR-009-file-agnostic-readers-and-open-ecosystem.md) |
+| R-58 | Module version storage supports a shared content-addressed `blobs/<sha256>` pool with deterministic pure-content `content_root_sha256` Merkle commitments and crash-safe mark-and-sweep GC (backward-compatible with legacy per-version `blobs/`), exposing bounded `tided_versions`, `version` / `as_of` historical reads, stdlib `tided_diff`, and deterministic per-module `removals.jsonl` (`tided_removals`) for structured shapes. | M2 | [DR-009](decisions/DR-009-file-agnostic-readers-and-open-ecosystem.md) |
 
 ### A.9 Standing, every phase
 

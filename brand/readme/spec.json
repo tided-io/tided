@@ -187,21 +187,21 @@
           "label": "OPEN SCHEMAS",
           "sub": "tided-io/tided-spec",
           "accent": "blue",
-          "items": ["reader.v1", "freshness.v1", "envelope.v1", "tided-toml.v1"],
-          "tag": "6 SCHEMAS"
+          "items": ["reader.v1", "freshness.v1", "recipe · event", "envelope · toml"],
+          "tag": "8 SCHEMAS"
         },
         {
           "label": "CORE ENGINE",
           "sub": "tided-io/tided",
           "accent": "cyan",
-          "items": ["7-pkg core", "reader · mask", "discover", "read-only MCP"],
+          "items": ["18 Go pkgs", "recipe · event", "versions · diff", "MCP subscribe"],
           "tag": "CGO_ENABLED=0"
         },
         {
           "label": "ISOLATED PLUGINS",
           "sub": "tided-io/tided-plugins",
           "accent": "teal",
-          "items": ["reader-pdf", "driver-cdp", "playwright", "search-*"],
+          "items": ["pdf·xlsx·docx", "driver-cdp", "playwright", "search-*"],
           "tag": "STRIPPED ENV"
         },
         {
@@ -300,22 +300,20 @@
       "caption": "SESSION 1 — VERIFIED LIVE ON GOVINFO & HOUSE OLRC · EXPAND BELOW FOR RUNNABLE COMMANDS",
       "copy_fallback": true,
       "entries": [
-        { "kind": "cmd", "text": "CGO_ENABLED=0 go build -o ./tided ./cmd/tided", "note": "macOS / Linux / Win" },
-        { "kind": "cmd", "text": "./tided discover -mode surface -emit-toml https://www.govinfo.gov/app/collection/USCODE" },
+        { "kind": "cmd", "text": "brew install tided-io/tided/tided   # or: go build -o ./tided ./cmd/tided", "note": "macOS / Linux / Win" },
+        { "kind": "cmd", "text": "tided discover -mode surface -emit-toml https://www.govinfo.gov/app/collection/USCODE" },
         { "kind": "out", "marker": "✓", "accent": "teal", "text": "thin_spa_shell -> https://www.govinfo.gov/rss/uscode.xml (shape = \"feed\", 304)" },
-        { "kind": "cmd", "text": "./tided discover -mode relocate https://uscode.house.gov/download/download.shtml" },
+        { "kind": "cmd", "text": "tided discover -mode relocate https://uscode.house.gov/download/download.shtml" },
         { "kind": "out", "marker": "✓", "accent": "amber", "text": "404 recovered -> https://uscode.house.gov/download.html (#1 score 79, 0 mutated)" },
         { "kind": "sep" },
-        { "kind": "cmd", "text": "G=examples/policy-gate/discovery-escalation.graphula.json" },
-        { "kind": "cmd", "text": "./tided discover -mode probe -features https://uscode.house.gov/download/download.shtml \\" },
-        { "kind": "cmd", "text": "  | ./tided gate -input - -graph \"$G\" -output action" },
-        { "kind": "out", "marker": "✓", "accent": "cyan", "text": "graphula/v1 action: \"run_relocate\" (defaulted_records: 0)" },
+        { "kind": "cmd", "text": "tided fetch https://example.com -driver cdp -full-page -screenshot-out full.png", "note": "one-shot PNG" },
+        { "kind": "cmd", "text": "tided recipe show && tided versions mymod && tided diff mymod && tided removals mymod" },
+        { "kind": "cmd", "text": "tided corridor check && tided install   # launchd / systemd user daemon + MCP subscribe" },
         { "kind": "sep" },
-        { "kind": "cmd", "text": "TIDED_SEARCH_BRAVE_API_KEY=... ./tided discover -query \"us code title 26\" -search brave -emit-toml" },
-        { "kind": "cmd", "text": "./tided fetch https://example.com -driver chrome -render-wait 2s -screenshot-out shot.png" },
-        { "kind": "cmd", "text": "TIDED_DRIVER_CDP=./tided-driver-cdp ./tided fetch https://example.com \\" },
-        { "kind": "cmd", "text": "  -driver cdp -full-page -screenshot-out full.png", "note": "full-page PNG" },
-        { "kind": "cmd", "text": "./tided sync -once && ./tided daemon -concurrency 64 -shard 1/4 -quiet && ./tided mcp" }
+        { "kind": "cmd", "text": "G=examples/policy-gate/discovery-escalation.graphula.json" },
+        { "kind": "cmd", "text": "tided discover -mode probe -features https://uscode.house.gov/download/download.shtml \\" },
+        { "kind": "cmd", "text": "  | tided gate -input - -graph \"$G\" -output action" },
+        { "kind": "out", "marker": "✓", "accent": "cyan", "text": "graphula/v1 action: \"run_relocate\" (defaulted_records: 0)" }
       ]
     },
     "sec-agents": {
@@ -468,10 +466,10 @@
       "variant": "monograph",
       "eyebrow": "VERIFIED LOCAL GATE",
       "meta": "SH HACK/CI.SH · GO 1.27",
-      "caption": "METRICS 1 — HOST VERIFICATION SNAPSHOT ACROSS ALL 17 GO PACKAGES AND ACCEPTANCE GATES",
+      "caption": "METRICS 1 — HOST VERIFICATION SNAPSHOT ACROSS ALL 18 GO PACKAGES AND ACCEPTANCE GATES",
       "items": [
-        { "label": "Phases Met", "value": "M0–M2.8", "delta": "GREEN", "detail": "Acceptance scripts pass", "accent": "teal" },
-        { "label": "Race Tests", "value": "17 / 17", "delta": "-race", "detail": "All Go packages pass", "accent": "cyan" },
+        { "label": "Phases Met", "value": "M0–M2.8", "delta": "DONE", "detail": "M2 closed; M3 in progress", "accent": "teal" },
+        { "label": "Race Tests", "value": "18 / 18", "delta": "-race", "detail": "All Go packages pass", "accent": "cyan" },
         { "label": "Static Targets", "value": "3 OS", "delta": "cgo=0", "detail": "macOS · Linux · Win", "accent": "blue" },
         { "label": "10k Warm 304", "value": "5.14 s", "delta": "1.9k/s", "detail": "77 MiB RSS · Mac mini", "accent": "amber" }
       ]
@@ -491,7 +489,7 @@
       "type": "table",
       "variant": "booktabs",
       "copy_fallback": true,
-      "caption": "TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 17 GO PACKAGES + PORTABLE SKILLS & GATES",
+      "caption": "TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 18 GO PACKAGES + PORTABLE SKILLS & GATES",
       "columns": [
         { "label": "Path", "style": "mono" },
         { "label": "Role", "style": "sans" },
