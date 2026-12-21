@@ -272,6 +272,27 @@ func extractModuleAt(m store.Module, now time.Time) FeatureRow {
 		"active_now":              boolStr(fEval.ActiveNow),
 		"stale_by_event":          boolStr(fEval.StaleByEvent),
 		"silent":                  boolStr(fEval.Silent),
+		"recipe_driver":           "none",
+		"recipe_requires_js":      "false",
+		"recipe_escalated":        "false",
+		"recipe_origin":           "none",
+	}
+	var recipeWaitMS, recipeConsecOK *string
+	if st.Recipe != nil {
+		if st.Recipe.Driver != "" {
+			circ["recipe_driver"] = st.Recipe.Driver
+		}
+		circ["recipe_requires_js"] = boolStr(st.Recipe.RequiresJS)
+		circ["recipe_escalated"] = boolStr(st.Recipe.EscalatedFrom != "")
+		if st.Recipe.Criteria.Origin != "" {
+			circ["recipe_origin"] = st.Recipe.Criteria.Origin
+		}
+		if d, derr := fetch.ValidateRenderWait(st.Recipe.RenderWait); derr == nil && d > 0 {
+			recipeWaitMS = int64Ptr(d.Milliseconds())
+		}
+		if st.Recipe.Criteria.ConsecutiveOK > 0 {
+			recipeConsecOK = intPtr(st.Recipe.Criteria.ConsecutiveOK)
+		}
 	}
 
 	var freshAgeS, activeAgeS, sourceAgeS *string
@@ -319,6 +340,8 @@ func extractModuleAt(m store.Module, now time.Time) FeatureRow {
 		"redirect_hops":               nil,
 		"meta_refresh_count":          nil,
 		"js_redirect_indicator_count": nil,
+		"recipe_render_wait_ms":       recipeWaitMS,
+		"recipe_consecutive_ok":       recipeConsecOK,
 	}
 
 	if len(paths) == 0 {

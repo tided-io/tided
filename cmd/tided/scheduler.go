@@ -252,15 +252,21 @@ func fetchDueWithOptions(opts FetchOptions) error {
 					changed, err = fetchOne(m)
 				} else {
 					k := workerDedupeKeyWithState(m, st)
-					wreq, rerr := resolveModuleWorkerReq(m, keyLimits[k], st)
-					var resp fetch.WorkerResponse
-					var ferr error
-					if rerr != nil {
-						ferr = rerr
-					} else {
-						resp, ferr = runDeduped(context.Background(), k, wreq)
-					}
 					modLimit := projectLimit(m.Project)
+					reqLimit := keyLimits[k]
+					if reqLimit <= 0 {
+						reqLimit = modLimit
+					}
+					resp, recipe, ferr := runFetchWithRecipeEscalation(
+						context.Background(),
+						m,
+						st,
+						reqLimit,
+						func(ctx context.Context, req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+							return runDeduped(ctx, k, req)
+						},
+						execFetch,
+					)
 					err = ferr
 					if err == nil && !resp.NotModified && modLimit > 0 {
 						if resp.RawBytes > modLimit {
@@ -294,6 +300,7 @@ func fetchDueWithOptions(opts FetchOptions) error {
 							LastModified:    resp.LastModified,
 							SourceAsOf:      srcAsOf,
 							SourceAsOfBasis: resp.SourceAsOfBasis,
+							Recipe:          recipe,
 						})
 					}
 				}

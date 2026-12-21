@@ -45,6 +45,7 @@ const usage = `tided — TIDED keeper CLI and MCP server
   tided upkeep list                                                         list scheduled upkeep tasks
   tided corridor check [-project P] [-module M] [-detector auto|headers|sitemap|feed|hub] [-hub-url URL] [-json]  local change-detection watchers (DR-007)
   tided invalidate <module> [-project P] [-by REASON]                        record a causal invalidation event (DR-007)
+  tided recipe <show|set|reset> ...                                          inspect, pin, or reset learned fetch recipes (driver, JS wait, selector)
   tided install [-tick 10s] [-concurrency 16] [-shard i/N] [-dry-run]        register a per-user background daemon (launchd / systemd)
   tided uninstall [--purge] [-dry-run]                                       remove the per-user daemon registration
 
@@ -166,14 +167,17 @@ func fetchOne(m store.Module) (changed bool, err error) {
 	}
 	st := store.GetState(m.Project, m.Name)
 	maxBytes := envelope.Ceilings(m.Project).BytesPerFetch
-	wreq, rerr := resolveModuleWorkerReq(m, maxBytes, st)
-	if rerr != nil {
-		store.RecordAttempt(m.Project, m.Name, rerr)
-		return false, rerr
-	}
-	resp, err := runFetchWorker(context.Background(), wreq)
+	resp, recipe, err := runFetchWithRecipeEscalation(
+		context.Background(),
+		m,
+		st,
+		maxBytes,
+		runFetchWorker,
+		runFetchWorker,
+	)
 	if err != nil {
 		store.RecordAttempt(m.Project, m.Name, err)
+		maybeRecordRelocationHint(m, err)
 		return false, err
 	}
 	if resp.NotModified {
@@ -194,6 +198,7 @@ func fetchOne(m store.Module) (changed bool, err error) {
 		LastModified:    resp.LastModified,
 		SourceAsOf:      srcAsOf,
 		SourceAsOfBasis: resp.SourceAsOfBasis,
+		Recipe:          recipe,
 	})
 }
 
@@ -276,6 +281,13 @@ func main() {
 	if cmd == "invalidate" {
 		if err := invalidateCommand(args, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "invalidate:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if cmd == "recipe" {
+		if err := recipeCommand(args, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "recipe:", err)
 			os.Exit(1)
 		}
 		return
@@ -511,8 +523,11 @@ func main() {
 				chg = st.ChangedSince.UTC().Format("2006-01-02 15:04:05Z")
 			}
 			errs := ""
+			if brief := formatRecipeBrief(st.Recipe); brief != "" {
+				errs += "  [recipe:" + brief + "]"
+			}
 			if n := len(st.Errors); n > 0 {
-				errs = fmt.Sprintf("  (%d errors: %s)", n, st.Errors[n-1])
+				errs += fmt.Sprintf("  (%d errors: %s)", n, st.Errors[n-1])
 			}
 			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s%s\n", m.Project, m.Name, m.Shape, m.Schedule, last, state, st.Versions, chg, errs)
 		}

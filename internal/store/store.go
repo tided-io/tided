@@ -93,30 +93,34 @@ type File struct {
 }
 
 type Module struct {
-	News          *news.Config      `json:"news,omitempty"`
-	Project       string            `json:"project"`
-	Name          string            `json:"name"`
-	Source        string            `json:"source"`
-	Schedule      string            `json:"schedule"`                 // Go duration; stale when last success is older than this
-	Shape         string            `json:"shape"`                    // page | pages | raw | feed | json | links | components | folder | news
-	Render        bool              `json:"render,omitempty"`         // headless browser render tier (§5.2)
-	MaxPages      int               `json:"max_pages,omitempty"`      // page cap for shape=pages (§6.1)
-	HostInterval  string            `json:"host_interval,omitempty"`  // per-origin minimum request interval (§5.5)
-	MaxConcurrent int               `json:"max_concurrent,omitempty"` // per-origin concurrency limit (§5.5)
-	Include       []string          `json:"include,omitempty"`        // path regexes for shape=pages (§6.1)
-	Exclude       []string          `json:"exclude,omitempty"`        // path regexes for shape=pages (§6.1)
-	Parsers       []string          `json:"parsers,omitempty"`        // optional module selection for shape=components or capture=package
-	Driver        string            `json:"driver,omitempty"`         // "" | http | chrome | external driver slug
-	RenderWait    string            `json:"render_wait,omitempty"`    // bounded Go duration (0s..60s) for JS settle wait
-	Capture       string            `json:"capture,omitempty"`        // "" | snapshot | package | screenshot
-	Tools         []string          `json:"tools,omitempty"`          // opt-in tools: redirect_trace, screenshot
-	KeepVersions  int               `json:"keep_versions,omitempty"`  // stored versions retained; 0 = DefaultKeepVersions (§6.5)
-	Reader        string            `json:"reader,omitempty"`         // "" | csv | json-select | external reader slug
-	ReaderOptions map[string]any    `json:"reader_options,omitempty"` // bounded options passed to Reader
-	KeepRaw       bool              `json:"keep_raw,omitempty"`       // store raw bytes beside reader-extracted index
-	Exposure      string            `json:"exposure,omitempty"`       // "" | default | structured (withholds raw prose over MCP)
-	Freshness     *freshness.Config `json:"freshness,omitempty"`      // optional active-window bitmask and freshness contract
-	HeadersEnv    map[string]string `json:"headers_env,omitempty"`    // R-38 header name -> env var name (never literal values)
+	News               *news.Config      `json:"news,omitempty"`
+	Project            string            `json:"project"`
+	Name               string            `json:"name"`
+	Source             string            `json:"source"`
+	Schedule           string            `json:"schedule"`                       // Go duration; stale when last success is older than this
+	Shape              string            `json:"shape"`                          // page | pages | raw | feed | json | links | components | folder | news
+	Render             bool              `json:"render,omitempty"`               // headless browser render tier (§5.2)
+	MaxPages           int               `json:"max_pages,omitempty"`            // page cap for shape=pages (§6.1)
+	HostInterval       string            `json:"host_interval,omitempty"`        // per-origin minimum request interval (§5.5)
+	MaxConcurrent      int               `json:"max_concurrent,omitempty"`       // per-origin concurrency limit (§5.5)
+	Include            []string          `json:"include,omitempty"`              // path regexes for shape=pages (§6.1)
+	Exclude            []string          `json:"exclude,omitempty"`              // path regexes for shape=pages (§6.1)
+	Parsers            []string          `json:"parsers,omitempty"`              // optional module selection for shape=components or capture=package
+	Driver             string            `json:"driver,omitempty"`               // "" | http | chrome | external driver slug
+	RenderWait         string            `json:"render_wait,omitempty"`          // bounded Go duration (0s..60s) for JS settle wait
+	Capture            string            `json:"capture,omitempty"`              // "" | snapshot | package | screenshot
+	Tools              []string          `json:"tools,omitempty"`                // opt-in tools: redirect_trace, screenshot
+	KeepVersions       int               `json:"keep_versions,omitempty"`        // stored versions retained; 0 = DefaultKeepVersions (§6.5)
+	Reader             string            `json:"reader,omitempty"`               // "" | csv | json-select | external reader slug
+	ReaderOptions      map[string]any    `json:"reader_options,omitempty"`       // bounded options passed to Reader
+	KeepRaw            bool              `json:"keep_raw,omitempty"`             // store raw bytes beside reader-extracted index
+	Exposure           string            `json:"exposure,omitempty"`             // "" | default | structured (withholds raw prose over MCP)
+	Freshness          *freshness.Config `json:"freshness,omitempty"`            // optional active-window bitmask and freshness contract
+	HeadersEnv         map[string]string `json:"headers_env,omitempty"`          // R-38 header name -> env var name (never literal values)
+	FallbackDrivers    []string          `json:"fallback_drivers,omitempty"`     // ordered escalation ladder (e.g. ["cdp","playwright","chrome"])
+	FallbackRenderWait string            `json:"fallback_render_wait,omitempty"` // bounded Go duration (0s..60s) applied on JS escalation
+	WaitSelector       string            `json:"wait_selector,omitempty"`        // optional CSS selector forwarded to JS drivers
+	MinContentBytes    int               `json:"min_content_bytes,omitempty"`    // optional minimum content bytes criterion before escalation
 }
 
 type State struct {
@@ -138,14 +142,16 @@ type State struct {
 	ETag                string          `json:"etag,omitempty"`
 	LastModified        string          `json:"last_modified,omitempty"`
 	RelocationHint      *RelocationHint `json:"relocation_hint,omitempty"`
+	Recipe              *FetchRecipe    `json:"recipe,omitempty"`
 }
 
-// PutMeta holds optional HTTP validator and source-clock metadata persisted beside a stored snapshot.
+// PutMeta holds optional HTTP validator, source-clock, and fetch-recipe metadata persisted beside a stored snapshot.
 type PutMeta struct {
 	ETag            string
 	LastModified    string
 	SourceAsOf      time.Time
 	SourceAsOfBasis string
+	Recipe          *FetchRecipe
 }
 
 type entry struct {
@@ -369,6 +375,27 @@ func validateModule(m *Module) error {
 		}
 		if err := validateHeadersEnvNames(m.HeadersEnv); err != nil {
 			return err
+		}
+	}
+	if len(m.FallbackDrivers) > 0 || m.FallbackRenderWait != "" || m.WaitSelector != "" || m.MinContentBytes != 0 {
+		if m.Shape == "folder" || m.Shape == "news" {
+			return errors.New("fallback_drivers, fallback_render_wait, wait_selector, and min_content_bytes apply only to HTTP shapes")
+		}
+		if len(m.FallbackDrivers) > 0 {
+			norm, err := ValidateFallbackDrivers(m.FallbackDrivers)
+			if err != nil {
+				return err
+			}
+			m.FallbackDrivers = norm
+		}
+		if m.FallbackRenderWait != "" {
+			d, err := time.ParseDuration(m.FallbackRenderWait)
+			if err != nil || d < 0 || d > 60*time.Second {
+				return fmt.Errorf("fallback_render_wait %q: want Go duration between 0s and 60s", m.FallbackRenderWait)
+			}
+		}
+		if m.MinContentBytes < 0 {
+			return fmt.Errorf("min_content_bytes %d: must be non-negative", m.MinContentBytes)
 		}
 	}
 	if m.Freshness != nil {
@@ -602,6 +629,11 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 		s.SourceAsOf = meta.SourceAsOf.UTC()
 		s.SourceAsOfBasis = strings.TrimSpace(meta.SourceAsOfBasis)
 	}
+	if meta.Recipe != nil {
+		if merged, rerr := normalizeAndMergeRecipe(s.Recipe, *meta.Recipe, now); rerr == nil {
+			s.Recipe = merged
+		}
+	}
 	if err := putState(project, name, s); err != nil {
 		return changed, err
 	}
@@ -642,6 +674,10 @@ func TouchNotModified(project, name, etag, lastModified string) error {
 	}
 	if v := strings.TrimSpace(lastModified); v != "" {
 		s.LastModified = v
+	}
+	if s.Recipe != nil {
+		s.Recipe.Criteria.ConsecutiveOK++
+		s.Recipe.Criteria.VerifiedAt = now
 	}
 	return putState(project, name, s)
 }

@@ -30,29 +30,33 @@ type Project struct {
 }
 
 type Module struct {
-	News          *news.Config      `toml:"news"`
-	Name          string            `toml:"name"`
-	Source        string            `toml:"source"`
-	Schedule      string            `toml:"schedule"`
-	Shape         string            `toml:"shape"`
-	Render        bool              `toml:"render"`
-	MaxPages      int               `toml:"max_pages"`
-	HostInterval  string            `toml:"host_interval"`
-	MaxConcurrent int               `toml:"max_concurrent"`
-	Include       []string          `toml:"include"`
-	Exclude       []string          `toml:"exclude"`
-	Parsers       []string          `toml:"parsers"`
-	Driver        string            `toml:"driver"`
-	RenderWait    string            `toml:"render_wait"`
-	Capture       string            `toml:"capture"`
-	Tools         []string          `toml:"tools"`
-	KeepVersions  *int              `toml:"keep_versions"` // nil = store.DefaultKeepVersions; set = at least 1
-	Reader        string            `toml:"reader"`
-	ReaderOptions map[string]any    `toml:"reader_options"`
-	KeepRaw       bool              `toml:"keep_raw"`
-	Exposure      string            `toml:"exposure"`
-	Freshness     *freshness.Config `toml:"freshness"` // optional [module.freshness] active-window bitmask
-	HeadersEnv    map[string]string `toml:"headers_env"`
+	News               *news.Config      `toml:"news"`
+	Name               string            `toml:"name"`
+	Source             string            `toml:"source"`
+	Schedule           string            `toml:"schedule"`
+	Shape              string            `toml:"shape"`
+	Render             bool              `toml:"render"`
+	MaxPages           int               `toml:"max_pages"`
+	HostInterval       string            `toml:"host_interval"`
+	MaxConcurrent      int               `toml:"max_concurrent"`
+	Include            []string          `toml:"include"`
+	Exclude            []string          `toml:"exclude"`
+	Parsers            []string          `toml:"parsers"`
+	Driver             string            `toml:"driver"`
+	RenderWait         string            `toml:"render_wait"`
+	Capture            string            `toml:"capture"`
+	Tools              []string          `toml:"tools"`
+	KeepVersions       *int              `toml:"keep_versions"` // nil = store.DefaultKeepVersions; set = at least 1
+	Reader             string            `toml:"reader"`
+	ReaderOptions      map[string]any    `toml:"reader_options"`
+	KeepRaw            bool              `toml:"keep_raw"`
+	Exposure           string            `toml:"exposure"`
+	Freshness          *freshness.Config `toml:"freshness"` // optional [module.freshness] active-window bitmask
+	HeadersEnv         map[string]string `toml:"headers_env"`
+	FallbackDrivers    []string          `toml:"fallback_drivers"`
+	FallbackRenderWait string            `toml:"fallback_render_wait"`
+	WaitSelector       string            `toml:"wait_selector"`
+	MinContentBytes    int               `toml:"min_content_bytes"`
 }
 
 // Budget is §6.4; every key optional, defaults as in §6.1. Enforced at M1.3.
@@ -300,6 +304,22 @@ func Load(path string) (*Manifest, error) {
 				return nil, fmt.Errorf("%s: module %q: %w", path, mod.Name, err)
 			}
 		}
+		if len(mod.FallbackDrivers) > 0 || mod.FallbackRenderWait != "" || mod.WaitSelector != "" || mod.MinContentBytes != 0 {
+			if mod.Shape == "folder" || mod.Shape == "news" {
+				return nil, fmt.Errorf("%s: module %q: fallback_drivers, fallback_render_wait, wait_selector, and min_content_bytes apply only to HTTP shapes", path, mod.Name)
+			}
+			norm, err := store.ValidateFallbackDrivers(mod.FallbackDrivers)
+			if err != nil {
+				return nil, fmt.Errorf("%s: module %q: %w", path, mod.Name, err)
+			}
+			mod.FallbackDrivers = norm
+			if _, err := fetch.ValidateRenderWait(mod.FallbackRenderWait); err != nil {
+				return nil, fmt.Errorf("%s: module %q fallback_render_wait: %w", path, mod.Name, err)
+			}
+			if mod.MinContentBytes < 0 {
+				return nil, fmt.Errorf("%s: module %q min_content_bytes %d: must be non-negative", path, mod.Name, mod.MinContentBytes)
+			}
+		}
 		if mod.Freshness != nil {
 			sched, _ := time.ParseDuration(mod.Schedule)
 			if _, err := freshness.Compile(mod.Freshness, sched); err != nil {
@@ -329,29 +349,33 @@ func (m *Manifest) Apply() ([]store.Module, error) {
 	out := make([]store.Module, 0, len(m.Modules))
 	for _, mod := range m.Modules {
 		sm := store.Module{
-			Project:       m.Project.Name,
-			Name:          mod.Name,
-			Source:        mod.Source,
-			Schedule:      mod.Schedule,
-			Shape:         mod.Shape,
-			News:          mod.News,
-			Render:        mod.Render,
-			MaxPages:      mod.MaxPages,
-			HostInterval:  mod.HostInterval,
-			MaxConcurrent: mod.MaxConcurrent,
-			Include:       mod.Include,
-			Exclude:       mod.Exclude,
-			Parsers:       mod.Parsers,
-			Driver:        mod.Driver,
-			RenderWait:    mod.RenderWait,
-			Capture:       mod.Capture,
-			Tools:         mod.Tools,
-			Reader:        mod.Reader,
-			ReaderOptions: mod.ReaderOptions,
-			KeepRaw:       mod.KeepRaw,
-			Exposure:      mod.Exposure,
-			Freshness:     mod.Freshness,
-			HeadersEnv:    mod.HeadersEnv,
+			Project:            m.Project.Name,
+			Name:               mod.Name,
+			Source:             mod.Source,
+			Schedule:           mod.Schedule,
+			Shape:              mod.Shape,
+			News:               mod.News,
+			Render:             mod.Render,
+			MaxPages:           mod.MaxPages,
+			HostInterval:       mod.HostInterval,
+			MaxConcurrent:      mod.MaxConcurrent,
+			Include:            mod.Include,
+			Exclude:            mod.Exclude,
+			Parsers:            mod.Parsers,
+			Driver:             mod.Driver,
+			RenderWait:         mod.RenderWait,
+			Capture:            mod.Capture,
+			Tools:              mod.Tools,
+			Reader:             mod.Reader,
+			ReaderOptions:      mod.ReaderOptions,
+			KeepRaw:            mod.KeepRaw,
+			Exposure:           mod.Exposure,
+			Freshness:          mod.Freshness,
+			HeadersEnv:         mod.HeadersEnv,
+			FallbackDrivers:    mod.FallbackDrivers,
+			FallbackRenderWait: mod.FallbackRenderWait,
+			WaitSelector:       mod.WaitSelector,
+			MinContentBytes:    mod.MinContentBytes,
 		}
 		if mod.KeepVersions != nil {
 			sm.KeepVersions = *mod.KeepVersions

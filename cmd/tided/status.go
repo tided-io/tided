@@ -28,6 +28,7 @@ type StatusEntry struct {
 	InvalidatedBy  string                `json:"invalidated_by,omitempty"`
 	EventSeq       uint64                `json:"event_seq,omitempty"`
 	RelocationHint *store.RelocationHint `json:"relocation_hint,omitempty"`
+	Recipe         *store.FetchRecipe    `json:"recipe,omitempty"`
 	Errors         []string              `json:"errors"`
 }
 
@@ -70,6 +71,7 @@ func collectStatus(scope string) ([]StatusEntry, error) {
 			InvalidatedBy:  st.InvalidatedBy,
 			EventSeq:       st.EventSeq,
 			RelocationHint: st.RelocationHint,
+			Recipe:         st.Recipe,
 			Errors:         errs,
 		})
 	}

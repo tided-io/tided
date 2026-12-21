@@ -50,6 +50,7 @@ type WorkerRequest struct {
 	Parsers        []string          `json:"parsers,omitempty"`
 	Driver         string            `json:"driver,omitempty"`
 	RenderWaitMS   int               `json:"render_wait_ms,omitempty"`
+	WaitSelector   string            `json:"wait_selector,omitempty"`
 	Capture        string            `json:"capture,omitempty"`
 	Tools          []string          `json:"tools,omitempty"`
 	Render         bool              `json:"render,omitempty"`
@@ -453,7 +454,11 @@ func RunWorker(ctx context.Context, workerBin string, req WorkerRequest) (Worker
 
 	cmd := exec.CommandContext(wctx, workerBin, "fetch-worker")
 	cmd.Dir = tmpDir
-	cmd.Env = sanitizedWorkerEnv(tmpDir)
+	env := sanitizedWorkerEnv(tmpDir)
+	if sel := strings.TrimSpace(req.WaitSelector); sel != "" {
+		env = append(env, "TIDED_WAIT_SELECTOR="+sel)
+	}
+	cmd.Env = env
 	cmd.Stdin = bytes.NewReader(inBytes)
 	netguard.ConfigureSubprocess(cmd)
 

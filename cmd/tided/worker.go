@@ -38,40 +38,42 @@ func resolveModuleWorkerReq(m store.Module, maxBytes int, st store.State) (fetch
 }
 
 func workerReqForModuleWithState(m store.Module, maxBytes int, st store.State) fetch.WorkerRequest {
+	eff, _ := effectiveModuleForFetch(m, st)
 	req := fetch.WorkerRequest{
-		Source:        m.Source,
-		Shape:         m.Shape,
+		Source:        eff.Source,
+		Shape:         eff.Shape,
 		MaxBytes:      maxBytes,
-		MaxConcurrent: m.MaxConcurrent,
-		MaxPages:      m.MaxPages,
-		Include:       m.Include,
-		Exclude:       m.Exclude,
-		Parsers:       m.Parsers,
-		Driver:        m.Driver,
-		Capture:       m.Capture,
-		Tools:         m.Tools,
-		Render:        m.Render,
-		Reader:        m.Reader,
-		ReaderOptions: m.ReaderOptions,
-		KeepRaw:       m.KeepRaw,
+		MaxConcurrent: eff.MaxConcurrent,
+		MaxPages:      eff.MaxPages,
+		Include:       eff.Include,
+		Exclude:       eff.Exclude,
+		Parsers:       eff.Parsers,
+		Driver:        eff.Driver,
+		WaitSelector:  eff.WaitSelector,
+		Capture:       eff.Capture,
+		Tools:         eff.Tools,
+		Render:        eff.Render,
+		Reader:        eff.Reader,
+		ReaderOptions: eff.ReaderOptions,
+		KeepRaw:       eff.KeepRaw,
 	}
-	if d, err := fetch.ValidateRenderWait(m.RenderWait); err == nil && d > 0 {
+	if d, err := fetch.ValidateRenderWait(eff.RenderWait); err == nil && d > 0 {
 		req.RenderWaitMS = int(d.Milliseconds())
 		if req.RenderWaitMS == 0 {
 			req.RenderWaitMS = 1
 		}
 	}
-	useRender := m.Render || strings.EqualFold(strings.TrimSpace(m.Driver), "chrome")
-	allowCond := st.Versions > 0 && !useRender && m.Shape != "pages" &&
-		m.Capture != fetch.CaptureScreenshot &&
-		!fetch.HasTool(m.Tools, fetch.ToolScreenshot) &&
-		!fetch.IsExternalDriver(m.Driver)
+	useRender := eff.Render || strings.EqualFold(strings.TrimSpace(eff.Driver), "chrome")
+	allowCond := st.Versions > 0 && !useRender && eff.Shape != "pages" &&
+		eff.Capture != fetch.CaptureScreenshot &&
+		!fetch.HasTool(eff.Tools, fetch.ToolScreenshot) &&
+		!fetch.IsExternalDriver(eff.Driver)
 	if allowCond {
 		req.ETag = st.ETag
 		req.LastModified = st.LastModified
 	}
-	if m.HostInterval != "" {
-		if d, err := time.ParseDuration(m.HostInterval); err == nil && d > 0 {
+	if eff.HostInterval != "" {
+		if d, err := time.ParseDuration(eff.HostInterval); err == nil && d > 0 {
 			req.HostIntervalMS = d.Milliseconds()
 			if req.HostIntervalMS == 0 {
 				req.HostIntervalMS = 1
@@ -86,34 +88,36 @@ func workerDedupeKey(m store.Module) string {
 }
 
 func workerDedupeKeyWithState(m store.Module, st store.State) string {
+	eff, _ := effectiveModuleForFetch(m, st)
 	hasVer := "0"
 	etag, lm := "", ""
-	useRender := m.Render || strings.EqualFold(strings.TrimSpace(m.Driver), "chrome")
-	allowCond := st.Versions > 0 && !useRender && m.Shape != "pages" &&
-		m.Capture != fetch.CaptureScreenshot &&
-		!fetch.HasTool(m.Tools, fetch.ToolScreenshot) &&
-		!fetch.IsExternalDriver(m.Driver)
+	useRender := eff.Render || strings.EqualFold(strings.TrimSpace(eff.Driver), "chrome")
+	allowCond := st.Versions > 0 && !useRender && eff.Shape != "pages" &&
+		eff.Capture != fetch.CaptureScreenshot &&
+		!fetch.HasTool(eff.Tools, fetch.ToolScreenshot) &&
+		!fetch.IsExternalDriver(eff.Driver)
 	if allowCond {
 		hasVer = "1"
 		etag = st.ETag
 		lm = st.LastModified
 	}
 	return strings.Join([]string{
-		m.Source,
-		m.Shape,
-		fmt.Sprintf("render=%v", m.Render),
-		"driver=" + m.Driver,
-		"render_wait=" + m.RenderWait,
-		"capture=" + m.Capture,
-		"tools=" + strings.Join(canonicalLowerSet(m.Tools), "\x1f"),
-		fmt.Sprintf("max_pages=%d", m.MaxPages),
-		"inc=" + strings.Join(m.Include, "\x1f"),
-		"exc=" + strings.Join(m.Exclude, "\x1f"),
-		"parsers=" + strings.Join(canonicalLowerSet(m.Parsers), "\x1f"),
-		"reader=" + m.Reader,
-		fmt.Sprintf("keep_raw=%v", m.KeepRaw),
-		"reader_opts=" + canonicalJSON(m.ReaderOptions),
-		"headers_env=" + canonicalJSON(m.HeadersEnv),
+		eff.Source,
+		eff.Shape,
+		fmt.Sprintf("render=%v", eff.Render),
+		"driver=" + eff.Driver,
+		"render_wait=" + eff.RenderWait,
+		"wait_selector=" + eff.WaitSelector,
+		"capture=" + eff.Capture,
+		"tools=" + strings.Join(canonicalLowerSet(eff.Tools), "\x1f"),
+		fmt.Sprintf("max_pages=%d", eff.MaxPages),
+		"inc=" + strings.Join(eff.Include, "\x1f"),
+		"exc=" + strings.Join(eff.Exclude, "\x1f"),
+		"parsers=" + strings.Join(canonicalLowerSet(eff.Parsers), "\x1f"),
+		"reader=" + eff.Reader,
+		fmt.Sprintf("keep_raw=%v", eff.KeepRaw),
+		"reader_opts=" + canonicalJSON(eff.ReaderOptions),
+		"headers_env=" + canonicalJSON(eff.HeadersEnv),
 		"hasver=" + hasVer,
 		"etag=" + etag,
 		"lm=" + lm,
