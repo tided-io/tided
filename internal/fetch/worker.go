@@ -150,11 +150,15 @@ func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) 
 	useRender := req.Render || strings.EqualFold(strings.TrimSpace(req.Driver), "chrome")
 
 	if captureMode == CaptureScreenshot {
-		pngBytes, finalURL, err := c.FetchScreenshot(ctx, req.Source, maxBytes, req.BrowserPath, req.RenderWaitMS, DefaultScreenshotViewport)
+		vp := strings.TrimSpace(os.Getenv("TIDED_VIEWPORT"))
+		if vp == "" {
+			vp = DefaultScreenshotViewport
+		}
+		pngBytes, finalURL, err := c.FetchScreenshot(ctx, req.Source, maxBytes, req.BrowserPath, req.RenderWaitMS, vp)
 		if err != nil {
 			return WorkerResponse{Error: err.Error()}
 		}
-		files, err := BuildCaptureScreenshot(pngBytes, finalURL, DefaultScreenshotViewport, req.RenderWaitMS, req.Driver)
+		files, err := BuildCaptureScreenshot(pngBytes, finalURL, vp, req.RenderWaitMS, req.Driver)
 		if err != nil {
 			return WorkerResponse{Error: err.Error()}
 		}
@@ -233,7 +237,11 @@ func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) 
 
 	var shotBytes []byte
 	if needShot {
-		shotBytes, _, err = c.FetchScreenshot(ctx, finalURL, maxBytes, req.BrowserPath, req.RenderWaitMS, DefaultScreenshotViewport)
+		vp := strings.TrimSpace(os.Getenv("TIDED_VIEWPORT"))
+		if vp == "" {
+			vp = DefaultScreenshotViewport
+		}
+		shotBytes, _, err = c.FetchScreenshot(ctx, finalURL, maxBytes, req.BrowserPath, req.RenderWaitMS, vp)
 		if err != nil {
 			return WorkerResponse{Error: err.Error()}
 		}
@@ -349,6 +357,12 @@ func sanitizedWorkerEnv(tmpDir string) []string {
 		"no_proxy",
 		"TIDED_BROWSER",
 		"TIDED_ALLOW_LOOPBACK",
+		"TIDED_VIEWPORT",
+		"TIDED_FULL_PAGE",
+		"TIDED_WAIT_SELECTOR",
+		"TIDED_CDP_URL",
+		"PLAYWRIGHT_BROWSERS_PATH",
+		"NODE_PATH",
 		"SYSTEMROOT",
 		"WINDIR",
 	}
