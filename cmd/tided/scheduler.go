@@ -24,10 +24,10 @@ const (
 
 // FetchOptions controls concurrent, sharded, warm-pooled keeper sweeps (DR-010).
 type FetchOptions struct {
-	Project     string
-	Force       bool
-	Concurrency int
-	Shard       store.Shard
+	Project       string
+	Force         bool
+	Concurrency   int
+	Shard         store.Shard
 	Pool          *fetch.WorkerPool // optional long-lived warm pool (reused across daemon ticks)
 	DueLeadTime   time.Duration     // optional daemon lookahead so fixed-tick polls refresh before expiry
 	IgnoreBackoff bool              // explicit operator sync bypasses non-news retry backoff
