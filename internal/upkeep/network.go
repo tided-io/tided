@@ -50,7 +50,7 @@ func (f *fetcher) get(ctx context.Context, raw string, limit int) ([]byte, int, 
 	if err != nil {
 		return nil, 0, "", err
 	}
-	req.Header.Set("User-Agent", "tided/0.1 (+https://tided.io)")
+	req.Header.Set("User-Agent", "TIDED/0.1 (+https://tided.io/bot)")
 	resp, err := f.client.Do(req)
 	if err != nil {
 		return nil, 0, "", err
@@ -66,6 +66,13 @@ func (f *fetcher) get(ctx context.Context, raw string, limit int) ([]byte, int, 
 	return b, resp.StatusCode, resp.Header.Get("Content-Type"), nil
 }
 func (f *fetcher) article(ctx context.Context, raw string) ([]byte, []byte, error) {
+	if bin := getIsolatedWorkerBin(); bin != "" {
+		return RunArticleWorker(ctx, bin, raw)
+	}
+	return f.articleInProcess(ctx, raw)
+}
+
+func (f *fetcher) articleInProcess(ctx context.Context, raw string) ([]byte, []byte, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return nil, nil, err

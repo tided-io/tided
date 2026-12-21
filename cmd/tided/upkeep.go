@@ -1,17 +1,38 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/tided-io/tided/internal/store"
 	"github.com/tided-io/tided/internal/upkeep"
 )
 
+func upkeepWorkerCommand() error {
+	raw, err := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
+	if err != nil {
+		return fmt.Errorf("read request: %w", err)
+	}
+	var req upkeep.ArticleWorkerRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return fmt.Errorf("decode request: %w", err)
+	}
+	resp := upkeep.ExecuteArticleWorker(context.Background(), req)
+	out, err := json.Marshal(resp)
+	if err != nil {
+		return fmt.Errorf("encode response: %w", err)
+	}
+	_, err = os.Stdout.Write(out)
+	return err
+}
+
 func upkeepCommand(args []string) error {
+	upkeep.UseIsolatedWorker("")
 	if len(args) == 0 {
 		return errors.New("use register, check, status, pause, resume or list")
 	}

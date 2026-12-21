@@ -2,14 +2,41 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"time"
 
 	"github.com/tided-io/tided/internal/envelope"
 	"github.com/tided-io/tided/internal/news"
 	"github.com/tided-io/tided/internal/store"
 )
+
+// runNewsWorker executes a news refresh inside an isolated `tided news-worker` subprocess (R-17).
+// Tests in package main may substitute an in-memory runner when running under `go test`.
+var runNewsWorker = func(ctx context.Context, req news.WorkerRequest) ([]news.File, error) {
+	return news.RunWorker(ctx, "", req)
+}
+
+func newsWorkerCommand() error {
+	raw, err := io.ReadAll(io.LimitReader(os.Stdin, news.MaxSnapshotBytes*2+(4<<20)))
+	if err != nil {
+		return fmt.Errorf("read request: %w", err)
+	}
+	var req news.WorkerRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return fmt.Errorf("decode request: %w", err)
+	}
+	resp := news.ExecuteWorker(context.Background(), req)
+	out, err := json.Marshal(resp)
+	if err != nil {
+		return fmt.Errorf("encode response: %w", err)
+	}
+	_, err = os.Stdout.Write(out)
+	return err
+}
 
 func fetchNews(m store.Module) (bool, error) {
 	unlock, err := store.LockModule(m.Project, m.Name)
@@ -31,7 +58,12 @@ func fetchNews(m store.Module) (bool, error) {
 		for _, f := range prior {
 			files = append(files, news.File{Path: f.Path, Content: f.Content, MIMEType: f.MIMEType})
 		}
-		files, err = news.Refresh(context.Background(), m.Source, config, envelope.Ceilings(m.Project).BytesPerFetch, files)
+		files, err = runNewsWorker(context.Background(), news.WorkerRequest{
+			Source:   m.Source,
+			Config:   config,
+			MaxBytes: envelope.Ceilings(m.Project).BytesPerFetch,
+			Prior:    files,
+		})
 	}
 	if err != nil {
 		next := time.Now().Add(time.Minute)

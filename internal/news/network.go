@@ -103,7 +103,7 @@ func (f *fetcher) request(ctx context.Context, u *url.URL, limit int) ([]byte, i
 	if e != nil {
 		return nil, 0, nil, e
 	}
-	req.Header.Set("User-Agent", "tided/0.1 (+https://tided.io)")
+	req.Header.Set("User-Agent", "TIDED/0.1 (+https://tided.io/bot)")
 	req.Header.Set("Accept", "text/html, application/rss+xml, application/atom+xml, application/xml, text/xml")
 	f.requests++
 	f.last[o] = time.Now()
