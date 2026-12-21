@@ -5,12 +5,15 @@ package netguard
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -321,5 +324,52 @@ func newSafeTransportFunc(policyFn func() Policy) *http.Transport {
 	tr.MaxIdleConns = 256
 	tr.MaxIdleConnsPerHost = 32
 	tr.IdleConnTimeout = 90 * time.Second
+	if pool := loadExtraRootCAs(); pool != nil {
+		if tr.TLSClientConfig == nil {
+			tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		}
+		tr.TLSClientConfig.RootCAs = pool
+	}
 	return tr
+}
+
+// loadExtraRootCAs appends corporate/custom root CA PEM bundles from $SSL_CERT_FILE and
+// $SSL_CERT_DIR onto the OS system cert pool so custom CAs work uniformly across macOS
+// (where Security.framework otherwise ignores $SSL_CERT_FILE), Linux, and Windows.
+func loadExtraRootCAs() *x509.CertPool {
+	certFile := strings.TrimSpace(os.Getenv("SSL_CERT_FILE"))
+	certDir := strings.TrimSpace(os.Getenv("SSL_CERT_DIR"))
+	if certFile == "" && certDir == "" {
+		return nil
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	added := false
+	if certFile != "" {
+		if pemBytes, rerr := os.ReadFile(certFile); rerr == nil && pool.AppendCertsFromPEM(pemBytes) {
+			added = true
+		}
+	}
+	if certDir != "" {
+		if entries, derr := os.ReadDir(certDir); derr == nil {
+			for _, e := range entries {
+				if e.IsDir() {
+					continue
+				}
+				name := strings.ToLower(e.Name())
+				if !strings.HasSuffix(name, ".pem") && !strings.HasSuffix(name, ".crt") && !strings.HasSuffix(name, ".cer") {
+					continue
+				}
+				if pemBytes, rerr := os.ReadFile(filepath.Join(certDir, e.Name())); rerr == nil && pool.AppendCertsFromPEM(pemBytes) {
+					added = true
+				}
+			}
+		}
+	}
+	if !added {
+		return nil
+	}
+	return pool
 }
