@@ -145,3 +145,26 @@ func FrameGrepDelimited(module, freshAsOf string, stale bool, body string) (meta
 	fenced := fmt.Sprintf("%s\n<tided-data id=%q>\n%s\n</tided-data id=%q>", untrustedDataNotice, nonce, clean, nonce)
 	return string(b), fenced
 }
+
+// FrameUntrustedText wraps arbitrary untrusted external text (such as a unified diff or removal
+// record payload) in a DR-008 Layer 1 nonce fence while attaching keeper-authored metadata in Block 1.
+func FrameUntrustedText(meta map[string]any, body string) (metaJSON string, fencedBody string) {
+	out := make(map[string]any, len(meta)+5)
+	for k, v := range meta {
+		out[k] = v
+	}
+	out["schema"] = SchemaVersion
+	out["framing"] = FramingDelimited
+	if body == "" {
+		b, _ := json.MarshalIndent(out, "", " ")
+		return string(b), ""
+	}
+	clean, count := NeutralizeFenceTags(body)
+	nonce := NewNonce(clean)
+	out["delimiter_id"] = nonce
+	out["content_altered"] = count > 0
+	out["neutralized"] = count
+	b, _ := json.MarshalIndent(out, "", " ")
+	fenced := fmt.Sprintf("%s\n<tided-data id=%q>\n%s\n</tided-data id=%q>", untrustedDataNotice, nonce, clean, nonce)
+	return string(b), fenced
+}

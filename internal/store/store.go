@@ -570,7 +570,7 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 
 	now := time.Now().UTC()
 	s := GetState(project, name)
-	prev, _ := latestIndex(project, name)
+	prev, prevDir := latestIndex(project, name)
 	idx := index{Paths: map[string]entry{}}
 	blobs := map[string][]byte{}
 	for _, f := range files {
@@ -614,6 +614,7 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 		s.Versions++
 		if prev != nil {
 			s.ChangedSince = now
+			recordRemovalsLocked(project, name, s.Versions, now, prevDir, prev, idx, blobs)
 		}
 	}
 	s.NextAttempt = time.Time{}

@@ -33,7 +33,10 @@ const usage = `tided — TIDED keeper CLI and MCP server
   tided fetch <url> [-driver D] [-shape S] [-render-wait D] [-capture M] [-tools LIST] [-screenshot-out FILE.png] [-full-page] [-viewport W,H] [-wait-selector CSS] [-out PATH] [-json]  one-shot isolated fetch or PNG snapshot without declaring a module
   tided daemon [-project P] [-tick 10s]                                      keep fetching on schedule until stopped
   tided status [-project P] [-json]                                          modules, last fetch, fresh or stale, versions
-  tided read <module> [-project P] [-start 0] [-max-bytes N] [-harness H]    the envelope for a bounded slice, under the project's budget
+  tided read <module> [-project P] [-path P] [-version N | -as-of RFC3339] [-start 0] [-max-bytes N] [-harness H]  the envelope for a bounded slice, under the project's budget
+  tided versions <module> [-project P] [-limit N] [-json]                    list retained snapshot versions (R-58)
+  tided diff <module> [fromV] [toV] [-project P] [-path P] [-max-bytes N] [-json]  bounded unified diff between retained versions (R-58)
+  tided removals <module> [-project P] [-limit N] [-json]                    list paths/items dropped across versions (R-58)
   tided grep <module> <pattern> [-project P]                                 matching lines with the freshness line first
   tided sync [-once]                                                         apply the tided.toml found from here and fetch its modules once
   tided mcp [-project P]                                                     serve the project over MCP on stdio
@@ -292,6 +295,27 @@ func main() {
 		}
 		return
 	}
+	if cmd == "versions" {
+		if err := versionsCommand(args, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "versions:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if cmd == "diff" {
+		if err := diffCommand(args, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "diff:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if cmd == "removals" {
+		if err := removalsCommand(args, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "removals:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if cmd == "install" {
 		if err := installCommand(args, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "install:", err)
@@ -537,6 +561,8 @@ func main() {
 		maxBytes := fs.Int("max-bytes", 0, "most bytes to return (the project's bytes_per_read at most)")
 		harness := fs.String("harness", "cli", "harness name the read is charged to")
 		path := fs.String("path", "", "one stored path (news defaults to its index; folders default to joined content)")
+		versionFlag := fs.Int("version", 0, "optional retained version number (0 = latest)")
+		asOfFlag := fs.String("as-of", "", "optional RFC3339 UTC timestamp to read newest retained version at or before as-of")
 		framing := fs.String("framing", envelope.FramingNone, "DR-008 framing mode: none (default JSON) or delimited (two-block nonce fence)")
 		var name string
 		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -548,12 +574,38 @@ func main() {
 			fmt.Fprintf(os.Stderr, "no module %q in project %q\n", name, *project)
 			os.Exit(1)
 		}
+		ver := *versionFlag
+		if strings.TrimSpace(*asOfFlag) != "" {
+			if ver > 0 {
+				fmt.Fprintln(os.Stderr, "read: pass either -version or -as-of, not both")
+				os.Exit(2)
+			}
+			parsed, perr := time.Parse(time.RFC3339, strings.TrimSpace(*asOfFlag))
+			if perr != nil {
+				fmt.Fprintf(os.Stderr, "read: invalid -as-of timestamp: %v\n", perr)
+				os.Exit(2)
+			}
+			vmeta, rerr := store.ResolveVersionAt(m.Project, m.Name, parsed)
+			if rerr != nil {
+				fmt.Fprintln(os.Stderr, rerr)
+				os.Exit(1)
+			}
+			ver = vmeta.Version
+		}
 		var content []byte
 		var mime string
 		uri := "tided://" + m.Project + "/" + m.Name + "/" + store.Path
 		if *path != "" {
-			content, mime, err = store.LatestPath(m.Project, m.Name, *path)
 			uri = "tided://" + m.Project + "/" + m.Name + "/" + *path
+		}
+		if ver > 0 {
+			var vmeta store.VersionSummary
+			content, mime, vmeta, err = store.ReadVersion(m.Project, m.Name, ver, *path)
+			if err == nil {
+				uri = fmt.Sprintf("%s?version=%d", uri, vmeta.Version)
+			}
+		} else if *path != "" {
+			content, mime, err = store.LatestPath(m.Project, m.Name, *path)
 		} else {
 			content, mime, err = store.Latest(m.Project, m.Name)
 		}
