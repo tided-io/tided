@@ -280,6 +280,20 @@ func main() {
 		}
 		return
 	}
+	if cmd == "install" {
+		if err := installCommand(args, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "install:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if cmd == "uninstall" {
+		if err := uninstallCommand(args, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "uninstall:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	project := fs.String("project", projectDefault(), "project name")
 	switch cmd {
