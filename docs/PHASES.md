@@ -17,8 +17,8 @@ Nothing here carries a date until it is done.
 
 ```yaml
 schema: phases/v1
-current_phase: M2
-updated: 2026-12-04
+current_phase: M3
+updated: 2026-12-20
 updated_by: veronaimars
 phases:
   - id: M0
@@ -125,7 +125,7 @@ phases:
   - id: M2
     title: Fetch isolation and politeness
     design: ["§3", "§5.2", "§5.5", "docs/design/m2-fetch-isolation.md"]
-    status: in_progress
+    status: done
     depends_on: [M1]
     subphases:
       - id: M2.0
@@ -137,11 +137,11 @@ phases:
             desc: docs/findings-m2.md records process-isolation design (self-reexec fetch-worker, stripped env, temp workdir), HTML5 boilerplate stripping, and no-CGO headless render tier
       - id: M2.1
         title: sandboxed fetcher, robots, per-host rate limits, change detection
-        status: in_progress
+        status: done
         deliverables:
           - id: M2.1-d1
             done: true
-            desc: standard HTTP fetches (page, pages, raw, feed, json, links) run in a separate process (`tided fetch-worker`) with stripped environment and no access to the module store or other modules' data; news and upkeep isolation tracked as follow-up
+            desc: all network fetches (standard HTTP shapes, rendered shapes, news-worker, upkeep-worker, discover-worker) run in isolated child processes with stripped environments, canonical TIDED/0.1 (+https://tided.io/bot) User-Agent, R-38 env-var auth headers, corporate-root TLS CA loading, and no store access
           - id: M2.1-d2
             done: true
             desc: robots.txt honoured; per-host concurrency (`max_concurrent`) and interval (`host_interval`) enforced; User-Agent `TIDED/0.1 (+https://tided.io/bot)` names the project; `shape = "pages"` link-walk added
@@ -158,11 +158,11 @@ phases:
             method: e2e
       - id: M2.2
         title: gate
-        status: in_progress
+        status: done
         deliverables:
           - id: M2.2-d1
             done: true
-            desc: hack/acceptance/m2.sh replaces the skeleton and phases.json flips M2 skeleton to false; host `sh hack/ci.sh` exited 0 on 2026-12-02 (`M2: met`). Umbrella M2 stays `in_progress` until R-38 env-var auth headers, corporate-root TLS fixture, and `news`/`upkeep` worker isolation follow-ups land.
+            desc: hack/acceptance/m2.sh replaces the skeleton and phases.json flips M2 skeleton to false; host `sh hack/ci.sh` exited 0 on 2026-12-20 (`M2: met`) with R-38 env-var auth headers, automated corporate-root TLS CA fixture, and isolated `news-worker`/`upkeep-worker` subprocesses all verified.
       - id: M2.3
         title: Bounded local reference upkeep bridge
         design: ["docs/design/reference-upkeep.md"]
@@ -247,22 +247,22 @@ phases:
   - id: M3
     title: Install and packaging
     design: ["§5.3", "§5.4", "§5.6"]
-    status: todo
+    status: in_progress
     depends_on: [M2]
     subphases:
       - id: M3.1
         title: Homebrew tap with a cask, signed and notarized CLI, install script, launchd agent
-        status: todo
+        status: in_progress
         deliverables:
           - id: M3.1-d1
             done: false
-            desc: "`brew install tided-io/tided/tided` installs the Developer ID signed, notarized CLI as a cask from our own tap (formulae must build from source; a tap has no notability bar: §5.4)"
+            desc: "`brew install tided-io/tided/tided` installs the Developer ID signed, notarized CLI as a cask from our own tap (`packaging/homebrew/Casks/tided.rb` and `hack/release.sh` shipped; awaiting Developer ID signing/notarization + tap push)"
           - id: M3.1-d2
-            done: false
-            desc: "`tided install` registers a per-user launchd agent (gui/<uid>, no root); `tided uninstall` removes the agent, socket and link and leaves the store unless --purge"
+            done: true
+            desc: "`tided install` registers a per-user launchd agent (gui/<uid>, no root) or Linux systemd user unit; `tided uninstall` removes the agent and leaves the store unless --purge"
           - id: M3.1-d3
-            done: false
-            desc: install.sh resolves the newest release, verifies checksums, and shows what it will do before doing it
+            done: true
+            desc: install.sh resolves the newest release, verifies SHA-256 checksums fail-closed, and prints its exact plan before acting (--dry-run verified)
         acceptance:
           - id: M3.1-a1
             met: false
@@ -298,28 +298,11 @@ because its grounding got expensive (design §6.4). The reference harness (`harn
 witness: the same twelve questions, first straight off the tree and then through `tided mcp`, and the
 rows side by side.
 
-### M2 — Fetch isolation and politeness 🟡
-Standard HTTP and rendered module fetches (`page`, `pages`, `raw`, `feed`, `json`, `links`) run
-inside an isolated `tided fetch-worker` child process with a stripped environment and empty working
-directory, so a parser or browser crash kills only the worker and leaves the daemon and store
-untouched (`docs/design/m2-fetch-isolation.md`, `docs/findings-m2.md`). Politeness is enforced per
-origin (`robots.txt`, `host_interval`, `max_concurrent`, `TIDED/0.1 (+https://tided.io/bot)`),
-`shape = "pages"` walks same-origin prefix links with `include`/`exclude` filters, HTML5 boilerplate
-is stripped before hashing so navigation/footer churn adds zero versions, and `render = true` runs a
-local Chrome/Chromium binary (`--dump-dom`) without silently downgrading to plain HTTP
-(`errored: no browser` when absent). M2.3 reference upkeep (`hack/acceptance/upkeep.sh`), M2.4 news
-references (`hack/acceptance/news.sh`), M2.5 structural HTML5 page-component extraction
-(`hack/acceptance/page_components.sh`), M2.6 modular crawler core modes
-(`hack/acceptance/crawler_core_modes.sh`), and M2.7 decoupled formula-gate feature export and
-optional `tided gate` runner (`hack/acceptance/formula_gates.sh`) are done and pass `sh hack/ci.sh`.
-Umbrella M2 stays `in_progress` while `R-38` env-var auth headers, a corporate-root TLS fixture,
-and isolating `news`/`upkeep` workers remain open M2 follow-ups.
+### M2 — Fetch isolation and politeness ✅
+All network fetches (`page`, `pages`, `raw`, `feed`, `json`, `links`, `components`, `news`, `upkeep`, and `discover`) run inside isolated child worker processes (`fetch-worker`, `news-worker`, `upkeep-worker`, `discover-worker`) with stripped environments, dial-time SSRF protection, corporate-root TLS CA loading (`SSL_CERT_FILE`/`SSL_CERT_DIR`), `R-38` env-var auth headers (stripped across cross-origin redirects), and canonical `TIDED/0.1 (+https://tided.io/bot)` User-Agent. Politeness, boilerplate-stripped hashing, headless rendering, `M2.3`–`M2.8`, `DR-007` local corridor watchers + `404` relocation hints, `DR-008` Layer 1/2 MCP envelopes, `DR-009` file-agnostic readers, and `DR-010` warm-pool scale engine all pass `sh hack/ci.sh`.
 
-### M3 — Install and packaging ⬜
-One command, signed, verified, visible before it acts. The CLI ships as a cask in our own tap
-because a notarized binary is not a formula and a tap has no notability bar; homebrew-core is a
-later option, never a gate. The launchd agent is per user, no root. A fresh Mac VM is the test
-machine (design §5.3, §5.4, §5.6).
+### M3 — Install and packaging 🟡
+`tided install` / `tided uninstall` (per-user macOS `launchd` and Linux `systemd --user`), verified `install.sh`, `packaging/homebrew/Casks/tided.rb`, and `hack/release.sh` are shipped. Remaining gate before marking M3 done: Apple Developer ID signing/notarization, publishing `v0.1.0` to the Homebrew tap, and running the manual fresh-macOS-VM Gatekeeper check (`docs/findings-m3.md`).
 
 ### M5 & M6 — Open driver ecosystem, module registry, and public launch ⬜
 Headings only until their predecessor's gate is green. Each gets a plan doc, a `.0` spike, and a

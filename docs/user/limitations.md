@@ -6,10 +6,12 @@ unfinished phase item so readers can judge what works today versus what remains 
 
 ## Pre-launch and packaging
 
-- **No public release tag or binary distribution yet.** Build from source with Go 1.27+
-  (`CGO_ENABLED=0 go build -o ./tided ./cmd/tided`). Signed/notarized macOS binaries, the
-  Homebrew tap cask (`tided-io/tided`), `install.sh`, and per-user `launchd` service registration
-  belong to M3 (manual fresh-VM lab gate currently `pending lab`).
+- **No public release tag or signed macOS binary distribution yet.** Build from source with Go 1.27+
+  (`CGO_ENABLED=0 go build -o ./tided ./cmd/tided`) or build local release archives with
+  `sh hack/release.sh 0.1.0`. `tided install` / `tided uninstall` (per-user `launchd` / `systemd --user`),
+  verified `install.sh`, `packaging/homebrew/Casks/tided.rb`, and `hack/release.sh` are shipped;
+  Apple Developer ID signing/notarization, publishing `v0.1.0` to the Homebrew tap, and the manual
+  fresh-macOS-VM Gatekeeper lab gate (`docs/findings-m3.md`) remain `pending lab` in M3.
 - **Licence.** The repository carries the Apache-2.0 [`LICENSE`](../../LICENSE) under
   [DR-003](../decisions/DR-003-open-source-scope-and-contracts.md). A `NOTICE` file is not yet
   present.
@@ -19,29 +21,20 @@ unfinished phase item so readers can judge what works today versus what remains 
 
 ## Fetch isolation and acquisition boundaries
 
-- **`shape = "news"` and `tided upkeep` currently run in-process.** Standard HTTP and rendered
-  shapes (`page`, `pages`, `raw`, `feed`, `json`, `links`) execute inside the isolated
-  `tided fetch-worker` child process with a stripped environment and bounded pipes. Moving `news`
-  and `upkeep` behind `fetch-worker` (and updating their `User-Agent` from
-  `tided/0.1 (+https://tided.io)` to `TIDED/0.1 (+https://tided.io/bot)`) is a tracked M2
-  follow-up.
-- **Cross-module per-origin pacing is per worker pass.** Politeness state (`host_interval`,
-  `max_concurrent`, `robots.txt` `Crawl-delay`, with `Crawl-delay > 60s` failing closed) is
-  enforced within each `fetch-worker` invocation; sequential per-module scheduling in `fetchDue`
-  prevents overlapping workers in one tick, while cross-module origin coordination across ticks
-  remains a supervisor follow-up.
-- **Headless render tier (`render = true`) uses `--dump-dom`.** It invokes an installed local
-  Chrome or Chromium binary and fails closed with `errored: no browser` when absent. Known
-  `--dump-dom` limits: `robots.txt` is checked on the initial URL before browser launch, and HTTP
-  4xx/5xx error pages rendered by Chrome cannot be distinguished from HTTP 200 without moving to
-  CDP in a later slice ([docs/findings-m2.md](../findings-m2.md)).
-- **Per-module `driver = "..."` is implemented** (`http`, `chrome`, or an operator-installed
-  external slug, validated by `internal/fetch/driver.go`). The open driver ecosystem and module
-  registry are M5 work ([docs/design/pluggable-drivers.md](../design/pluggable-drivers.md)).
-- **Unimplemented M2 follow-ups:**
-  - `R-38` environment-variable credential injection (header/query credentials resolved at fetch
-    time without writing secrets to manifests, stores, logs, or envelopes) is not yet implemented.
-  - Corporate-root TLS verification against a custom CA fixture has not yet been automated.
+- **All network fetch paths run in isolated worker subprocesses.** Standard HTTP, rendered shapes,
+  `shape = "news"` (`news-worker`), `tided upkeep` (`upkeep-worker`), and `tided discover`
+  (`discover-worker`) execute inside stripped-env child processes with dial-time SSRF protection,
+  corporate-root TLS CA loading (`SSL_CERT_FILE`/`SSL_CERT_DIR`), `R-38` env-var auth headers
+  (stripped across cross-origin redirects), and canonical `TIDED/0.1 (+https://tided.io/bot)`
+  User-Agent.
+- **Warm pooled per-origin pacing (DR-010).** `tided daemon` and multi-module `tided sync` /
+  `tided fetch` sweeps route requests by `FNV-1a(origin)` across `K` warm crash-isolated
+  `fetch-worker -pool` processes so same-origin modules share HTTP/2 keep-alive, a 15m compiled
+  `robots.txt` cache, and `host_interval` / `Crawl-delay` pacing.
+- **Built-in headless render (`driver = "chrome"`) uses `--dump-dom`; use `tided-driver-cdp` or
+  `tided-driver-playwright` from `tided-io/tided-plugins` for real HTTP status checks, CSS selector
+  waiting, and full-page PNG snapshots.** Built-in `chrome` fails closed with `errored: no browser`
+  when absent.
 - **Unimplemented manifest features:**
   - `shape = "repo"` (git repository shape named in R-06) is not yet implemented.
 
@@ -49,10 +42,11 @@ unfinished phase item so readers can judge what works today versus what remains 
 
 - **MCP `resources.subscribe` / `notifications/resources/updated` (R-13)** is not yet wired.
 - **`tokens_estimate` is an estimate**, never a tokenizer count ([docs/DESIGN.md](../DESIGN.md) §6.4; currently uncalibrated `bytes/4`).
-- **Retained versions are full copies.** `keep_versions` (default `50`) bounds how many versions a
-  module keeps, but each stored version holds its own copy of every blob; unchanged files are not
-  yet shared between versions, so disk use grows with `keep_versions` times the module's size.
-  Retention runs after a stored fetch; an HTTP `304 Not Modified` poll does not prune.
+- **Retained versions share deduplicated blobs (DR-010).** `keep_versions` (default `50`) bounds
+  how many version manifests a module keeps, while identical file payloads are stored once under
+  `<TIDED_HOME>/blobs/<sha[:2]>/<sha>`. Run `tided gc` periodically to remove unreferenced blobs
+  older than the grace window. Retention runs after a stored fetch; an HTTP `304 Not Modified` poll
+  does not prune.
 - **Binary artifacts are intentionally withheld from text reads:** PDFs, archives, images, and
   invalid UTF-8 (excluding `image/svg+xml`) return `"binary": true`, `"content": ""`, and
   `"tokens_estimate": 0` with exact `sha256`, `bytes`, `source`, and `content_type`.
