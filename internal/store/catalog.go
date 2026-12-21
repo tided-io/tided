@@ -11,12 +11,13 @@ import (
 )
 
 type projectCatalog struct {
-	UpdatedAt time.Time `json:"updated_at"`
-	Modules   []Module  `json:"modules"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	DirModUnixNano int64     `json:"dir_mod_unix_nano"`
+	Modules        []Module  `json:"modules"`
 }
 
 func catalogPath(project string) string {
-	return filepath.Join(Root(), "modules", project, "catalog.json")
+	return filepath.Join(Root(), "catalogs", project+".json")
 }
 
 func invalidateCatalog(project string) {
@@ -29,20 +30,16 @@ func invalidateCatalog(project string) {
 func readProjectCatalog(project string) ([]Module, bool) {
 	pdir := filepath.Join(Root(), "modules", project)
 	cp := catalogPath(project)
-	cInfo, err := os.Stat(cp)
-	if err != nil {
-		return nil, false
-	}
 	dInfo, err := os.Stat(pdir)
 	if err != nil {
 		return nil, false
 	}
-	// If a module subdirectory was added/removed directly after catalog.json was written, rebuild.
-	if dInfo.ModTime().After(cInfo.ModTime().Add(time.Second)) {
-		return nil, false
-	}
 	var cat projectCatalog
 	if err := readJSON(cp, &cat); err != nil {
+		return nil, false
+	}
+	// If any module subdirectory was added or removed directly on disk, rebuild immediately.
+	if cat.DirModUnixNano == 0 || dInfo.ModTime().UnixNano() != cat.DirModUnixNano {
 		return nil, false
 	}
 	return cat.Modules, true
@@ -52,14 +49,19 @@ func writeProjectCatalog(project string, mods []Module) {
 	if ValidateIdent(project) != nil {
 		return
 	}
+	dInfo, err := os.Stat(filepath.Join(Root(), "modules", project))
+	if err != nil {
+		return
+	}
 	sorted := make([]Module, len(mods))
 	copy(sorted, mods)
 	sort.Slice(sorted, func(i, j int) bool {
 		return sorted[i].Name < sorted[j].Name
 	})
 	_ = writeJSON(catalogPath(project), projectCatalog{
-		UpdatedAt: time.Now().UTC(),
-		Modules:   sorted,
+		UpdatedAt:      time.Now().UTC(),
+		DirModUnixNano: dInfo.ModTime().UnixNano(),
+		Modules:        sorted,
 	})
 }
 
