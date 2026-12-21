@@ -94,12 +94,27 @@ func LockModule(project, name string) (func(), error) {
 	return unlock, nil
 }
 
-// syncDir flushes a directory entry change (a rename) to disk.
+// syncFile flushes file data to the OS/storage controller via POSIX fsync(2).
+// On macOS, Go's os.File.Sync invokes F_FULLFSYNC (a serialized physical drive cache flush that
+// drops multi-thousand-URL Mac mini sweeps by ~10x); set TIDED_FULLFSYNC=1 to force F_FULLFSYNC.
+func syncFile(f *os.File) error {
+	if os.Getenv("TIDED_FULLFSYNC") == "1" {
+		return f.Sync()
+	}
+	for {
+		err := syscall.Fsync(int(f.Fd()))
+		if !errors.Is(err, syscall.EINTR) {
+			return err
+		}
+	}
+}
+
+// syncDir flushes a directory entry change (a rename) via POSIX fsync(2) (or F_FULLFSYNC if opted in).
 func syncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
-	return d.Sync()
+	return syncFile(d)
 }
