@@ -1,7 +1,10 @@
 #!/bin/sh
-# Build reproducible CGO_ENABLED=0 release archives, SHA256SUMS, and rendered Homebrew cask
-# for tided-io/tided (M3.1). Optional Apple Developer ID codesign + notarization runs when
-# APPLE_SIGN_IDENTITY is set in the environment.
+# Build reproducible CGO_ENABLED=0 release archives, SHA256SUMS, and rendered Homebrew
+# cask + source-formula templates for tided-io/tided (M3.1).
+#
+# Optional macOS signing & notarization:
+#   APPLE_SIGN_IDENTITY="Developer ID Application: <Org> (<TEAMID>)"
+#   APPLE_NOTARY_PROFILE="tided-notary"   # created via `xcrun notarytool store-credentials`
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -29,15 +32,23 @@ for pair in darwin:arm64 darwin:amd64 linux:amd64 windows:amd64; do
   if [ "$os_name" = "darwin" ] && [ -n "${APPLE_SIGN_IDENTITY:-}" ]; then
     echo "  codesigning darwin/$arch_name with Developer ID..."
     codesign --force --options runtime --timestamp --sign "$APPLE_SIGN_IDENTITY" "$stage/$bin"
+    codesign --verify --strict --verbose=2 "$stage/$bin"
+    if [ -n "${APPLE_NOTARY_PROFILE:-}" ]; then
+      echo "  submitting darwin/$arch_name to Apple notarization service..."
+      notary_zip="$OUT/notary_${os_name}_${arch_name}.zip"
+      ditto -c -k --keepParent "$stage/$bin" "$notary_zip"
+      xcrun notarytool submit "$notary_zip" --keychain-profile "$APPLE_NOTARY_PROFILE" --wait
+      rm -f "$notary_zip"
+    fi
   fi
 
-  cp LICENSE README.md "$stage/"
+  cp LICENSE NOTICE README.md "$stage/"
   if [ "$os_name" = "windows" ]; then
     archive="tided_${VERSION}_${os_name}_${arch_name}.zip"
-    (cd "$stage" && zip -q -r "$OUT/$archive" "$bin" LICENSE README.md)
+    (cd "$stage" && zip -q -r "$OUT/$archive" "$bin" LICENSE NOTICE README.md)
   else
     archive="tided_${VERSION}_${os_name}_${arch_name}.tar.gz"
-    tar -C "$stage" -czf "$OUT/$archive" "$bin" LICENSE README.md
+    tar -C "$stage" -czf "$OUT/$archive" "$bin" LICENSE NOTICE README.md
   fi
   rm -rf "$stage"
   echo "  packed $archive"
