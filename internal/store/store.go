@@ -120,23 +120,24 @@ type Module struct {
 }
 
 type State struct {
-	NextAttempt         time.Time `json:"next_attempt,omitempty"`
-	LastAttempt         time.Time `json:"last_attempt"`
-	LastSuccess         time.Time `json:"last_success"`
-	FreshAsOf           time.Time `json:"fresh_as_of"`
-	ChangedSince        time.Time `json:"changed_since"` // when the content last differed from the version before it
-	SourceAsOf          time.Time `json:"source_as_of,omitempty"`
-	SourceAsOfBasis     string    `json:"source_as_of_basis,omitempty"`
-	ContentRootSHA256   string    `json:"content_root_sha256,omitempty"`
-	InvalidatedAt       time.Time `json:"invalidated_at,omitempty"`
-	InvalidatedBy       string    `json:"invalidated_by,omitempty"`
-	EventSeq            uint64    `json:"event_seq,omitempty"`
-	Versions            int       `json:"versions"` // versions written since the module was added; retention does not lower it
-	Failures            int       `json:"failures,omitempty"`
-	ConsecutiveFailures int       `json:"consecutive_failures,omitempty"`
-	Errors              []string  `json:"errors,omitempty"`
-	ETag                string    `json:"etag,omitempty"`
-	LastModified        string    `json:"last_modified,omitempty"`
+	NextAttempt         time.Time       `json:"next_attempt,omitempty"`
+	LastAttempt         time.Time       `json:"last_attempt"`
+	LastSuccess         time.Time       `json:"last_success"`
+	FreshAsOf           time.Time       `json:"fresh_as_of"`
+	ChangedSince        time.Time       `json:"changed_since"` // when the content last differed from the version before it
+	SourceAsOf          time.Time       `json:"source_as_of,omitempty"`
+	SourceAsOfBasis     string          `json:"source_as_of_basis,omitempty"`
+	ContentRootSHA256   string          `json:"content_root_sha256,omitempty"`
+	InvalidatedAt       time.Time       `json:"invalidated_at,omitempty"`
+	InvalidatedBy       string          `json:"invalidated_by,omitempty"`
+	EventSeq            uint64          `json:"event_seq,omitempty"`
+	Versions            int             `json:"versions"` // versions written since the module was added; retention does not lower it
+	Failures            int             `json:"failures,omitempty"`
+	ConsecutiveFailures int             `json:"consecutive_failures,omitempty"`
+	Errors              []string        `json:"errors,omitempty"`
+	ETag                string          `json:"etag,omitempty"`
+	LastModified        string          `json:"last_modified,omitempty"`
+	RelocationHint      *RelocationHint `json:"relocation_hint,omitempty"`
 }
 
 // PutMeta holds optional HTTP validator and source-clock metadata persisted beside a stored snapshot.
@@ -593,6 +594,7 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 	s.Failures = 0
 	s.ConsecutiveFailures = 0
 	s.Errors = nil
+	s.RelocationHint = nil
 	s.ContentRootSHA256 = idx.ContentRootSHA256
 	s.ETag = strings.TrimSpace(meta.ETag)
 	s.LastModified = strings.TrimSpace(meta.LastModified)
@@ -634,6 +636,7 @@ func TouchNotModified(project, name, etag, lastModified string) error {
 	s.Failures = 0
 	s.ConsecutiveFailures = 0
 	s.Errors = nil
+	s.RelocationHint = nil
 	if v := strings.TrimSpace(etag); v != "" {
 		s.ETag = v
 	}
@@ -805,6 +808,9 @@ func Stale(m Module, s State) bool {
 	if len(s.Errors) > 0 {
 		return true
 	}
+	if !s.InvalidatedAt.IsZero() && s.InvalidatedAt.After(s.FreshAsOf) {
+		return true
+	}
 	d, err := time.ParseDuration(m.Schedule)
 	if err != nil || s.LastSuccess.IsZero() {
 		return true
@@ -837,6 +843,9 @@ func IsDueWithLead(m Module, s State, now time.Time, lead time.Duration) bool {
 		return EvaluateFreshness(m, s, now).ShouldPoll
 	}
 	if len(s.Errors) > 0 {
+		return true
+	}
+	if !s.InvalidatedAt.IsZero() && s.InvalidatedAt.After(s.FreshAsOf) {
 		return true
 	}
 	d, err := time.ParseDuration(m.Schedule)

@@ -43,6 +43,10 @@ const usage = `tided — TIDED keeper CLI and MCP server
   tided gate -graph PATH [-input PATH|-] [-compare PATH] [-output ID]... [-project P] [-module M] [-bin PATH]  evaluate stored or piped feature rows via an external graphula binary
   tided upkeep register|check|status|pause|resume -manifest PATH              maintain explicitly bound references
   tided upkeep list                                                         list scheduled upkeep tasks
+  tided corridor check [-project P] [-module M] [-detector auto|headers|sitemap|feed|hub] [-hub-url URL] [-json]  local change-detection watchers (DR-007)
+  tided invalidate <module> [-project P] [-by REASON]                        record a causal invalidation event (DR-007)
+  tided install [-tick 10s] [-concurrency 16] [-shard i/N] [-dry-run]        register a per-user background daemon (launchd / systemd)
+  tided uninstall [--purge] [-dry-run]                                       remove the per-user daemon registration
 
 The project is the one named by the tided.toml found from the working directory upward, else the
 directory's name. Store: $TIDED_HOME or the platform path.
@@ -258,6 +262,20 @@ func main() {
 	if cmd == "gate" {
 		if err := runGateCLI(args); err != nil {
 			fmt.Fprintln(os.Stderr, "gate:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if cmd == "corridor" {
+		if err := corridorCommand(args); err != nil {
+			fmt.Fprintln(os.Stderr, "corridor:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if cmd == "invalidate" {
+		if err := invalidateCommand(args, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "invalidate:", err)
 			os.Exit(1)
 		}
 		return

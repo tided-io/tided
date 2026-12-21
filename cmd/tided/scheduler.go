@@ -276,6 +276,7 @@ func fetchDueWithOptions(opts FetchOptions) error {
 					}
 					if err != nil {
 						store.RecordAttempt(m.Project, m.Name, err)
+						maybeRecordRelocationHint(m, err)
 					} else if resp.NotModified {
 						if touchErr := store.TouchNotModified(m.Project, m.Name, resp.ETag, resp.LastModified); touchErr != nil {
 							err = touchErr
