@@ -483,3 +483,61 @@ func TestMCPResourceListFollowsStore(t *testing.T) {
 		t.Fatalf("list after removal = %v", l)
 	}
 }
+
+func TestMCPResourceSyncEmptyStartDirectReadAndFreshSchedule(t *testing.T) {
+	t.Setenv("TIDED_HOME", t.TempDir())
+	proj := "emptyproj"
+
+	// 1. Start server on a completely empty store; resources capability must still be advertised.
+	cs, closeFn := connectInMemory(t, proj, "empty-start")
+	defer closeFn()
+	ctx := context.Background()
+
+	if lr, err := cs.ListResources(ctx, nil); err != nil || len(lr.Resources) != 0 {
+		t.Fatalf("empty initial ListResources = (%+v, %v), want 0 resources and nil error", lr, err)
+	}
+
+	// 2. Add module AFTER connect, and test direct ReadResource on a second fresh session that
+	// NEVER called ListResources first (proves resources/read triggers sync independently).
+	csDirect, closeDirect := connectInMemory(t, proj, "direct-read")
+	defer closeDirect()
+
+	m := store.Module{Project: proj, Name: "late", Source: "https://example.invalid/late", Schedule: "1h", Shape: "page"}
+	if err := store.Add(m); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Put(proj, "late", []byte("late body\n"), "text/plain"); err != nil {
+		t.Fatal(err)
+	}
+
+	uri := "tided://emptyproj/late/index"
+	rr, err := csDirect.ReadResource(ctx, &mcp.ReadResourceParams{URI: uri})
+	if err != nil || len(rr.Contents) < 2 {
+		t.Fatalf("direct ReadResource without prior ListResources failed: err=%v contents=%d", err, len(rr.Contents))
+	}
+	var env1 envelope.Envelope
+	if err := json.Unmarshal([]byte(rr.Contents[0].Text), &env1); err != nil {
+		t.Fatalf("unmarshal env1: %v", err)
+	}
+	if env1.Stale {
+		t.Fatalf("expected fresh envelope under 1h schedule, got stale=true")
+	}
+
+	// 3. Update module Schedule on disk to 1ns without restarting the MCP server; next ReadResource
+	// must re-read live manifest metadata instead of using a stale closure.
+	m.Schedule = "1ns"
+	if err := store.Add(m); err != nil {
+		t.Fatal(err)
+	}
+	rr2, err := csDirect.ReadResource(ctx, &mcp.ReadResourceParams{URI: uri})
+	if err != nil || len(rr2.Contents) < 1 {
+		t.Fatalf("second ReadResource failed: err=%v", err)
+	}
+	var env2 envelope.Envelope
+	if err := json.Unmarshal([]byte(rr2.Contents[0].Text), &env2); err != nil {
+		t.Fatalf("unmarshal env2: %v", err)
+	}
+	if !env2.Stale {
+		t.Fatalf("expected stale=true after Schedule updated to 1ns (stale closure bug)")
+	}
+}

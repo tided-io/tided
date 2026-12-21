@@ -104,7 +104,12 @@ func NewServer(project string) *mcp.Server {
 // ("delimited" or "none").
 func NewServerWithFraming(project, defaultFraming string) *mcp.Server {
 	defaultFraming = normalizeFraming("", defaultFraming)
-	s := mcp.NewServer(&mcp.Implementation{Name: "tided", Version: "0.1.0-dev"}, nil)
+	s := mcp.NewServer(&mcp.Implementation{Name: "tided", Version: "0.1.0-dev"}, &mcp.ServerOptions{
+		Capabilities: &mcp.ServerCapabilities{
+			Resources: &mcp.ResourceCapabilities{ListChanged: true},
+			Tools:     &mcp.ToolCapabilities{ListChanged: true},
+		},
+	})
 	rs := &resourceSync{srv: s, project: project, defaultFraming: defaultFraming, have: map[string]string{}}
 	rs.sync()
 	// The store changes while the server runs, so re-sync before answering any request that
@@ -243,14 +248,22 @@ func (r *resourceSync) sync() {
 			if src, ok := r.have[uri]; ok && src == m.Source {
 				continue
 			}
-			r.srv.AddResource(&mcp.Resource{URI: uri, Name: m.Project + "/" + m.Name + "/" + p, MIMEType: "application/json",
+			proj, modName := m.Project, m.Name
+			r.srv.AddResource(&mcp.Resource{URI: uri, Name: proj + "/" + modName + "/" + p, MIMEType: "application/json",
 				Description: "stored content of " + m.Source + " wrapped in the DR-008 trust envelope"},
 				func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-					content, mime, err := store.LatestPath(m.Project, m.Name, p)
+					liveMod, gerr := store.Get(proj, modName)
+					if gerr != nil {
+						return nil, mcp.ResourceNotFoundError(req.Params.URI)
+					}
+					if liveMod.Exposure == "structured" && envelope.IsRawProsePath(p) {
+						return nil, mcp.ResourceNotFoundError(req.Params.URI)
+					}
+					content, mime, err := store.LatestPath(proj, modName, p)
 					if err != nil {
 						return nil, mcp.ResourceNotFoundError(req.Params.URI)
 					}
-					env := envelope.ReadWithOptions(uri, m, content, mime, 0, 0, clientName(req.Session), false)
+					env := envelope.ReadWithOptions(uri, liveMod, content, mime, 0, 0, clientName(req.Session), false)
 					if r.defaultFraming == envelope.FramingNone {
 						env.Errors = envelope.SanitizeUntrustedErrors(env.Errors)
 						return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: "application/json", Text: env.JSON()}}}, nil
