@@ -86,11 +86,17 @@ TIDED intentionally keeps its built-in fetcher small, polite, and `CGO_ENABLED=0
 deeper browser scripting, specialized redirect/HTTP probing, or policy evaluation, wire dedicated
 open-source projects into TIDED's open contracts:
 
-- **Browser automation & lightweight headless engines:** [Playwright](https://playwright.dev/),
-  [Selenium](https://www.selenium.dev/), and emerging lightweight Rust/Zig headless browsers
-  (for example CDP-compatible engines such as OxiBrowser, Obscura, Lightpanda, or Servo/Verso)
-  attach cleanly via `driver = "<slug>"` (`tided-driver-<slug>` speaking `fetch-worker` /
-  `discover-worker` JSON) without bundling Chromium into TIDED.
+- **Browser automation & lightweight headless engines:** Ready-to-use reference drivers live in
+  [`tided-io/tided-plugins`](https://github.com/tided-io/tided-plugins): `drivers/cdp`
+  (zero-dep pure-Go Chrome DevTools Protocol driver with real HTTP status detection, `render_wait`
+  timers, CSS selector waiting, and viewport/full-page PNG snapshots) and `drivers/playwright`
+  (isolated Node.js Playwright adapter with the same contract). Selenium or lightweight Rust/Zig
+  headless engines attach identically via `driver = "<slug>"` (`tided-driver-<slug>` speaking
+  `fetch-worker` JSON) without bundling Chromium or Node into TIDED.
+- **One-shot isolated fetches & PNG snapshots:** Test any driver or save a PNG directly without
+  creating a `tided.toml` store:
+  `tided fetch https://example.com -driver cdp -render-wait 2500ms -wait-selector "main" -full-page -screenshot-out page.png`
+  (or `-driver chrome` for built-in Chrome, `-driver playwright`, or `-capture package -tools screenshot -out ./bundle/`).
 - **BYOK seed search providers (`tided discover -query ... -search ...`):** built-in support for
   Brave Search API (`brave`), Google Programmable Search JSON API (`google`), and self-hosted
   SearXNG (`searxng`), plus custom adapters (`tided-search-<slug>` speaking `tided.search/v1`)
@@ -102,7 +108,7 @@ open-source projects into TIDED's open contracts:
   wrappers behind a `tided-driver-<slug>` adapter.
 - **Agent transport:** [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) via
   `tided mcp`.
-- **Formulaic policy gating:** [Graphula](https://github.com/VeronAImars/graphula) (`graphula/v1`)
+- **Formulaic policy gating:** [Graphula](https://github.com/Graphula-io/graphula) (`graphula/v1`)
   via `tided features` and `tided gate`.
 
 ## 4. Adding an External Driver (`tided-driver-<slug>`)

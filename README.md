@@ -159,7 +159,10 @@ G=examples/policy-gate/discovery-escalation.graphula.json
 ./tided discover -mode probe -features https://uscode.house.gov/download/download.shtml \
   | ./tided gate -input - -graph "$G" -output action
 TIDED_SEARCH_BRAVE_API_KEY=... ./tided discover -query "us code title 26" -search brave -emit-toml
-./tided sync -once && ./tided status && ./tided mcp
+./tided fetch https://example.com -driver chrome -render-wait 2s -screenshot-out shot.png
+TIDED_DRIVER_CDP=./tided-driver-cdp ./tided fetch https://example.com \
+  -driver cdp -full-page -screenshot-out full.png
+./tided sync -once && ./tided daemon -concurrency 64 -shard 1/4 -quiet && ./tided mcp
 ```
 
 </details>
@@ -268,11 +271,11 @@ See [docs/user/local-models-and-agents.md](docs/user/local-models-and-agents.md)
 
 <!-- markframe:block:status-kpis:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/stats-status-kpis.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/stats-status-kpis-light.svg"/><img src="./brand/readme/stats-status-kpis.svg" width="100%" alt="VERIFIED LOCAL GATE -- Phases Met: M0–M2.8, Race Tests: 14 / 14, Static Targets: 3 OS, Token Spread: &lt; 2 : 1"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/stats-status-kpis.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/stats-status-kpis-light.svg"/><img src="./brand/readme/stats-status-kpis.svg" width="100%" alt="VERIFIED LOCAL GATE -- Phases Met: M0–M2.8, Race Tests: 17 / 17, Static Targets: 3 OS, 10k Warm 304: 5.14 s"/></picture>
 </p>
 <!-- markframe:block:status-kpis:end -->
 
-Verified 2026-12-18 via `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, real `graphula` binary, exit `0`): `M0`–`M2.8` pass across all 14 `-race` Go packages (`R-42`–`R-51`, statutory fixtures, and DCO). Open M2 follow-ups (`R-38` auth headers, corporate TLS fixture, `news`/`upkeep` worker isolation) and M3 notarized packaging are tracked in [docs/PHASES.md](docs/PHASES.md).
+Verified 2026-12-20 via `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, real `graphula` binary, exit `0`): `M0`–`M2.8` pass across all 17 `-race` Go packages (`R-42`–`R-58`, DR-007–DR-010, statutory fixtures, and DCO). Scale verified via `sh hack/bench/scale.sh 10000 50 128` (`20.25s` cold / `5.14s` warm `304` at `77 MiB` RSS). Open M2 follow-ups (`R-38` auth headers, corporate TLS fixture, `news`/`upkeep` worker isolation) and M3 notarized packaging are tracked in [docs/PHASES.md](docs/PHASES.md).
 
 <!-- markframe:block:sec-layout:start -->
 <a id="layout"></a>
@@ -283,7 +286,7 @@ Verified 2026-12-18 via `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, real `graphula
 
 <!-- markframe:block:layout-table:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/table-layout-table.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/table-layout-table-light.svg"/><img src="./brand/readme/table-layout-table.svg" width="100%" alt="TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 14 GO PACKAGES + PORTABLE SKILLS &amp; GATES"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/table-layout-table.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/table-layout-table-light.svg"/><img src="./brand/readme/table-layout-table.svg" width="100%" alt="TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 17 GO PACKAGES + PORTABLE SKILLS &amp; GATES"/></picture>
 </p>
 
 <details>
@@ -300,7 +303,7 @@ Verified 2026-12-18 via `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, real `graphula
 | `harness/` | Zero-dep local proof loop | `toolcalls.py & 5-arm benchmark` |
 | `hack/ci.sh · acceptance/` | Single local commit gate | `brand, vet, 3-OS, -race, M0–M2.8` |
 
-<sub>TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 14 GO PACKAGES + PORTABLE SKILLS & GATES</sub>
+<sub>TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 17 GO PACKAGES + PORTABLE SKILLS & GATES</sub>
 
 </details>
 <!-- markframe:block:layout-table:end -->

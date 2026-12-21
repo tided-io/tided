@@ -59,6 +59,10 @@ tided discover -mode relocate <broken-url>
 
 # Bounded multi-hop dig into tables, pagination, PDFs/ZIPs
 tided discover -mode dig -max-depth 2 -max-pages 6 -match "<regex>" -artifact-ext .pdf,.zip <url>
+
+# One-shot isolated fetch, JS render timer, or PNG snapshot (no tided.toml required)
+tided fetch <url> -driver chrome -render-wait 2s -screenshot-out shot.png
+TIDED_DRIVER_CDP=./tided-driver-cdp tided fetch <url> -driver cdp -render-wait 2500ms -wait-selector "main" -full-page -screenshot-out full.png
 ```
 
 ## Standard Playbooks

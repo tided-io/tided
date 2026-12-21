@@ -15,7 +15,7 @@
     <circle cx="226.0" cy="56" r="2.5" fill="#b33505"/>
     <text x="235.0" y="59.5" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="0.9">RACE TESTS</text>
     <text x="394.0" y="59.5" text-anchor="end" fill="#b33505" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">-race</text>
-    <text x="223.0" y="90" fill="#1b1523" font-family="Georgia, 'Times New Roman', serif" font-size="25" font-weight="700">14 / 14</text>
+    <text x="223.0" y="90" fill="#1b1523" font-family="Georgia, 'Times New Roman', serif" font-size="25" font-weight="700">17 / 17</text>
     <text x="223.0" y="110" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">All Go packages pass</text>
     <line x1="410.0" y1="50" x2="410.0" y2="114" stroke="#e3e4e8" stroke-width="1"/>
     <circle cx="431.0" cy="56" r="2.5" fill="#4a2150"/>
@@ -25,11 +25,11 @@
     <text x="428.0" y="110" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">macOS · Linux · Win</text>
     <line x1="615.0" y1="50" x2="615.0" y2="114" stroke="#e3e4e8" stroke-width="1"/>
     <circle cx="636.0" cy="56" r="2.5" fill="#825400"/>
-    <text x="645.0" y="59.5" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="0.9">TOKEN SPREAD</text>
-    <text x="820.0" y="59.5" text-anchor="end" fill="#825400" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">vs 45:1</text>
-    <text x="633.0" y="90" fill="#1b1523" font-family="Georgia, 'Times New Roman', serif" font-size="25" font-weight="700">&lt; 2 : 1</text>
-    <text x="633.0" y="110" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">Bounded MCP vs raw</text>
+    <text x="645.0" y="59.5" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="0.9">10K WARM 304</text>
+    <text x="820.0" y="59.5" text-anchor="end" fill="#825400" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">1.9k/s</text>
+    <text x="633.0" y="90" fill="#1b1523" font-family="Georgia, 'Times New Roman', serif" font-size="25" font-weight="700">5.14 s</text>
+    <text x="633.0" y="110" fill="#514b59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">77 MiB RSS · Mac mini</text>
     <line x1="0" y1="126.75" x2="820" y2="126.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
-    <text x="0" y="147" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">METRICS 1 — HOST VERIFICATION SNAPSHOT ACROSS ALL 14 GO PACKAGES AND ACCEPTANCE GATES</text>
+    <text x="0" y="147" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">METRICS 1 — HOST VERIFICATION SNAPSHOT ACROSS ALL 17 GO PACKAGES AND ACCEPTANCE GATES</text>
   </g>
 </svg>
