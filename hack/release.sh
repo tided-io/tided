@@ -52,8 +52,19 @@ done
   fi
 )
 
-ARM_SHA="$(awk -v f="tided_${VERSION}_darwin_arm64.tar.gz" '$2==f {print $1}' "$OUT/SHA256SUMS")"
-AMD_SHA="$(awk -v f="tided_${VERSION}_darwin_amd64.tar.gz" '$2==f {print $1}' "$OUT/SHA256SUMS")"
+ARM_SHA=""
+AMD_SHA=""
+while read -r sha fname; do
+  fname="${fname#\*}"
+  case "$fname" in
+    "tided_${VERSION}_darwin_arm64.tar.gz") ARM_SHA="$sha" ;;
+    "tided_${VERSION}_darwin_amd64.tar.gz") AMD_SHA="$sha" ;;
+  esac
+done < "$OUT/SHA256SUMS"
+if [ -z "$ARM_SHA" ] || [ -z "$AMD_SHA" ]; then
+  echo "release.sh: missing darwin checksums in $OUT/SHA256SUMS" >&2
+  exit 1
+fi
 sed \
   -e "s/version \"0.1.0\"/version \"${VERSION}\"/" \
   -e "s/REPLACE_WITH_DARWIN_ARM64_SHA256/${ARM_SHA}/" \

@@ -23,13 +23,14 @@ EOF
 }
 
 while [ $# -gt 0 ]; do
-  case "$1" in
+  opt="${1}"
+  case "$opt" in
     --version) VERSION="${2:?missing version}"; shift 2 ;;
     --dir) INSTALL_DIR="${2:?missing dir}"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     --yes|-y) ASSUME_YES=1; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) echo "install.sh: unknown option: $1" >&2; usage >&2; exit 2 ;;
+    *) echo "install.sh: unknown option: $opt" >&2; usage >&2; exit 2 ;;
   esac
 done
 
@@ -92,16 +93,23 @@ trap 'rm -rf "$TMP"' EXIT
 curl -fsSL "$ARCHIVE_URL" -o "$TMP/$ARCHIVE"
 curl -fsSL "$SUMS_URL" -o "$TMP/SHA256SUMS"
 
-WANT_SHA="$(awk -v f="$ARCHIVE" '$2 == f || $2 == ("*" f) { print $1; exit }' "$TMP/SHA256SUMS")"
+WANT_SHA=""
+while read -r sha fname; do
+  fname="${fname#\*}"
+  if [ "$fname" = "$ARCHIVE" ]; then
+    WANT_SHA="$sha"
+    break
+  fi
+done < "$TMP/SHA256SUMS"
 if [ -z "$WANT_SHA" ]; then
   echo "install.sh: $ARCHIVE not found in SHA256SUMS (fail-closed)" >&2
   exit 1
 fi
 
 if command -v shasum >/dev/null 2>&1; then
-  GOT_SHA="$(shasum -a 256 "$TMP/$ARCHIVE" | awk '{print $1}')"
+  GOT_SHA="$(shasum -a 256 "$TMP/$ARCHIVE" | sed 's/[[:space:]].*//')"
 elif command -v sha256sum >/dev/null 2>&1; then
-  GOT_SHA="$(sha256sum "$TMP/$ARCHIVE" | awk '{print $1}')"
+  GOT_SHA="$(sha256sum "$TMP/$ARCHIVE" | sed 's/[[:space:]].*//')"
 else
   echo "install.sh: neither shasum nor sha256sum found" >&2
   exit 1
