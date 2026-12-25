@@ -18,7 +18,7 @@ Nothing here carries a date until it is done.
 ```yaml
 schema: phases/v1
 current_phase: M3
-updated: 2026-12-20
+updated: 2026-12-25
 updated_by: veronaimars
 phases:
   - id: M0
@@ -244,6 +244,22 @@ phases:
             met: true
             method: e2e
             check: verified 2026-12-15 via `sh hack/ci.sh` (`hack/acceptance/discovery.sh` PASS: JS-shell surface + RSS/sitemap discovery + live `-emit-toml` sync, 404 relocation recovery without manifest mutation + null-honest features, goal-directed bounded digging with robots/max-pages/artifact/static-JS `api_hints`, and fail-closed + isolated external discovery driver)
+      - id: M2.9
+        title: Keeper-side driver gate and operator-held robots opt-out
+        design: ["§5.5", "docs/design/driver-gate-and-robots-opt-out.md", "docs/design/pluggable-drivers.md", "docs/decisions/DR-011-keeper-driver-gate-and-robots-opt-out.md"]
+        status: done
+        deliverables:
+          - id: M2.9-d1
+            done: true
+            desc: "The keeper resolves the `robots.txt` verdict in a built-in worker child (`precheck`) and takes a per-origin pacing slot (`host_interval`, `max_concurrent`, `Crawl-delay`) before it starts any external `tided-driver-<slug>` fetch driver; external discovery drivers get the same check per seed (R-59)"
+          - id: M2.9-d2
+            done: true
+            desc: "`TIDED_ROBOTS_OPT_OUT` (exact host, `*.domain`, `*`) is the one operator-held off switch for `robots.txt`; fetches under it carry `robots_policy = \"operator_opt_out\"` in the worker response, `state.json`, `tided status`, the read envelope and the discovery report; an invalid value fails closed (R-60)"
+        acceptance:
+          - id: M2.9-a1
+            met: true
+            method: e2e
+            check: verified 2026-12-25 via `sh hack/ci.sh` (`hack/acceptance/driver_gate.sh` PASS on a loopback site that disallows `/private/` with a recording fixture driver: the driver starts only for the allowed source; under the opt-out both drivers store the disallowed path with no `robots.txt` request and the mark shows in status and read; an invalid value fetches nothing; a manifest `robots` key is refused by name)
   - id: M3
     title: Install and packaging
     design: ["§5.3", "§5.4", "§5.6"]
@@ -300,6 +316,9 @@ rows side by side.
 
 ### M2 — Fetch isolation and politeness ✅
 All network fetches (`page`, `pages`, `raw`, `feed`, `json`, `links`, `components`, `news`, `upkeep`, and `discover`) run inside isolated child worker processes (`fetch-worker`, `news-worker`, `upkeep-worker`, `discover-worker`) with stripped environments, dial-time SSRF protection, corporate-root TLS CA loading (`SSL_CERT_FILE`/`SSL_CERT_DIR`), `R-38` env-var auth headers (stripped across cross-origin redirects), and canonical `TIDED/0.1 (+https://tided.io/bot)` User-Agent. Politeness, boilerplate-stripped hashing, headless rendering, `M2.3`–`M2.8`, `DR-007` local corridor watchers + `404` relocation hints, `DR-008` Layer 1/2 MCP envelopes, `DR-009` file-agnostic readers, and `DR-010` warm-pool scale engine all pass `sh hack/ci.sh`.
+
+### M2.9 — Keeper-side driver gate and operator robots opt-out ✅
+The keeper checks `robots.txt` and paces dispatches per origin before any external driver starts, so politeness holds for every driver (R-59). `TIDED_ROBOTS_OPT_OUT` is the one operator-held off switch for `robots.txt`; it is an environment variable only, and content fetched under it is marked `robots_policy = "operator_opt_out"` wherever it is read (R-60). Proved by `hack/acceptance/driver_gate.sh`.
 
 ### M3 — Install and packaging 🟡
 `tided install` / `tided uninstall` (per-user macOS `launchd` and Linux `systemd --user`), verified `install.sh`, `packaging/homebrew/Casks/tided.rb`, and `hack/release.sh` are shipped. Remaining gate before marking M3 done: Apple Developer ID signing/notarization, publishing `v0.1.0` to the Homebrew tap, and running the manual fresh-macOS-VM Gatekeeper check (`docs/findings-m3.md`).

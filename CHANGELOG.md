@@ -3,6 +3,14 @@
 All notable changes to TIDED are documented in this file.
 This repository follows Conventional Commits and authoritative milestone tracking in `docs/PHASES.md`.
 
+## [Unreleased]
+
+### Changed
+- **Keeper-side driver gate (`M2.9`, `DR-011`, R-59):** the keeper now checks `robots.txt` in a built-in worker child and paces dispatches per origin before it starts any external `tided-driver-<slug>` fetch or discovery driver. A module with `driver = "<slug>"` whose source `robots.txt` disallows now fails with `disallowed by robots.txt`, as built-in fetches always have.
+
+### Added
+- **Operator `robots.txt` opt-out (R-60):** the environment variable `TIDED_ROBOTS_OPT_OUT` (exact host, `*.domain`, or `*`) is the one off switch for `robots.txt`. Content fetched under it carries `robots_policy = "operator_opt_out"` in `tided status`, the read envelope and the discovery report. No manifest key, flag, MCP argument or request field sets it.
+
 ## [0.1.0-rc.1] — 2026-12-21
 
 First public pre-release candidate of the Apache-2.0 TIDED open-source core (`M0`–`M2.8` done; `M3` packaging & source-build Homebrew tap live while signed macOS Developer ID cask notarization awaits lab completion).

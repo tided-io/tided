@@ -66,6 +66,8 @@ and custom fetch drivers live in separate repositories and attach over the same 
 | R-19 | The user agent names the project and links to a page that says what the daemon is and how to opt out | M2 | §5.5 |
 | R-20 | A render tier (a Chrome found on the machine) is selectable per module; a module that asks for it on a machine without one is reported `errored: no browser` | M2 | §5.2 |
 | R-21 | Change detection is by content hash after boilerplate stripping; an unchanged page stores no version | M2 | §6.5 |
+| R-59 | The keeper checks `robots.txt` for the dispatched URL and paces dispatches per origin (`host_interval`, `max_concurrent`, `Crawl-delay`) before it starts any external `tided-driver-<slug>` fetch or discovery driver; a disallowed or unverifiable source returns an error and the driver process is never started | M2.9 | §5.5, [DR-011](decisions/DR-011-keeper-driver-gate-and-robots-opt-out.md), `docs/design/driver-gate-and-robots-opt-out.md` |
+| R-60 | `robots.txt` enforcement has one off switch, the operator-held environment variable `TIDED_ROBOTS_OPT_OUT` (exact host, `*.domain`, or `*`), which no manifest key, flag, MCP argument or worker request field can set; content fetched under it carries `robots_policy = "operator_opt_out"` in `state.json`, `tided status`, the read envelope and the discovery report; an invalid value stops fetching with an error naming the entry | M2.9 | §5.5, [DR-011](decisions/DR-011-keeper-driver-gate-and-robots-opt-out.md) |
 
 ### A.6 Install, packaging, lifecycle
 
