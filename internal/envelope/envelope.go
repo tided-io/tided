@@ -44,6 +44,7 @@ type Envelope struct {
 	SourceAsOfBasis   string   `json:"source_as_of_basis,omitempty"`
 	FreshnessTier     string   `json:"freshness_tier,omitempty"`
 	Silent            bool     `json:"silent,omitempty"`
+	RobotsPolicy      string   `json:"robots_policy,omitempty"` // "operator_opt_out" when the stored fetch skipped a robots.txt check (DR-011)
 	Stale             bool     `json:"stale"`
 	Exposure          string   `json:"exposure,omitempty"`
 	Framing           string   `json:"framing,omitempty"`
@@ -192,6 +193,7 @@ func BuildWithMeta(uri string, m store.Module, content []byte, mimeType string, 
 			ChangedSince:      fmtTime(s.ChangedSince),
 			SourceAsOf:        fmtTime(s.SourceAsOf),
 			SourceAsOfBasis:   s.SourceAsOfBasis,
+			RobotsPolicy:      s.RobotsPolicy,
 			FreshnessTier:     freshTier,
 			Silent:            silent,
 			Stale:             store.Stale(m, s),
@@ -218,6 +220,7 @@ func BuildWithMeta(uri string, m store.Module, content []byte, mimeType string, 
 		ChangedSince:      fmtTime(s.ChangedSince),
 		SourceAsOf:        fmtTime(s.SourceAsOf),
 		SourceAsOfBasis:   s.SourceAsOfBasis,
+		RobotsPolicy:      s.RobotsPolicy,
 		FreshnessTier:     freshTier,
 		Silent:            silent,
 		Stale:             store.Stale(m, s),
