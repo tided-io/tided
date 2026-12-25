@@ -89,7 +89,7 @@ ranks, answers or chats. The facts the design rests on:
 | `brew install` on day one | a third-party tap has no notability bar; homebrew-core wants 30 forks, 30 watchers or 75 stars, 225 stars / 90 forks / 90 watchers when the owner submits, and no repository under 30 days old | ✅ docs.brew.sh read 2026-11-08 (§5.4) |
 | A signed binary through brew | a formula "must either build from source or install portable, platform-independent output"; "platform-specific binary-only software belongs in a cask"; a tap may hold a `Casks/` directory; the `binary` stanza links into `$(brew --prefix)/bin` | ✅ docs.brew.sh read 2026-11-08 |
 | Runs at login without root | launchd's per-user `gui/<uid>` domain; agents load from `$HOME/Library/LaunchAgents` | ✅ `man launchctl`, macOS 26, 2026-11-08 |
-| Politeness is enforced, not suggested | `robots.txt` honoured; per-host interval and concurrency; a user agent that names the project | design choice (§5.5) |
+| Politeness is enforced, not suggested | `robots.txt` honoured for every driver; per-host interval and concurrency; a user agent that names the project; one operator-held, marked `robots.txt` opt-out | design choice (§5.5, DR-011) |
 | Spend is bounded before it happens | bytes per fetch, bytes and tokens per read, tokens per day per harness, all in the manifest | design choice (§6.4); the hard part is counting tokens the harness will see, not refusing |
 
 ## 3. Architecture
@@ -213,7 +213,21 @@ optional step once the public repository has the age and the stars, and never a 
 `robots.txt` is fetched and honoured per host before any page. Per-host concurrency and minimum
 interval are enforced in the fetcher and configurable per module. The user agent
 (`TIDED/0.1 (+https://tided.io/bot)`) names the project and links to a page that says what the
-daemon is and how to opt out. None of this is optional in the open engine.
+daemon is and how to opt out.
+
+The keeper enforces this for every driver. For an external driver (`driver = "<slug>"`) it checks
+`robots.txt` in a built-in worker child and paces the dispatch per origin before the driver
+process starts, so politeness never depends on code in a driver
+([DR-011](decisions/DR-011-keeper-driver-gate-and-robots-opt-out.md),
+`docs/design/driver-gate-and-robots-opt-out.md`).
+
+`robots.txt` is on by default and has one off switch, held by the operator of the machine: the
+environment variable `TIDED_ROBOTS_OPT_OUT`, a list of hosts (`example.org`, `*.example.org`, or
+`*`). No manifest key, flag, MCP argument or worker request field sets it, so a repository, a page
+or a model cannot turn enforcement off. Content fetched under it carries
+`robots_policy = "operator_opt_out"` in `state.json`, `tided status`, the read envelope and the
+discovery report. An invalid value stops fetching with an error that names the entry. Pacing, the
+user agent, byte ceilings and the SSRF guard have no off switch.
 
 ### 5.6 launchd
 

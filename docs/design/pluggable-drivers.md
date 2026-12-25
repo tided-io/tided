@@ -26,8 +26,13 @@ When the keeper spawns a fetch worker (`internal/fetch/worker.go`):
   `tided-driver-<slug>` on `PATH`; otherwise overridable via `$TIDED_WORKER_BIN` for testing).
 - **Working directory:** fresh empty temporary directory (`os.MkdirTemp`), removed on exit.
 - **Environment:** minimal allowlist (`PATH`, `TMPDIR`, `TEMP`, `TMP`, `SYSTEMROOT`, `WINDIR`,
-  `SSL_CERT_FILE`, `SSL_CERT_DIR`, proxy variables, `TIDED_BROWSER`). `$TIDED_HOME`, `$HOME`,
-  store paths, and other modules' configuration are withheld.
+  `SSL_CERT_FILE`, `SSL_CERT_DIR`, proxy variables, `TIDED_BROWSER`, and the operator's
+  `TIDED_ROBOTS_OPT_OUT` host list). `$TIDED_HOME`, `$HOME`, store paths, and other modules'
+  configuration are withheld.
+- **Keeper gate (external drivers):** before the driver process starts, the keeper validates the
+  source host, resolves the `robots.txt` verdict in a built-in worker child, and takes the
+  per-origin pacing slot (DR-011). A disallowed source returns `disallowed by robots.txt` and the
+  driver is not started.
 - **Resource bounds:** `stdin` carries one JSON request; `stdout` is capped to prevent unbounded
   memory growth (oversized output cancels the child context and closes the pipe before `Wait`);
   `stderr` is capped at 4 KiB.
@@ -81,6 +86,12 @@ single-document HTTP validators):
 }
 ```
 
+- `robots_policy` is set by the keeper, never by a driver: `"operator_opt_out"` when the operator's
+  `TIDED_ROBOTS_OPT_OUT` list skipped the `robots.txt` check for this fetch, omitted otherwise. It is
+  stored in `state.json` and shown by `tided status` and the read envelope.
+- A request with `"precheck": true` is answered only by the built-in worker: it returns the
+  `robots.txt` verdict for `source` in `robots` and fetches nothing. External drivers never receive
+  one.
 - When `error` is non-empty (for example `errored: no browser` or `disallowed by robots.txt`), the
   keeper records the attempt in `state.json`, marks the module `stale: true`, preserves any
   previous good snapshot untouched, and returns the error without crashing sibling modules.
@@ -107,7 +118,12 @@ single-document HTTP validators):
 
 ## Contract Invariants for Any Custom Driver
 
-1. Enforce `robots.txt`, `host_interval_ms`, `max_concurrent`, and `max_bytes` before returning data.
+1. Enforce `max_bytes` before returning data, and apply `host_interval_ms` and `max_concurrent` to
+   every request the driver makes after its first navigation. The keeper itself checks `robots.txt`
+   for the dispatched URL and paces dispatches per origin before the driver starts
+   ([DR-011](../decisions/DR-011-keeper-driver-gate-and-robots-opt-out.md),
+   [driver-gate-and-robots-opt-out.md](driver-gate-and-robots-opt-out.md)), so a driver is never
+   started for a URL `robots.txt` disallows.
 2. Never access `$TIDED_HOME` or assume store layout; return all fetched payloads strictly on `stdout`.
 3. Fail closed on missing dependencies (e.g., `errored: no browser`), policy refusals, or oversized
    responses — never return partial or silently downgraded payloads as success.
