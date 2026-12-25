@@ -263,6 +263,7 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 		s.rep.Robots.Status = rr.StatusCode
 		s.rep.Robots.ContentType = rr.ContentType
 		s.rep.Robots.Outcome = rr.Outcome
+		s.rep.Robots.Policy = rr.Policy
 		s.rep.Robots.CrawlDelayMS = rr.CrawlDelay.Milliseconds()
 		if rr.Sitemaps != nil {
 			for _, sm := range rr.Sitemaps {
@@ -633,6 +634,7 @@ func (s *session) runProbe() {
 	s.rep.Robots.Status = rr.StatusCode
 	s.rep.Robots.ContentType = rr.ContentType
 	s.rep.Robots.Outcome = rr.Outcome
+	s.rep.Robots.Policy = rr.Policy
 	s.rep.Robots.CrawlDelayMS = rr.CrawlDelay.Milliseconds()
 	if rr.Sitemaps != nil {
 		s.rep.Robots.Sitemaps = append([]string{}, rr.Sitemaps...)

@@ -48,6 +48,7 @@ func sanitizedDiscoverEnv(tmpDir string) []string {
 		"no_proxy",
 		"TIDED_BROWSER",
 		"TIDED_ALLOW_LOOPBACK",
+		fetch.RobotsOptOutEnv,
 		"SYSTEMROOT",
 		"WINDIR",
 	}
@@ -77,6 +78,10 @@ func RunWorker(ctx context.Context, workerBin string, req Request) (Report, erro
 	if err != nil {
 		return Report{}, err
 	}
+	if _, err := fetch.RobotsOptOutFromEnv(); err != nil {
+		return Report{}, err
+	}
+	gatePolicy := ""
 	if workerBin == "" {
 		if fetch.IsExternalDriver(norm.Driver) {
 			resolved, err := fetch.ResolveExternalDriver(norm.Driver)
@@ -84,6 +89,17 @@ func RunWorker(ctx context.Context, workerBin string, req Request) (Report, erro
 				return Report{}, err
 			}
 			workerBin = resolved
+			// DR-011: the keeper checks robots.txt for every seed before an external discovery
+			// driver starts, so the driver cannot skip it.
+			for _, seed := range norm.SeedURLs {
+				policy, _, _, gerr := fetch.CheckExternalSource(ctx, seed, nil)
+				if gerr != nil {
+					return Report{}, gerr
+				}
+				if policy != "" {
+					gatePolicy = policy
+				}
+			}
 		} else if override := strings.TrimSpace(os.Getenv("TIDED_WORKER_BIN")); override != "" {
 			workerBin = override
 		} else {
@@ -170,6 +186,9 @@ func RunWorker(ctx context.Context, workerBin string, req Request) (Report, erro
 	}
 	if rep.Schema != SchemaVersion {
 		return Report{}, fmt.Errorf("discover worker returned unexpected schema %q (want %q)", rep.Schema, SchemaVersion)
+	}
+	if gatePolicy != "" {
+		rep.Robots.Policy = gatePolicy
 	}
 	return rep, nil
 }

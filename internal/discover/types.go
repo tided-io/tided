@@ -204,6 +204,7 @@ type RobotsSummary struct {
 	Outcome      string   `json:"outcome,omitempty"`
 	CrawlDelayMS int64    `json:"crawl_delay_ms"`
 	Sitemaps     []string `json:"sitemaps"`
+	Policy       string   `json:"policy,omitempty"` // "operator_opt_out" when the operator opted the origin out (DR-011)
 	Error        string   `json:"error,omitempty"`
 }
 
