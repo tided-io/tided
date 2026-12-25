@@ -143,6 +143,7 @@ type State struct {
 	LastModified        string          `json:"last_modified,omitempty"`
 	RelocationHint      *RelocationHint `json:"relocation_hint,omitempty"`
 	Recipe              *FetchRecipe    `json:"recipe,omitempty"`
+	RobotsPolicy        string          `json:"robots_policy,omitempty"` // "operator_opt_out" when the last successful fetch skipped a robots.txt check (DR-011)
 }
 
 // PutMeta holds optional HTTP validator, source-clock, and fetch-recipe metadata persisted beside a stored snapshot.
@@ -152,6 +153,7 @@ type PutMeta struct {
 	SourceAsOf      time.Time
 	SourceAsOfBasis string
 	Recipe          *FetchRecipe
+	RobotsPolicy    string
 }
 
 type entry struct {
@@ -626,6 +628,7 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 	s.ContentRootSHA256 = idx.ContentRootSHA256
 	s.ETag = strings.TrimSpace(meta.ETag)
 	s.LastModified = strings.TrimSpace(meta.LastModified)
+	s.RobotsPolicy = strings.TrimSpace(meta.RobotsPolicy)
 	if !meta.SourceAsOf.IsZero() {
 		s.SourceAsOf = meta.SourceAsOf.UTC()
 		s.SourceAsOfBasis = strings.TrimSpace(meta.SourceAsOfBasis)
@@ -646,6 +649,12 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 // and leaves versions, changed_since, and stored blobs untouched. Fails closed when no baseline
 // snapshot is stored yet.
 func TouchNotModified(project, name, etag, lastModified string) error {
+	return TouchNotModifiedWithPolicy(project, name, etag, lastModified, "")
+}
+
+// TouchNotModifiedWithPolicy is TouchNotModified that also records the robots policy in force
+// for the 304 poll ("" when robots.txt was enforced, "operator_opt_out" when skipped; DR-011).
+func TouchNotModifiedWithPolicy(project, name, etag, lastModified, robotsPolicy string) error {
 	unlock, err := lockState(project, name)
 	if err != nil {
 		return err
@@ -680,6 +689,7 @@ func TouchNotModified(project, name, etag, lastModified string) error {
 		s.Recipe.Criteria.ConsecutiveOK++
 		s.Recipe.Criteria.VerifiedAt = now
 	}
+	s.RobotsPolicy = strings.TrimSpace(robotsPolicy)
 	return putState(project, name, s)
 }
 
