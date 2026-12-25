@@ -77,6 +77,7 @@ type Client struct {
 	MaxConcurrent  int
 	MaxCrawlDelay  time.Duration
 	RobotsTTL      time.Duration
+	RobotsOptOut   RobotsOptOut // operator host list from TIDED_ROBOTS_OPT_OUT (DR-011)
 	Now            func() time.Time
 	Sleep          func(context.Context, time.Duration) error
 
@@ -91,7 +92,10 @@ type Client struct {
 // NewClient constructs a polite HTTP fetcher with dial-time SSRF protection, HTTP/2 pooling,
 // and default ceilings and intervals.
 func NewClient() *Client {
+	// An invalid opt-out value never widens: the list stays empty and robots.txt is enforced.
+	optOut, _ := RobotsOptOutFromEnv()
 	return &Client{
+		RobotsOptOut: optOut,
 		HTTPClient: &http.Client{
 			Transport: netguard.NewDefaultSafeTransport(),
 			Timeout:   60 * time.Second,
@@ -376,6 +380,7 @@ type RobotsReport struct {
 	Outcome     string
 	CrawlDelay  time.Duration
 	Sitemaps    []string
+	Policy      string // RobotsPolicyOptOut when the operator opted this host out (DR-011)
 }
 
 func normalizeCT(ct string) string {
@@ -441,18 +446,26 @@ func (c *Client) RobotsInfo(ctx context.Context, rawURL string) (RobotsReport, e
 		return RobotsReport{Outcome: RobotsOutcomeNetworkError}, err
 	}
 	origin := originOf(u)
+	optedOut := c.RobotsOptOut.Matches(u.Hostname())
 	entry, err := c.ensureRobotsEntry(ctx, origin)
 	if err != nil {
 		outcome := RobotsOutcomeNetworkError
 		if entry.status > 0 {
 			outcome = RobotsOutcomeHTTPError
 		}
-		return RobotsReport{
+		rep := RobotsReport{
 			Origin:      origin,
 			StatusCode:  entry.status,
 			ContentType: entry.contentType,
 			Outcome:     outcome,
-		}, err
+		}
+		if optedOut {
+			// The operator opted this host out: report what robots.txt returned, allow the fetch.
+			rep.Allowed = true
+			rep.Policy = RobotsPolicyOptOut
+			return rep, nil
+		}
+		return rep, err
 	}
 	var allowed bool
 	var delay time.Duration
@@ -460,6 +473,9 @@ func (c *Client) RobotsInfo(ctx context.Context, rawURL string) (RobotsReport, e
 		allowed, delay = entry.compiled.Match(u.EscapedPath(), u.RawQuery)
 	} else {
 		allowed, delay = robots.Policy(entry.rules, u.EscapedPath(), u.RawQuery)
+	}
+	if optedOut {
+		delay = 0
 	}
 	if delay > c.maxCrawlDelay() {
 		return RobotsReport{
@@ -491,7 +507,7 @@ func (c *Client) RobotsInfo(ctx context.Context, rawURL string) (RobotsReport, e
 	if !entry.htmlNonRobots {
 		sitemaps = robots.Sitemaps(entry.rules)
 	}
-	return RobotsReport{
+	rep := RobotsReport{
 		Origin:      origin,
 		Allowed:     allowed,
 		StatusCode:  entry.status,
@@ -499,11 +515,25 @@ func (c *Client) RobotsInfo(ctx context.Context, rawURL string) (RobotsReport, e
 		Outcome:     outcome,
 		CrawlDelay:  delay,
 		Sitemaps:    sitemaps,
-	}, nil
+	}
+	if optedOut {
+		// Outcome stays what robots.txt says; Allowed is the effective answer.
+		rep.Allowed = true
+		rep.Policy = RobotsPolicyOptOut
+	}
+	return rep, nil
 }
 
 func (c *Client) checkRobots(ctx context.Context, target *url.URL) error {
 	origin := originOf(target)
+	if c.RobotsOptOut.Matches(target.Hostname()) {
+		markRobotsSkipped(ctx)
+		c.mu.Lock()
+		c.initMapsLocked()
+		delete(c.delays, origin)
+		c.mu.Unlock()
+		return nil
+	}
 	entry, err := c.ensureRobotsEntry(ctx, origin)
 	if err != nil {
 		return err

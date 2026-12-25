@@ -1,0 +1,464 @@
+package fetch
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// stubPrecheck replaces the built-in precheck child with an in-process runner for one test.
+func stubPrecheck(t *testing.T, fn func(ctx context.Context, req WorkerRequest) (WorkerResponse, error)) {
+	t.Helper()
+	prev := PrecheckFunc
+	PrecheckFunc = fn
+	t.Cleanup(func() { PrecheckFunc = prev })
+}
+
+// allowAllPrecheck answers every precheck with an explicit allow and counts the calls.
+func allowAllPrecheck(t *testing.T) *atomic.Int64 {
+	t.Helper()
+	var calls atomic.Int64
+	stubPrecheck(t, func(_ context.Context, req WorkerRequest) (WorkerResponse, error) {
+		calls.Add(1)
+		return WorkerResponse{Robots: &RobotsVerdict{Origin: req.Source, Allowed: true, Outcome: RobotsOutcomeExplicitAllow, Status: 200}}, nil
+	})
+	return &calls
+}
+
+// clientPrecheck routes prechecks through a test Client so the real RobotsInfo code answers them.
+func clientPrecheck(t *testing.T, c *Client) *atomic.Int64 {
+	t.Helper()
+	var calls atomic.Int64
+	stubPrecheck(t, func(ctx context.Context, req WorkerRequest) (WorkerResponse, error) {
+		calls.Add(1)
+		resp := ExecuteWorkerWithClient(ctx, c, WorkerRequest{Source: req.Source, Precheck: true})
+		if resp.Error != "" {
+			return resp, errors.New(resp.Error)
+		}
+		return resp, nil
+	})
+	return &calls
+}
+
+// recordingDriver writes a POSIX fixture driver that appends one line per start to a log file
+// and returns a one-file response.
+func recordingDriver(t *testing.T) (bin, logPath string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture driver")
+	}
+	dir := t.TempDir()
+	logPath = filepath.Join(dir, "starts.log")
+	bin = filepath.Join(dir, "fake-driver.sh")
+	script := "#!/bin/sh\nset -eu\ncat >/dev/null\necho started >> '" + logPath + "'\n" +
+		`printf '{"files":[{"path":"index","content":"b2s=","mime_type":"text/plain"}],"final_url":"https://example.org/","content_type":"text/plain","raw_bytes":2}'` + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin, logPath
+}
+
+func driverStarts(t *testing.T, logPath string) int {
+	t.Helper()
+	b, err := os.ReadFile(logPath)
+	if os.IsNotExist(err) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Count(string(b), "started")
+}
+
+func freshPacer(t *testing.T) *[]time.Duration {
+	t.Helper()
+	prev := keeperPacer
+	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	var sleeps []time.Duration
+	keeperPacer = &originPacer{
+		now: func() time.Time { return now },
+		sleep: func(_ context.Context, d time.Duration) error {
+			sleeps = append(sleeps, d)
+			now = now.Add(d)
+			return nil
+		},
+	}
+	t.Cleanup(func() { keeperPacer = prev })
+	return &sleeps
+}
+
+func TestParseRobotsOptOut(t *testing.T) {
+	opt, err := ParseRobotsOptOut(" Example.org , *.docs.example.net,192.0.2.7 ")
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	for host, want := range map[string]bool{
+		"example.org":          true,
+		"EXAMPLE.ORG":          true,
+		"example.org.":         true,
+		"www.example.org":      false,
+		"a.docs.example.net":   true,
+		"docs.example.net":     false,
+		"xdocs.example.net":    false,
+		"192.0.2.7":            true,
+		"192.0.2.8":            false,
+		"":                     false,
+		"notexample.org":       false,
+		"example.org.evil.com": false,
+	} {
+		if got := opt.Matches(host); got != want {
+			t.Errorf("Matches(%q) = %v, want %v", host, got, want)
+		}
+	}
+	all, err := ParseRobotsOptOut("*")
+	if err != nil || !all.Matches("anything.example") || all.Empty() {
+		t.Fatalf("wildcard: err=%v opt=%+v", err, all)
+	}
+	if empty, err := ParseRobotsOptOut("  "); err != nil || !empty.Empty() || empty.Matches("example.org") {
+		t.Fatalf("empty: err=%v opt=%+v", err, empty)
+	}
+	for _, bad := range []string{
+		"https://example.org", "example.org/path", "example.org:8443", "exa mple.org",
+		"example..org", "*.", "*example.org", "example.org,,other.org", "-example.org", "*.*.example.org",
+	} {
+		if got, err := ParseRobotsOptOut(bad); err == nil || !got.Empty() {
+			t.Errorf("ParseRobotsOptOut(%q) = %+v, %v; want an error and an empty list", bad, got, err)
+		}
+	}
+}
+
+func TestCheckRobotsOptOutSkipsRequestAndMarksFetch(t *testing.T) {
+	var robotsHits atomic.Int64
+	c, _, _ := newTestClient(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/robots.txt" {
+			robotsHits.Add(1)
+			return textResponse(200, "text/plain", "User-agent: *\nDisallow: /private/\n"), nil
+		}
+		return textResponse(200, "text/html", "<html><body><main><p>kept page body text</p></main></body></html>"), nil
+	})
+
+	// Enforced: the disallowed path is refused and the response carries no policy mark.
+	resp := ExecuteWorkerWithClient(context.Background(), c, WorkerRequest{Source: "https://example.org/private/a", Shape: "page"})
+	if !strings.Contains(resp.Error, "disallowed by robots.txt") || resp.RobotsPolicy != "" {
+		t.Fatalf("enforced fetch: error=%q policy=%q", resp.Error, resp.RobotsPolicy)
+	}
+	if robotsHits.Load() != 1 {
+		t.Fatalf("robots.txt requests = %d, want 1", robotsHits.Load())
+	}
+
+	// Opted out: no robots.txt request for that host, the fetch succeeds and is marked.
+	opt, err := ParseRobotsOptOut("optout.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.RobotsOptOut = opt
+	before := robotsHits.Load()
+	resp = ExecuteWorkerWithClient(context.Background(), c, WorkerRequest{Source: "https://optout.example/private/a", Shape: "page"})
+	if resp.Error != "" || resp.RobotsPolicy != RobotsPolicyOptOut || len(resp.Files) == 0 {
+		t.Fatalf("opted-out fetch: error=%q policy=%q files=%d", resp.Error, resp.RobotsPolicy, len(resp.Files))
+	}
+	if robotsHits.Load() != before {
+		t.Fatalf("opted-out fetch requested robots.txt %d time(s)", robotsHits.Load()-before)
+	}
+
+	// A host outside the list is still enforced by the same client, and its response is unmarked.
+	resp = ExecuteWorkerWithClient(context.Background(), c, WorkerRequest{Source: "https://example.org/private/b", Shape: "page"})
+	if !strings.Contains(resp.Error, "disallowed by robots.txt") || resp.RobotsPolicy != "" {
+		t.Fatalf("non-listed host: error=%q policy=%q", resp.Error, resp.RobotsPolicy)
+	}
+}
+
+func TestPrecheckReportsVerdictWithoutFetchingSource(t *testing.T) {
+	var pageHits atomic.Int64
+	c, _, _ := newTestClient(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/robots.txt" {
+			return textResponse(200, "text/plain", "User-agent: *\nDisallow: /private/\nCrawl-delay: 2\n"), nil
+		}
+		pageHits.Add(1)
+		return textResponse(200, "text/html", "<html></html>"), nil
+	})
+	allowed := ExecuteWorkerWithClient(context.Background(), c, WorkerRequest{Source: "https://example.org/open", Precheck: true})
+	if allowed.Error != "" || allowed.Robots == nil || !allowed.Robots.Allowed ||
+		allowed.Robots.Outcome != RobotsOutcomeExplicitAllow || allowed.Robots.CrawlDelayMS != 2000 || len(allowed.Files) != 0 {
+		t.Fatalf("allowed precheck: %+v robots=%+v", allowed, allowed.Robots)
+	}
+	denied := ExecuteWorkerWithClient(context.Background(), c, WorkerRequest{Source: "https://example.org/private/x", Precheck: true})
+	if denied.Error != "" || denied.Robots == nil || denied.Robots.Allowed || denied.Robots.Outcome != RobotsOutcomeExplicitDisallow {
+		t.Fatalf("denied precheck: %+v robots=%+v", denied, denied.Robots)
+	}
+	if pageHits.Load() != 0 {
+		t.Fatalf("precheck fetched the source %d time(s)", pageHits.Load())
+	}
+
+	// Under opt-out the report still says what robots.txt says, and the effective answer is allow.
+	opt, _ := ParseRobotsOptOut("example.org")
+	c.RobotsOptOut = opt
+	marked := ExecuteWorkerWithClient(context.Background(), c, WorkerRequest{Source: "https://example.org/private/x", Precheck: true})
+	if marked.Robots == nil || !marked.Robots.Allowed || marked.Robots.Outcome != RobotsOutcomeExplicitDisallow ||
+		marked.Robots.Policy != RobotsPolicyOptOut || marked.Robots.CrawlDelayMS != 0 {
+		t.Fatalf("opted-out precheck: %+v", marked.Robots)
+	}
+}
+
+func TestGateRefusesDisallowedSourceBeforeDriverStarts(t *testing.T) {
+	drv, logPath := recordingDriver(t)
+	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	freshPacer(t)
+	c, _, _ := newTestClient(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/robots.txt" {
+			return textResponse(200, "text/plain", "User-agent: *\nDisallow: /private/\n"), nil
+		}
+		return textResponse(200, "text/html", "<html></html>"), nil
+	})
+	calls := clientPrecheck(t, c)
+
+	_, err := RunWorker(context.Background(), "", WorkerRequest{Source: "https://example.org/private/x", Shape: "page", Driver: "gatedemo"})
+	if err == nil || !strings.Contains(err.Error(), "https://example.org/private/x: disallowed by robots.txt") {
+		t.Fatalf("disallowed source: err = %v", err)
+	}
+	if n := driverStarts(t, logPath); n != 0 {
+		t.Fatalf("driver started %d time(s) for a disallowed source", n)
+	}
+
+	resp, err := RunWorker(context.Background(), "", WorkerRequest{Source: "https://example.org/open", Shape: "page", Driver: "gatedemo"})
+	if err != nil || len(resp.Files) != 1 || resp.RobotsPolicy != "" {
+		t.Fatalf("allowed source: err=%v files=%d policy=%q", err, len(resp.Files), resp.RobotsPolicy)
+	}
+	if n := driverStarts(t, logPath); n != 1 {
+		t.Fatalf("driver starts = %d, want 1", n)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("prechecks = %d, want 2", calls.Load())
+	}
+}
+
+func TestGateFailsClosedWhenRobotsUnreachable(t *testing.T) {
+	drv, logPath := recordingDriver(t)
+	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	freshPacer(t)
+	c, _, _ := newTestClient(func(r *http.Request) (*http.Response, error) {
+		return textResponse(403, "text/html", "<html>challenge</html>"), nil
+	})
+	clientPrecheck(t, c)
+	_, err := RunWorker(context.Background(), "", WorkerRequest{Source: "https://example.org/open", Shape: "page", Driver: "gatedemo"})
+	if err == nil || !strings.Contains(err.Error(), "robots check") {
+		t.Fatalf("unreachable robots.txt: err = %v", err)
+	}
+	if n := driverStarts(t, logPath); n != 0 {
+		t.Fatalf("driver started %d time(s) with robots.txt unreachable", n)
+	}
+}
+
+func TestGateOptOutSkipsPrecheckAndMarksResponse(t *testing.T) {
+	drv, logPath := recordingDriver(t)
+	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	freshPacer(t)
+	calls := allowAllPrecheck(t)
+
+	t.Setenv(RobotsOptOutEnv, "*.example.org")
+	resp, err := RunWorker(context.Background(), "", WorkerRequest{Source: "https://docs.example.org/private/x", Shape: "page", Driver: "gatedemo"})
+	if err != nil || resp.RobotsPolicy != RobotsPolicyOptOut || len(resp.Files) != 1 {
+		t.Fatalf("opted-out dispatch: err=%v policy=%q files=%d", err, resp.RobotsPolicy, len(resp.Files))
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("opted-out dispatch ran %d precheck(s)", calls.Load())
+	}
+	// The apex is not covered by "*.example.org": it is prechecked and unmarked.
+	resp, err = RunWorker(context.Background(), "", WorkerRequest{Source: "https://example.org/open", Shape: "page", Driver: "gatedemo"})
+	if err != nil || resp.RobotsPolicy != "" || calls.Load() != 1 {
+		t.Fatalf("apex dispatch: err=%v policy=%q prechecks=%d", err, resp.RobotsPolicy, calls.Load())
+	}
+	if n := driverStarts(t, logPath); n != 2 {
+		t.Fatalf("driver starts = %d, want 2", n)
+	}
+}
+
+func TestInvalidOptOutFailsClosedForEveryDriver(t *testing.T) {
+	drv, logPath := recordingDriver(t)
+	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	freshPacer(t)
+	calls := allowAllPrecheck(t)
+	t.Setenv(RobotsOptOutEnv, "https://example.org")
+
+	for _, req := range []WorkerRequest{
+		{Source: "https://example.org/open", Shape: "page", Driver: "gatedemo"},
+		{Source: "https://example.org/open", Shape: "page"},
+	} {
+		_, err := RunWorker(context.Background(), "", req)
+		if err == nil || !strings.Contains(err.Error(), RobotsOptOutEnv+": invalid entry") {
+			t.Fatalf("driver %q: err = %v", req.Driver, err)
+		}
+	}
+	if _, err := (&WorkerPool{}).Do(context.Background(), WorkerRequest{Source: "https://example.org/open", Shape: "page"}); err == nil ||
+		!strings.Contains(err.Error(), RobotsOptOutEnv+": invalid entry") {
+		t.Fatalf("pool: err = %v", err)
+	}
+	if n := driverStarts(t, logPath); n != 0 || calls.Load() != 0 {
+		t.Fatalf("invalid opt-out still dispatched: starts=%d prechecks=%d", n, calls.Load())
+	}
+	// A worker child handed the same invalid value enforces robots.txt for every host.
+	if c := NewClient(); !c.RobotsOptOut.Empty() {
+		t.Fatalf("NewClient widened on an invalid value: %+v", c.RobotsOptOut)
+	}
+}
+
+func TestGatePacesDispatchesPerOrigin(t *testing.T) {
+	drv, _ := recordingDriver(t)
+	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	sleeps := freshPacer(t)
+	stubPrecheck(t, func(_ context.Context, req WorkerRequest) (WorkerResponse, error) {
+		v := &RobotsVerdict{Allowed: true, Outcome: RobotsOutcomeExplicitAllow, Status: 200}
+		if strings.Contains(req.Source, "slow.example") {
+			v.CrawlDelayMS = 3000
+		}
+		return WorkerResponse{Robots: v}, nil
+	})
+	run := func(src string, intervalMS int64) {
+		t.Helper()
+		if _, err := RunWorker(context.Background(), "", WorkerRequest{Source: src, Shape: "page", Driver: "gatedemo", HostIntervalMS: intervalMS}); err != nil {
+			t.Fatalf("RunWorker(%s): %v", src, err)
+		}
+	}
+	run("https://example.org/a", 0)
+	run("https://example.org/b", 0)    // same origin: default interval
+	run("https://other.example/a", 0)  // new origin: no wait
+	run("https://example.org/c", 1500) // module interval
+	run("https://slow.example/a", 0)   // first dispatch: no wait
+	run("https://slow.example/b", 0)   // Crawl-delay raises the interval
+	want := []time.Duration{DefaultMinInterval, 1500 * time.Millisecond, 3 * time.Second}
+	if len(*sleeps) != len(want) {
+		t.Fatalf("sleeps = %v, want %v", *sleeps, want)
+	}
+	for i, d := range want {
+		if (*sleeps)[i] != d {
+			t.Fatalf("sleeps = %v, want %v", *sleeps, want)
+		}
+	}
+}
+
+func TestGateSkipsNonWebSourcesAndRefusesBlockedHosts(t *testing.T) {
+	drv, logPath := recordingDriver(t)
+	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	freshPacer(t)
+	calls := allowAllPrecheck(t)
+
+	if _, err := RunWorker(context.Background(), "", WorkerRequest{Source: "custom://catalog/items", Shape: "page", Driver: "gatedemo"}); err != nil {
+		t.Fatalf("non-web source: %v", err)
+	}
+	if calls.Load() != 0 || driverStarts(t, logPath) != 1 {
+		t.Fatalf("non-web source: prechecks=%d starts=%d", calls.Load(), driverStarts(t, logPath))
+	}
+	t.Setenv("TIDED_ALLOW_LOOPBACK", "")
+	if _, err := RunWorker(context.Background(), "", WorkerRequest{Source: "http://127.0.0.1:9/x", Shape: "page", Driver: "gatedemo"}); err == nil {
+		t.Fatal("loopback source reached an external driver without TIDED_ALLOW_LOOPBACK")
+	}
+	if driverStarts(t, logPath) != 1 {
+		t.Fatalf("driver started for a blocked host: starts=%d", driverStarts(t, logPath))
+	}
+}
+
+func TestPacerBoundsInFlightDispatchesPerOrigin(t *testing.T) {
+	p := &originPacer{}
+	first, err := p.acquire(context.Background(), "https://example.org", 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The single slot is taken: a second dispatch waits until its context ends.
+	short, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if _, err := p.acquire(short, "https://example.org", 0, 1); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second dispatch with the slot held: err = %v", err)
+	}
+	// A caller that allows two in flight is admitted beside the first.
+	second, err := p.acquire(context.Background(), "https://example.org", 0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another origin has its own slots.
+	other, err := p.acquire(context.Background(), "https://other.example", 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other()
+
+	got := make(chan error, 1)
+	go func() {
+		rel, err := p.acquire(context.Background(), "https://example.org", 0, 1)
+		if err == nil {
+			rel()
+		}
+		got <- err
+	}()
+	second()
+	second() // releasing twice frees one slot
+	select {
+	case err := <-got:
+		t.Fatalf("waiter admitted with one dispatch still in flight: %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+	first()
+	select {
+	case err := <-got:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiter was not admitted after the slot was released")
+	}
+}
+
+func TestPacerDropsIdleOrigins(t *testing.T) {
+	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	p := &originPacer{now: func() time.Time { return now }}
+	held, err := p.acquire(context.Background(), "https://held.example", 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 8; i++ {
+		rel, err := p.acquire(context.Background(), "https://idle"+string(rune('a'+i))+".example", 0, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel()
+	}
+	now = now.Add(pacerIdleAfter + time.Second)
+	p.mu.Lock()
+	p.sweepLocked(now)
+	left := len(p.origins)
+	_, heldKept := p.origins["https://held.example"]
+	p.mu.Unlock()
+	if left != 1 || !heldKept {
+		t.Fatalf("after sweep: %d origins kept, held kept = %v; want only the origin with a dispatch in flight", left, heldKept)
+	}
+	held()
+}
+
+func TestCheckExternalSourceHoldsNoSlot(t *testing.T) {
+	freshPacer(t)
+	calls := allowAllPrecheck(t)
+	// Two seeds on one origin: the check takes no pacing slot, so the second is answered too.
+	for _, seed := range []string{"https://example.org/a", "https://example.org/b"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		policy, _, origin, err := CheckExternalSource(ctx, seed, nil)
+		cancel()
+		if err != nil || policy != "" || origin != "https://example.org" {
+			t.Fatalf("CheckExternalSource(%s) = %q, %q, %v", seed, policy, origin, err)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("prechecks = %d, want 2", calls.Load())
+	}
+	keeperPacer.mu.Lock()
+	n := len(keeperPacer.origins)
+	keeperPacer.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("check-only call registered %d pacing origin(s)", n)
+	}
+}

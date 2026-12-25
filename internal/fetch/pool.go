@@ -238,8 +238,11 @@ func originHashSlot(rawURL string, n int) int {
 // Do executes req through the origin-affine warm worker slot (or transparently delegates to
 // single-shot RunWorker for external drivers, Chrome renders, or custom TIDED_WORKER_BIN hooks).
 func (p *WorkerPool) Do(ctx context.Context, req WorkerRequest) (WorkerResponse, error) {
+	if _, err := RobotsOptOutFromEnv(); err != nil {
+		return WorkerResponse{}, err
+	}
 	if p == nil || p.closed.Load() || !canUseWarmPool(p.workerBin, req) {
-		return RunWorker(ctx, p.binOrEmpty(), req)
+		return runWorkerGated(ctx, p.binOrEmpty(), req, p.precheck())
 	}
 	if err := reader.ValidateSlug(req.Reader); err != nil {
 		return WorkerResponse{}, err
@@ -325,6 +328,18 @@ func (p *WorkerPool) Do(ctx context.Context, req WorkerRequest) (WorkerResponse,
 		return WorkerResponse{}, errors.New("fetcher process returned not_modified without conditional validator")
 	}
 	return res.resp, nil
+}
+
+// precheck returns the robots precheck runner for requests this pool hands to an external driver.
+// A live pool answers prechecks on its own warm workers, so they share the pool's compiled
+// robots.txt cache with every other fetch to that origin; otherwise a single-shot child answers.
+func (p *WorkerPool) precheck() Precheck {
+	if p == nil || p.closed.Load() || !canUseWarmPool(p.workerBin, WorkerRequest{Precheck: true}) {
+		return runBuiltinPrecheck
+	}
+	return func(ctx context.Context, req WorkerRequest) (WorkerResponse, error) {
+		return p.Do(ctx, WorkerRequest{Source: req.Source, Precheck: true})
+	}
 }
 
 func (p *WorkerPool) binOrEmpty() string {

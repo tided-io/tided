@@ -61,7 +61,8 @@ type WorkerRequest struct {
 	KeepRaw        bool              `json:"keep_raw,omitempty"`
 	ETag           string            `json:"etag,omitempty"`
 	LastModified   string            `json:"last_modified,omitempty"`
-	Headers        map[string]string `json:"headers,omitempty"` // R-38 resolved per-fetch auth headers (stdin only, never persisted)
+	Headers        map[string]string `json:"headers,omitempty"`  // R-38 resolved per-fetch auth headers (stdin only, never persisted)
+	Precheck       bool              `json:"precheck,omitempty"` // DR-011: answer the robots.txt verdict for Source without fetching it
 }
 
 // WorkerFile is one fetched and shaped file returned from the isolated worker subprocess.
@@ -73,17 +74,19 @@ type WorkerFile struct {
 
 // WorkerResponse is returned as JSON on stdout by the isolated fetch-worker subprocess.
 type WorkerResponse struct {
-	Files           []WorkerFile `json:"files,omitempty"`
-	FinalURL        string       `json:"final_url,omitempty"`
-	ContentType     string       `json:"content_type,omitempty"`
-	RawBytes        int          `json:"raw_bytes,omitempty"`
-	NotModified     bool         `json:"not_modified,omitempty"`
-	ETag            string       `json:"etag,omitempty"`
-	LastModified    string       `json:"last_modified,omitempty"`
-	SourceAsOf      string       `json:"source_as_of,omitempty"`
-	SourceAsOfBasis string       `json:"source_as_of_basis,omitempty"`
-	ReaderTruncated bool         `json:"reader_truncated,omitempty"`
-	Error           string       `json:"error,omitempty"`
+	Files           []WorkerFile   `json:"files,omitempty"`
+	FinalURL        string         `json:"final_url,omitempty"`
+	ContentType     string         `json:"content_type,omitempty"`
+	RawBytes        int            `json:"raw_bytes,omitempty"`
+	NotModified     bool           `json:"not_modified,omitempty"`
+	ETag            string         `json:"etag,omitempty"`
+	LastModified    string         `json:"last_modified,omitempty"`
+	SourceAsOf      string         `json:"source_as_of,omitempty"`
+	SourceAsOfBasis string         `json:"source_as_of_basis,omitempty"`
+	ReaderTruncated bool           `json:"reader_truncated,omitempty"`
+	RobotsPolicy    string         `json:"robots_policy,omitempty"` // DR-011: "operator_opt_out" when a robots.txt check was skipped
+	Robots          *RobotsVerdict `json:"robots,omitempty"`        // DR-011: precheck verdict
+	Error           string         `json:"error,omitempty"`
 }
 
 // ToStoreFiles converts worker files into store.File slices for atomic storage by the daemon.
@@ -106,6 +109,20 @@ func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) 
 	if c == nil {
 		c = NewClient()
 	}
+	ctx, audit := withFetchAudit(ctx)
+	var resp WorkerResponse
+	if req.Precheck {
+		resp = executePrecheck(ctx, c, req)
+	} else {
+		resp = executeWorkerRequest(ctx, c, req)
+	}
+	if audit.robotsSkipped.Load() {
+		resp.RobotsPolicy = RobotsPolicyOptOut
+	}
+	return resp
+}
+
+func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) WorkerResponse {
 	if req.HostIntervalMS > 0 {
 		ctx = withMinInterval(ctx, time.Duration(req.HostIntervalMS)*time.Millisecond)
 	}
@@ -365,6 +382,7 @@ func sanitizedWorkerEnv(tmpDir string) []string {
 		"no_proxy",
 		"TIDED_BROWSER",
 		"TIDED_ALLOW_LOOPBACK",
+		RobotsOptOutEnv,
 		"TIDED_VIEWPORT",
 		"TIDED_FULL_PAGE",
 		"TIDED_WAIT_SELECTOR",
@@ -386,8 +404,19 @@ func sanitizedWorkerEnv(tmpDir string) []string {
 
 // RunWorker executes one fetch task inside an isolated `fetch-worker` child process.
 // If the worker crashes, exits non-zero, times out, or emits invalid JSON, RunWorker returns an
-// error without affecting the caller process or any store state (R-17).
+// error without affecting the caller process or any store state (R-17). When the request resolves
+// to an external driver, the keeper-side gate runs first: robots.txt and per-origin pacing are
+// enforced here, so no driver binary can skip them (DR-011).
 func RunWorker(ctx context.Context, workerBin string, req WorkerRequest) (WorkerResponse, error) {
+	return runWorkerGated(ctx, workerBin, req, runBuiltinPrecheck)
+}
+
+// runWorkerGated is RunWorker with the precheck runner chosen by the caller: a single-shot child
+// by default, the warm pool when a WorkerPool dispatches the request.
+func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, precheck Precheck) (WorkerResponse, error) {
+	if _, err := RobotsOptOutFromEnv(); err != nil {
+		return WorkerResponse{}, err
+	}
 	if err := reader.ValidateSlug(req.Reader); err != nil {
 		return WorkerResponse{}, err
 	}
@@ -401,6 +430,7 @@ func RunWorker(ctx context.Context, workerBin string, req WorkerRequest) (Worker
 		}
 		req.ReaderBin = rbin
 	}
+	external := false
 	if workerBin == "" {
 		if IsExternalDriver(req.Driver) {
 			resolved, err := ResolveExternalDriver(req.Driver)
@@ -408,6 +438,7 @@ func RunWorker(ctx context.Context, workerBin string, req WorkerRequest) (Worker
 				return WorkerResponse{}, err
 			}
 			workerBin = resolved
+			external = true
 		} else if override := strings.TrimSpace(os.Getenv("TIDED_WORKER_BIN")); override != "" {
 			workerBin = override
 		} else {
@@ -418,6 +449,24 @@ func RunWorker(ctx context.Context, workerBin string, req WorkerRequest) (Worker
 			workerBin = self
 		}
 	}
+	if !external {
+		return runWorkerProcess(ctx, workerBin, req)
+	}
+	release, policy, err := gateExternalSource(ctx, req.Source, req.HostIntervalMS, req.MaxConcurrent, precheck)
+	if err != nil {
+		return WorkerResponse{}, err
+	}
+	defer release()
+	resp, err := runWorkerProcess(ctx, workerBin, req)
+	if policy != "" {
+		resp.RobotsPolicy = policy
+	}
+	return resp, err
+}
+
+// runWorkerProcess starts workerBin as a `fetch-worker` child, feeds it one request on stdin and
+// decodes one response from stdout under the output ceiling.
+func runWorkerProcess(ctx context.Context, workerBin string, req WorkerRequest) (WorkerResponse, error) {
 	if p, err := exec.LookPath(workerBin); err == nil {
 		workerBin = p
 	}

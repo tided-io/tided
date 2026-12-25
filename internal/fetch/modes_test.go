@@ -250,6 +250,8 @@ print(json.dumps({
 	}
 	t.Setenv("TIDED_HOME", "/should/never/leak")
 	t.Setenv("TIDED_DRIVER_DEMO", drv)
+	allowAllPrecheck(t)
+	freshPacer(t)
 
 	resp, err := RunWorker(context.Background(), "", WorkerRequest{
 		Source:       "https://example.org/fares",
@@ -313,6 +315,8 @@ func TestCrawlerCoreTemplateDriverExecutesCleanly(t *testing.T) {
 	}
 	t.Setenv("TIDED_HOME", "/should/never/leak")
 	t.Setenv("TIDED_DRIVER_TEMPLATE_TEST", drv)
+	allowAllPrecheck(t)
+	freshPacer(t)
 	resp, err := RunWorker(context.Background(), "", WorkerRequest{
 		Source:       "https://custom.example.org/feed",
 		Shape:        "components",
