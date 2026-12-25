@@ -184,7 +184,7 @@ func fetchOne(m store.Module) (changed bool, err error) {
 		return false, err
 	}
 	if resp.NotModified {
-		if err := store.TouchNotModified(m.Project, m.Name, resp.ETag, resp.LastModified); err != nil {
+		if err := store.TouchNotModifiedWithPolicy(m.Project, m.Name, resp.ETag, resp.LastModified, resp.RobotsPolicy); err != nil {
 			store.RecordAttempt(m.Project, m.Name, err)
 			return false, err
 		}
@@ -202,6 +202,7 @@ func fetchOne(m store.Module) (changed bool, err error) {
 		SourceAsOf:      srcAsOf,
 		SourceAsOfBasis: resp.SourceAsOfBasis,
 		Recipe:          recipe,
+		RobotsPolicy:    resp.RobotsPolicy,
 	})
 }
 
@@ -549,6 +550,9 @@ func main() {
 			errs := ""
 			if brief := formatRecipeBrief(st.Recipe); brief != "" {
 				errs += "  [recipe:" + brief + "]"
+			}
+			if st.RobotsPolicy == fetch.RobotsPolicyOptOut {
+				errs += "  [robots:opt-out]"
 			}
 			if n := len(st.Errors); n > 0 {
 				errs += fmt.Sprintf("  (%d errors: %s)", n, st.Errors[n-1])

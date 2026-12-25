@@ -29,6 +29,7 @@ type StatusEntry struct {
 	EventSeq       uint64                `json:"event_seq,omitempty"`
 	RelocationHint *store.RelocationHint `json:"relocation_hint,omitempty"`
 	Recipe         *store.FetchRecipe    `json:"recipe,omitempty"`
+	RobotsPolicy   string                `json:"robots_policy,omitempty"`
 	Errors         []string              `json:"errors"`
 }
 
@@ -72,6 +73,7 @@ func collectStatus(scope string) ([]StatusEntry, error) {
 			EventSeq:       st.EventSeq,
 			RelocationHint: st.RelocationHint,
 			Recipe:         st.Recipe,
+			RobotsPolicy:   st.RobotsPolicy,
 			Errors:         errs,
 		})
 	}

@@ -284,7 +284,7 @@ func fetchDueWithOptions(opts FetchOptions) error {
 						store.RecordAttempt(m.Project, m.Name, err)
 						maybeRecordRelocationHint(m, err)
 					} else if resp.NotModified {
-						if touchErr := store.TouchNotModified(m.Project, m.Name, resp.ETag, resp.LastModified); touchErr != nil {
+						if touchErr := store.TouchNotModifiedWithPolicy(m.Project, m.Name, resp.ETag, resp.LastModified, resp.RobotsPolicy); touchErr != nil {
 							err = touchErr
 							store.RecordAttempt(m.Project, m.Name, err)
 						}
@@ -301,6 +301,7 @@ func fetchDueWithOptions(opts FetchOptions) error {
 							SourceAsOf:      srcAsOf,
 							SourceAsOfBasis: resp.SourceAsOfBasis,
 							Recipe:          recipe,
+							RobotsPolicy:    resp.RobotsPolicy,
 						})
 					}
 				}
