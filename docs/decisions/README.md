@@ -13,3 +13,4 @@ options, decision, consequences, date. Decided by the maintainer. Numbered once,
 | [DR-008](DR-008-untrusted-content-mcp-envelope.md) | Untrusted-content trust envelope for MCP reads | draft (open for review) |
 | [DR-009](DR-009-file-agnostic-readers-and-open-ecosystem.md) | File-agnostic Reader interface, Merkle version storage, and open plugin repositories | draft (open for review) |
 | [DR-010](DR-010-scale-engine-and-sharding.md) | Single-host scale engine and coordinator-free multi-node sharding | decided 2026-12-20 |
+| [DR-011](DR-011-keeper-driver-gate-and-robots-opt-out.md) | Keeper-side driver gate and operator-held `robots.txt` opt-out | decided 2026-12-25 |
