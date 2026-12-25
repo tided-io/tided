@@ -120,6 +120,38 @@ open-source projects into TIDED's open contracts:
    register the executable via `$TIDED_DRIVER_<UPPER_SLUG>` or `tided-driver-<slug>` on `PATH`.
    TIDED runs your driver inside the same stripped-env (`$TIDED_HOME` withheld), empty temp-dir,
    bounded-pipe sandbox as the built-in worker.
+4. The keeper checks `robots.txt` for the module's source and paces dispatches per origin before
+   your driver starts, so a driver is never started for a URL `robots.txt` disallows. Your driver
+   applies `host_interval_ms`, `max_concurrent` and `max_bytes` to the requests it makes itself.
+
+### Operator `robots.txt` opt-out
+
+`robots.txt` is enforced for every driver by default. The person who runs the machine can opt
+named hosts out through one environment variable, read by the process they start:
+
+```sh
+# exact host, every subdomain of a domain, or every host
+TIDED_ROBOTS_OPT_OUT="docs.example.org,*.example.net" tided sync
+```
+
+| Entry | Matches |
+| :--- | :--- |
+| `example.org` | that host exactly |
+| `*.example.org` | any subdomain of `example.org`; list `example.org` too to include the apex |
+| `*` | every host |
+
+- It is an environment variable only. A `tided.toml` key, a flag, an MCP argument or a driver
+  request cannot set it, so a cloned repository or a model cannot turn enforcement off.
+- Content fetched under it is marked: `robots_policy = "operator_opt_out"` in `tided status -json`
+  and in every read envelope, and `[robots:opt-out]` in the `tided status` table. The mark stays on
+  the stored version until a later fetch of that module runs with `robots.txt` enforced.
+- An entry with a scheme, a path, a port or whitespace stops fetching with
+  `TIDED_ROBOTS_OPT_OUT: invalid entry "<entry>"`.
+- A daemon that `tided sync` or `tided add` starts inherits the variable from that shell. A daemon
+  registered by `tided install` reads only `TIDED_HOME`; add the variable to that launchd or
+  systemd unit to apply it there.
+- Per-origin pacing, the `TIDED/0.1 (+https://tided.io/bot)` user agent, byte ceilings and the
+  SSRF guard stay on. `shape = "news"` and `tided upkeep` always enforce `robots.txt`.
 
 ## 5. Adding Agent Skills (`tided mcp`)
 
