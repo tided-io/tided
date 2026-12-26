@@ -1,6 +1,8 @@
-// Package mcpserver serves the store over MCP on stdio: one resource per module and three tools.
-// The tools exist so a harness that only speaks tools (most local-model loops) gets the same
-// bounded read a resources-aware client gets.
+// Package mcpserver serves the store over MCP on stdio: one resource per module and six read
+// tools. The tools exist so a harness that only speaks tools (most local-model loops) gets the same
+// bounded read a resources-aware client gets. The package imports nothing that can open a socket
+// (imports_test.go); a seventh tool, tided_fetch, exists only when the command package hands the
+// server a Fetcher (DR-012).
 package mcpserver
 
 import (
@@ -108,13 +110,31 @@ func normalizeFraming(requested, defaultFraming string) string {
 	return envelope.FramingDelimited
 }
 
-func find(project, name string) (store.Module, []byte, string, error) {
+// Options configures a server beyond the project it serves.
+type Options struct {
+	// Framing is the default framing of the read tools: "delimited" (default) or "none".
+	Framing string
+	// Fetch, when set, registers tided_fetch and lets the read tools resolve pages that tool
+	// stored in the scratch project. The default server leaves it nil.
+	Fetch Fetcher
+	// FetchNote is an operator sentence added to the fetch tool's description and to the
+	// instructions, such as the hosts the tool may request.
+	FetchNote string
+}
+
+// moduleOf resolves a module name the way every tool does: in the server's project, and, when
+// the fetch tool is on, among the pages that tool stored.
+func moduleOf(project string, withScratch bool, name string) (store.Module, error) {
 	m, err := store.Get(project, name)
-	if err != nil {
-		return m, nil, "", fmt.Errorf("no module %q in project %q", name, project)
+	if err == nil {
+		return m, nil
 	}
-	content, mime, err := store.Latest(project, name)
-	return m, content, mime, err
+	if withScratch && project != store.ScratchProject {
+		if sm, serr := store.Get(store.ScratchProject, name); serr == nil {
+			return sm, nil
+		}
+	}
+	return m, fmt.Errorf("no module %q in project %q", name, project)
 }
 
 // NewServer constructs an MCP server serving the given project's stored modules with DR-008
@@ -129,11 +149,22 @@ func NewServerWithFraming(project, defaultFraming string) *mcp.Server {
 	return newServerWithOptions(project, defaultFraming, defaultSubPollInterval)
 }
 
+// NewServerWithOptions constructs an MCP server for the project with the given options.
+func NewServerWithOptions(project string, opts Options) *mcp.Server {
+	return newServer(project, opts, defaultSubPollInterval)
+}
+
 func newServerWithOptions(project, defaultFraming string, subPollInterval time.Duration) *mcp.Server {
-	defaultFraming = normalizeFraming("", defaultFraming)
+	return newServer(project, Options{Framing: defaultFraming}, subPollInterval)
+}
+
+func newServer(project string, opts Options, subPollInterval time.Duration) *mcp.Server {
+	defaultFraming := normalizeFraming("", opts.Framing)
+	withScratch := opts.Fetch != nil
+	get := func(name string) (store.Module, error) { return moduleOf(project, withScratch, name) }
 	var watcher *resourceWatcher
 	s := mcp.NewServer(&mcp.Implementation{Name: "tided", Version: "0.1.0-dev"}, &mcp.ServerOptions{
-		Instructions: Instructions(project, false, ""),
+		Instructions: Instructions(project, opts.Fetch != nil, opts.FetchNote),
 		Capabilities: &mcp.ServerCapabilities{
 			Resources: &mcp.ResourceCapabilities{ListChanged: true, Subscribe: true},
 			Tools:     &mcp.ToolCapabilities{ListChanged: true},
@@ -161,24 +192,35 @@ func newServerWithOptions(project, defaultFraming string, subPollInterval time.D
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "tided_list", Description: descList},
 		func(ctx context.Context, req *mcp.CallToolRequest, in listIn) (*mcp.CallToolResult, any, error) {
-			mods, _ := store.List(project)
 			var b strings.Builder
-			for _, m := range mods {
+			line := func(m store.Module) {
 				st := store.GetState(m.Project, m.Name)
 				fmt.Fprintf(&b, "%s\tsource=%s\tfresh_as_of=%s\tchanged_since=%s\tstale=%v\tversions=%d\n",
 					m.Name, m.Source, fmtStamp(st.FreshAsOf), fmtStamp(st.ChangedSince), store.Stale(m, st), st.Versions)
 			}
+			mods, _ := store.List(project)
+			for _, m := range mods {
+				line(m)
+			}
 			if b.Len() == 0 {
 				b.WriteString("(no modules)\n")
+			}
+			if withScratch && project != store.ScratchProject {
+				if pages, _ := store.List(store.ScratchProject); len(pages) > 0 {
+					b.WriteString("# pages read with tided_fetch\n")
+					for _, m := range pages {
+						line(m)
+					}
+				}
 			}
 			return text(b.String()), nil, nil
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "tided_read", Description: descRead},
 		func(ctx context.Context, req *mcp.CallToolRequest, in readIn) (*mcp.CallToolResult, any, error) {
 			mode := normalizeFraming(in.Framing, defaultFraming)
-			m, err := store.Get(project, in.Module)
+			m, err := get(in.Module)
 			if err != nil {
-				return text(fmt.Sprintf("error: no module %q in project %q", in.Module, project)), nil, nil
+				return text("error: " + err.Error()), nil, nil
 			}
 			uri := uriOf(m)
 			if in.Path != "" {
@@ -237,16 +279,17 @@ func newServerWithOptions(project, defaultFraming string, subPollInterval time.D
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "tided_versions", Description: descVersions},
 		func(ctx context.Context, req *mcp.CallToolRequest, in versionsIn) (*mcp.CallToolResult, any, error) {
-			if _, err := store.Get(project, in.Module); err != nil {
-				return text(fmt.Sprintf("error: no module %q in project %q", in.Module, project)), nil, nil
+			m, err := get(in.Module)
+			if err != nil {
+				return text("error: " + err.Error()), nil, nil
 			}
-			vers, err := store.ListVersions(project, in.Module, in.Limit)
+			vers, err := store.ListVersions(m.Project, m.Name, in.Limit)
 			if err != nil {
 				return text("error: " + err.Error()), nil, nil
 			}
 			b, _ := json.MarshalIndent(map[string]any{
-				"project":  project,
-				"module":   in.Module,
+				"project":  m.Project,
+				"module":   m.Name,
 				"versions": vers,
 			}, "", " ")
 			return text(string(b)), nil, nil
@@ -254,9 +297,9 @@ func newServerWithOptions(project, defaultFraming string, subPollInterval time.D
 	mcp.AddTool(s, &mcp.Tool{Name: "tided_diff", Description: descDiff},
 		func(ctx context.Context, req *mcp.CallToolRequest, in diffIn) (*mcp.CallToolResult, any, error) {
 			mode := normalizeFraming(in.Framing, defaultFraming)
-			m, err := store.Get(project, in.Module)
+			m, err := get(in.Module)
 			if err != nil {
-				return text(fmt.Sprintf("error: no module %q in project %q", in.Module, project)), nil, nil
+				return text("error: " + err.Error()), nil, nil
 			}
 			if m.Exposure == "structured" && in.Path != "" && envelope.IsRawProsePath(in.Path) {
 				uri := "tided://" + m.Project + "/" + m.Name + "/" + in.Path
@@ -315,10 +358,11 @@ func newServerWithOptions(project, defaultFraming string, subPollInterval time.D
 	mcp.AddTool(s, &mcp.Tool{Name: "tided_removals", Description: descRemovals},
 		func(ctx context.Context, req *mcp.CallToolRequest, in removalsIn) (*mcp.CallToolResult, any, error) {
 			mode := normalizeFraming(in.Framing, defaultFraming)
-			if _, err := store.Get(project, in.Module); err != nil {
-				return text(fmt.Sprintf("error: no module %q in project %q", in.Module, project)), nil, nil
+			m, err := get(in.Module)
+			if err != nil {
+				return text("error: " + err.Error()), nil, nil
 			}
-			rems, err := store.ListRemovals(project, in.Module, in.Limit)
+			rems, err := store.ListRemovals(m.Project, m.Name, in.Limit)
 			if err != nil {
 				return text("error: " + err.Error()), nil, nil
 			}
@@ -330,8 +374,8 @@ func newServerWithOptions(project, defaultFraming string, subPollInterval time.D
 					lines.WriteByte('\n')
 				}
 				meta := map[string]any{
-					"project": project,
-					"module":  in.Module,
+					"project": m.Project,
+					"module":  m.Name,
 					"count":   len(rems),
 				}
 				for _, r := range rems {
@@ -344,8 +388,8 @@ func newServerWithOptions(project, defaultFraming string, subPollInterval time.D
 				return twoBlockText(metaJSON, fenced), nil, nil
 			}
 			b, _ := json.MarshalIndent(map[string]any{
-				"project":  project,
-				"module":   in.Module,
+				"project":  m.Project,
+				"module":   m.Name,
 				"removals": rems,
 			}, "", " ")
 			return text(string(b)), nil, nil
@@ -353,7 +397,11 @@ func newServerWithOptions(project, defaultFraming string, subPollInterval time.D
 	mcp.AddTool(s, &mcp.Tool{Name: "tided_grep", Description: descGrep},
 		func(ctx context.Context, req *mcp.CallToolRequest, in grepIn) (*mcp.CallToolResult, any, error) {
 			mode := normalizeFraming(in.Framing, defaultFraming)
-			m, content, mime, err := find(project, in.Module)
+			m, err := get(in.Module)
+			if err != nil {
+				return text("error: " + err.Error()), nil, nil
+			}
+			content, mime, err := store.Latest(m.Project, m.Name)
 			if err != nil {
 				return text("error: " + err.Error()), nil, nil
 			}
@@ -397,6 +445,9 @@ func newServerWithOptions(project, defaultFraming string, subPollInterval time.D
 			}
 			return text(out), nil, nil
 		})
+	if opts.Fetch != nil {
+		addFetchTool(s, opts.Fetch, opts.FetchNote)
+	}
 	return s
 }
 
@@ -480,6 +531,11 @@ func Run(ctx context.Context, project string) error {
 // RunWithFraming serves the given project over stdio using the specified default framing mode.
 func RunWithFraming(ctx context.Context, project, framing string) error {
 	return NewServerWithFraming(project, framing).Run(ctx, &mcp.StdioTransport{})
+}
+
+// RunWithOptions serves the given project over stdio with the given options.
+func RunWithOptions(ctx context.Context, project string, opts Options) error {
+	return NewServerWithOptions(project, opts).Run(ctx, &mcp.StdioTransport{})
 }
 
 // Grep returns up to grepMaxLines matching lines, prefixed by the freshness line. A module with

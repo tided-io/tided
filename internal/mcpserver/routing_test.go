@@ -10,6 +10,30 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// connectWith connects an in-memory client to a server built with opts.
+func connectWith(t *testing.T, project, client string, opts Options) (*mcp.ClientSession, func()) {
+	t.Helper()
+	ctx := context.Background()
+	srv := NewServerWithOptions(project, opts)
+	cli := mcp.NewClient(&mcp.Implementation{Name: client, Version: "test"}, nil)
+	t1, t2 := mcp.NewInMemoryTransports()
+	srvSess, err := srv.Connect(ctx, t1, nil)
+	if err != nil {
+		t.Fatalf("srv.Connect: %v", err)
+	}
+	cliSess, err := cli.Connect(ctx, t2, nil)
+	if err != nil {
+		srvSess.Close()
+		t.Fatalf("cli.Connect: %v", err)
+	}
+	return cliSess, func() {
+		cliSess.Close()
+		srvSess.Close()
+	}
+}
+
+func noFetch(context.Context, FetchRequest) FetchAnswer { return FetchAnswer{} }
+
 func toolsOf(t *testing.T, sess *mcp.ClientSession) map[string]string {
 	t.Helper()
 	res, err := sess.ListTools(context.Background(), nil)
@@ -38,7 +62,7 @@ var negationRE = regexp.MustCompile(`(?i)\b(never|don't|do not|must not|avoid|wo
 
 func TestDefaultServerOffersSixReadToolsAndSaysHowToFetchFromAShell(t *testing.T) {
 	t.Setenv("TIDED_HOME", t.TempDir())
-	sess, closeFn := connectInMemory(t, "docs-site", "harness")
+	sess, closeFn := connectWith(t, "docs-site", "harness", Options{})
 	defer closeFn()
 
 	tools := toolsOf(t, sess)
@@ -59,14 +83,39 @@ func TestDefaultServerOffersSixReadToolsAndSaysHowToFetchFromAShell(t *testing.T
 	}
 }
 
-func TestRoutingTextNamesASituationAndSaysWhatToDo(t *testing.T) {
+func TestFetchServerOffersTheSeventhToolAndRoutesToIt(t *testing.T) {
 	t.Setenv("TIDED_HOME", t.TempDir())
-	sess, closeFn := connectInMemory(t, "p", "harness")
+	note := "This server fetches from these hosts: docs.example.org."
+	sess, closeFn := connectWith(t, "docs-site", "harness", Options{Fetch: noFetch, FetchNote: note})
 	defer closeFn()
 
-	descs := toolsOf(t, sess)
-	descs["tided_fetch"] = descFetch
-	for name, desc := range descs {
+	tools := toolsOf(t, sess)
+	if got, want := sortedKeys(tools), "tided_diff tided_fetch tided_grep tided_list tided_read tided_removals tided_versions"; got != want {
+		t.Fatalf("tools = %s, want %s", got, want)
+	}
+	if !strings.HasSuffix(tools["tided_fetch"], note) {
+		t.Errorf("the fetch tool's description does not end with the operator note:\n%s", tools["tided_fetch"])
+	}
+	ins := sess.InitializeResult().Instructions
+	for _, want := range []string{"call tided_fetch with its URL", "discover_surface", "retry_after_s", note} {
+		if !strings.Contains(ins, want) {
+			t.Errorf("instructions lack %q:\n%s", want, ins)
+		}
+	}
+	if strings.Contains(ins, "tided fetch <url>") {
+		t.Errorf("a server with the fetch tool still routes to the shell command:\n%s", ins)
+	}
+	if len(ins) > maxInstructionBytes {
+		t.Errorf("instructions are %d bytes, above %d", len(ins), maxInstructionBytes)
+	}
+}
+
+func TestRoutingTextNamesASituationAndSaysWhatToDo(t *testing.T) {
+	t.Setenv("TIDED_HOME", t.TempDir())
+	sess, closeFn := connectWith(t, "p", "harness", Options{Fetch: noFetch})
+	defer closeFn()
+
+	for name, desc := range toolsOf(t, sess) {
 		if !strings.Contains(desc, "Call it") {
 			t.Errorf("%s: the description names no situation to call it in:\n%s", name, desc)
 		}
