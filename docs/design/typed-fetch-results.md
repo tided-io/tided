@@ -1,0 +1,320 @@
+# Typed fetch results and gated escalation
+
+> Status: implemented in M2.10 (`internal/fetch/outcome.go`, `internal/policy/escalation.go`,
+> `cmd/tided/fetch_auto.go`, `hack/acceptance/fetch_outcomes.sh`). Implements the wire vocabulary of
+> [fetch-outcomes-source-health.md](fetch-outcomes-source-health.md) §3.1; the health record, the
+> silence signal and the manifest keys in that document stay proposed. Builds on
+> [pluggable-drivers.md](pluggable-drivers.md), [discovery.md](discovery.md) and
+> [formula-policy-gates.md](formula-policy-gates.md).
+
+## 1. Problem
+
+A fetch that fails returns one free-text `error`. A caller that wants to act on it has to read the
+sentence:
+
+- `cmd/tided/recipe.go` decided whether to try a fallback driver by searching the error text for
+  `"http 403"`, `"status 5"` and similar, and decided a page was a JavaScript shell by searching the
+  body for a list of phrases.
+- An agent that runs `tided fetch <url>` and gets `status 403` cannot tell a refusal from a rate
+  limit from a missing browser, so it retries with another tool.
+- One-shot `tided fetch <url>` never tries a second driver. Kept modules do, along the
+  `fallback_drivers` the manifest declares, in a fixed order.
+
+## 2. Goals and non-goals
+
+Goals:
+
+- Every worker response says what happened as data: `outcome`, `status`, `reason`.
+- Reasons come from HTTP status codes, response headers, Go error types and counts taken from the
+  document tree. No phrase lists.
+- A caller is told the one next step: `next`.
+- `tided fetch -auto` takes that step itself, bounded, and records each hop.
+
+Non-goals:
+
+- The per-source health record, the silence signal and the `terms` keys (still proposed).
+- Recognising a specific vendor's challenge page. That needs a sample study first; until then a
+  challenge is reported by what the server said (`forbidden`, `rate_limited`) or by structure
+  (`thin_spa_shell`).
+- Any step that works around a refusal. A source that says no is reported as refused.
+
+## 3. Shape
+
+### 3.1 Wire fields
+
+`WorkerResponse` gains six optional fields:
+
+| Field | Meaning |
+|---|---|
+| `outcome` | one of the six values in §3.2 |
+| `status` | HTTP status of the final response, when one was observed |
+| `reason` | one value from §3.3; empty when `outcome` is `fetched` or `unchanged` |
+| `retry_after_s` | seconds from a `Retry-After` header on `429` or `503`, at most one day |
+| `signals` | counts the worker took from the response (§3.4) |
+| `crawl_delay_ms` | the `robots.txt` `Crawl-delay` in force for the source origin, when there is one |
+
+The built-in worker always sets `outcome`. An external driver may set `outcome`, `status`, `reason`,
+`retry_after_s` and `signals`. A driver that reports a failure without an `outcome` from the closed
+set is classified by its `status` when it sends one (a `404` is `not_found`), and is otherwise
+`failed_retryable` with `reason = "unclassified"`: error text alone never promotes a failure to
+permanent. `robots_policy`, `robots` and `crawl_delay_ms` are keeper facts; the keeper replaces
+whatever a driver put in them (DR-011).
+
+On the keeper side a failed response becomes a `*fetch.FetchError` carrying the same fields, so
+callers use `errors.As` and never parse the message. The message text is unchanged.
+
+### 3.2 Outcomes
+
+| Outcome | Meaning |
+|---|---|
+| `fetched` | content returned; the keeper decides `changed` or `unchanged` by content hash when it stores |
+| `unchanged` | HTTP `304` against a validator the keeper sent |
+| `incomplete` | content returned, and counts from the document say it is not the page (§3.4) |
+| `failed_retryable` | transient; the same request may succeed later |
+| `failed_permanent` | the source refused or the resource is not there |
+| `failed_config` | a local cause the operator controls |
+
+### 3.3 Reasons
+
+| Reason | Outcome | From |
+|---|---|---|
+| `auth_required` | permanent | `401`, `407` |
+| `forbidden` | permanent | `403` |
+| `not_found` | permanent | `404` |
+| `gone` | permanent | `410` |
+| `legal_block` | permanent | `451` |
+| `http_client_error` | permanent | any other `4xx` |
+| `timeout` | retryable | `408`, a deadline, a transport timeout |
+| `too_early` | retryable | `425` |
+| `rate_limited` | retryable | `429` (`retry_after_s` when the header is present) |
+| `server_error` | retryable | `5xx` |
+| `dns_failure` | retryable | `*net.DNSError` |
+| `connection_failed` | retryable | `*net.OpError` |
+| `tls_failure` | permanent | certificate verification errors |
+| `robots_disallow` | permanent | `robots.txt` disallows the path |
+| `robots_unreachable` | retryable (`5xx`), permanent (other `4xx`) | `robots.txt` answered with a status that is not `2xx`, `404` or `410` |
+| `crawl_delay_over_limit` | config | `Crawl-delay` above the accepted maximum |
+| `redirect_refused` | permanent | loop, limit, missing `Location`, `https` to `http`, blocked target, redirect outside the origin of a `pages` walk |
+| `blocked_host` | config | the SSRF guard (`netguard.BlockedError`) |
+| `too_large` | config | body above `bytes_per_fetch` |
+| `no_browser` | config | `errored: no browser` (R-20) |
+| `driver_unavailable` | config | external driver not installed |
+| `invalid_request` | config | a request option the worker rejects |
+| `render_failed` | retryable | the browser process failed |
+| `thin_spa_shell` | incomplete | §3.4 |
+| `empty_body` | incomplete | §3.4 |
+| `content_type_mismatch` | incomplete | §3.4 |
+| `below_min_bytes` | incomplete | module `min_content_bytes` (keeper side) |
+| `unclassified` | retryable | anything else |
+
+### 3.4 Signals
+
+For a single-document fetch the worker reports what it counted:
+
+```json
+{
+  "signals": {
+    "source_content_type": "text/html",
+    "html": { "visible_text_bytes": 61, "link_count": 0, "script_count": 4 }
+  }
+}
+```
+
+`html` is present only when the response was parsed as HTML. The `incomplete` reasons are computed
+from these counts and nothing else, in this order:
+
+1. `thin_spa_shell`: an unrendered HTML document with `visible_text_bytes < 400`, `link_count <= 2`
+   and `script_count >= 1`, for `shape = "page"`, `"components"` or `"links"`. These are the
+   thresholds `tided discover` already uses for `diagnosis.thin_spa_shell`. It is checked first
+   because a script shell usually shapes to nothing, and the shell is the fact a caller can act on.
+2. `empty_body`: the shaped content is empty or whitespace.
+3. `content_type_mismatch`: a page-like shape and a response that is not text: its type is outside
+   `text/*`, JSON, XML, XHTML, `+json`, `+xml` and JavaScript. A PDF asked for as a page is the
+   usual case. JSON or a feed asked for as a page is readable text and is `fetched`.
+
+A rendered document is never marked `thin_spa_shell`: the browser has already run, so a short page is
+reported as it is. A page with scripts that also lists links, or a short page with no script, is
+`fetched`.
+
+### 3.5 `next`
+
+`next` is computed by the keeper, which knows what was tried and what is installed. It is one token:
+
+| `next` | When | `next_command` |
+|---|---|---|
+| `done` | `fetched` or `unchanged` | |
+| `render` | a shell, an empty page or a `403` from the HTTP driver, and the built-in browser is available | `tided fetch '<url>' -driver chrome -json` |
+| `driver:<slug>` | the same, when an installed external browser driver is the first one available | `tided fetch '<url>' -driver <slug> -json` |
+| `auto` | the same with no browser installed: the feed and sitemap counts decide, and `-auto` reads them | `tided fetch '<url>' -auto -json` |
+| `discover_surface` | the probe found a feed or a sitemap for the page | `tided discover -mode surface '<url>'` |
+| `relocate` | `not_found`, `gone` | `tided discover -mode relocate '<url>'` |
+| `reader:pdf` | `content_type_mismatch` on `application/pdf` | `tided fetch '<url>' -reader pdf` |
+| `reshape:raw` | `content_type_mismatch` on other bytes | `tided fetch '<url>' -shape raw -out <file>` |
+| `wait` | `rate_limited`, `too_early`; `retry_after_s` says how long when the source said | |
+| `retry` | any other retryable failure | |
+| `fix_config` | a config failure, or a page that needs a browser on a machine with none and no feed or sitemap | |
+| `stop` | a refusal the source or its `robots.txt` stated, and an `incomplete` page the browser did not improve | |
+
+`tided fetch <url> -json` prints the response with `driver`, `next`, and `next_command` when the
+step is a `tided` command. A failed one-shot fetch with `-json` prints the same typed object on
+stdout and exits non-zero. Without `-json`, a result that is not `done` adds one line on stderr:
+
+```text
+fetch: outcome=failed_retryable reason=rate_limited status=429 retry_after_s=120 next=wait
+```
+
+A plain fetch computes `next` from the Go table (§3.6) and starts no extra process.
+
+### 3.6 `tided fetch -auto`
+
+`-auto` fetches once with the HTTP driver. A `fetched` or `unchanged` result ends there: one
+`robots.txt` request and one page request, as today, and no policy process. Anything else is
+decided, not laddered.
+
+**The policy** is `examples/policy-gate/fetch-escalation.graphula.json`, a `graphula/v1` graph
+compiled into the binary. Its inputs:
+
+| Input | Kind | Values |
+|---|---|---|
+| `fetch_outcome` | circumstance | §3.2 |
+| `fetch_reason` | circumstance | §3.3 |
+| `robots_outcome` | circumstance | the probe's vocabulary ([discovery.md](discovery.md)) |
+| `browser_available` | circumstance | a browser driver is installed |
+| `browser_tried` | circumstance | a browser fetch of this page already ran in this attempt |
+| `feed_count`, `sitemap_count` | parameter | from the probe; JSON `null` until the probe has run |
+
+Its one output, `action`, is the first matching case:
+
+| Order | Case | Action |
+|---|---|---|
+| 1 | `fetched` or `unchanged` | `adopt_page` |
+| 2 | `robots.txt` disallows the path | `stop_robots_disallow` |
+| 3 | `robots.txt` could not be read | `inspect_robots_block` |
+| 4 | `not_found`, `gone` | `run_relocate` |
+| 5 | `rate_limited`, `too_early`, `server_error`, `timeout`, `dns_failure`, `connection_failed` | `backoff_retry` |
+| 6 | `auth_required`, `legal_block`, `tls_failure`, `redirect_refused`, `http_client_error` | `stop_refused` |
+| 7 | `content_type_mismatch` | `adopt_non_html` |
+| 8 | any `failed_config` | `fix_config` |
+| 9 | `thin_spa_shell`, `empty_body` or `forbidden`, a browser is installed and untried | `escalate_browser_driver` |
+| 10 | the same reasons, `feed_count` unobserved | unresolved: `feed_count` |
+| 11 | the same reasons, `feed_count >= 1` | `adopt_feed` |
+| 12 | the same reasons, `sitemap_count` unobserved | unresolved: `sitemap_count` |
+| 13 | the same reasons, `sitemap_count >= 1` | `run_surface` |
+| 14 | `forbidden`, the browser was tried | `stop_refused` |
+| 15 | the same reasons, the browser was tried | `keep_result` |
+| 16 | the same reasons | `install_browser_driver` |
+| default | | `keep_result` |
+
+**Who decides.** With an operator-installed `graphula` binary (`TIDED_GRAPHULA_BIN` or `PATH`) the
+graph is evaluated by the runner `tided gate` uses, and the hop records `by: "graph"`. `-graph
+<file>` evaluates the operator's own `graphula/v1` graph in place of the shipped one; a named graph
+that cannot be evaluated is an error, and no further request is made. Without the binary, a Go
+table that mirrors the shipped graph case for case decides (`internal/policy/escalation.go`,
+`by: "table"`). A test holds the table equal to the graph on every combination of the declared
+inputs, and against a real binary when `TIDED_REAL_GRAPHULA_BIN` names one.
+
+**The loop.** Decide; then:
+
+- An unresolved decision runs the probe once: `tided discover -mode probe` in the isolated discover
+  worker (one `robots.txt` lookup, one request). It supplies `feed_count`, `sitemap_count` and
+  `robots_outcome`, and the feeds and sitemaps it found are returned as `candidates`. The decision
+  is taken again.
+- `escalate_browser_driver` makes one fetch with the first installed browser driver: built-in
+  `chrome`, then `cdp`, `playwright`, `browser`. The result replaces the HTTP result only when it
+  succeeded and carries more content. The policy then sees `browser_tried` and decides again.
+- Any other action ends the run and becomes `next` (§3.5).
+
+**A `403`.** A refusal from the HTTP driver gets one browser attempt. The browser fetch is the same
+client in every respect a site's policy speaks to: the same `robots.txt` check in the keeper before
+the driver starts (DR-011), the same per-origin pacing, and the TIDED user agent, which the
+built-in driver and the `cdp` and `playwright` drivers all send. A second refusal is final:
+`stop_refused`, or the sitemap route when the probe found one.
+
+**Bounds.** At most three network steps: the HTTP fetch, one browser fetch and one probe. Each hop
+runs in its own child process, so the keeper keeps the gap between them itself: the default host
+interval, or the `Crawl-delay` the first fetch reported in `crawl_delay_ms` when that is longer.
+Under the operator opt-out (DR-011) the probe reports the listed host as allowed, so the two robots
+actions do not arise for it.
+
+Every step is recorded:
+
+```json
+{
+  "outcome": "fetched",
+  "driver": "cdp",
+  "next": "done",
+  "hops": [
+    { "step": "fetch", "driver": "http", "outcome": "incomplete", "reason": "thin_spa_shell", "status": 200, "content_bytes": 1, "elapsed_ms": 41 },
+    { "step": "decide", "by": "graph", "action": "escalate_browser_driver", "elapsed_ms": 9 },
+    { "step": "fetch", "driver": "cdp", "outcome": "fetched", "content_bytes": 4812, "elapsed_ms": 1630 },
+    { "step": "decide", "by": "graph", "action": "adopt_page", "elapsed_ms": 8 }
+  ]
+}
+```
+
+`-auto` chooses the driver itself, so it is used without `-driver`, `-render`, `-capture`, `-tools`,
+`-reader` or `-screenshot-out`.
+
+**Open core and tuned policy.** The shipped graph and its Go mirror are the open default. The graph
+format is the extension point: an operator, or a commercial policy pack, supplies a different
+`graphula/v1` graph with `-graph` and the keeper acts on the same closed set of actions. An action
+outside that set is reported as `next = "stop"` and never acted on.
+
+### 3.7 Kept modules
+
+`runFetchWithRecipeEscalation` keeps its behaviour and its manifest keys. Its two decisions now read
+typed data:
+
+- A failure escalates along `fallback_drivers` when it is retryable, `forbidden`, `no_browser` or
+  `driver_unavailable`, and never for `not_found`, `gone`, the robots reasons, `blocked_host`,
+  `redirect_refused`, `too_large`, `invalid_request`, `auth_required` or `legal_block`.
+- A thin shell is the `thin_spa_shell` signal from §3.4.
+
+## 4. Compatibility
+
+- All wire additions are optional fields. A driver that omits them keeps working.
+- Error messages are unchanged, so logs and `state.json` `errors` read as before.
+- The phrase list is gone. A page it used to catch by phrase and that has links or 400 bytes of
+  visible text is now stored as fetched; `min_content_bytes` remains the explicit per-module rule.
+- A kept module whose driver reports a failure as error text alone is retried along
+  `fallback_drivers`, where the old text search stopped on a message containing `404`. A driver
+  that sends `status` or `outcome` is classified exactly.
+- `tided fetch <url> -json` gains keys; the existing keys keep their names.
+
+## 5. Test plan
+
+- Classifier table over statuses 401, 403, 404, 407, 408, 410, 418, 425, 429 (with and without
+  `Retry-After`), 451, 500, 503, plus deadline, refused connection, DNS failure, certificate
+  errors, blocked host, oversize body, robots disallow, robots `403`, robots `503`, `Crawl-delay`
+  over the limit, the redirect refusals, no browser, missing driver.
+- Signals: thin shell, rich page, short page without scripts, script page with links, empty body,
+  whitespace body, JSON and a feed served to `shape = "page"`, a PDF as page and as raw, a rendered
+  short page.
+- Wire: a driver returning only `error`; only `error` and `status`; a typed failure; an `outcome`
+  outside the set; a success outcome with an error; out-of-range `retry_after_s`; a driver that
+  sets the robots facts.
+- `next` table.
+- The Go table equals the shipped graph on the full cross product of declared inputs; with
+  `TIDED_REAL_GRAPHULA_BIN` the real binary is run on the same rows. The graph's declared reasons
+  equal the fetcher's reason set.
+- `-auto` flow with stubbed workers: clean page, shell with a browser, `403` twice, no browser with
+  a feed, the one-request stops, a browser that adds nothing, conflicting flags, a named graph with
+  no binary, pacing by host interval and by `Crawl-delay`.
+- `hack/acceptance/fetch_outcomes.sh` (gate M2.10): a loopback site with a refusing path, a
+  rate-limited path, a missing path, a failing path, a script-only shell, a PDF and a page; `tided
+  fetch -json` and `-auto` end to end with a fixture browser driver, request and driver-start
+  counts asserted, and the same run through a real `graphula` binary when one is supplied.
+
+## 6. Alternatives considered
+
+- **Keep matching strings.** Drivers phrase errors freely, and the keeper already had two lists
+  drifting apart.
+- **A fixed HTTP, browser, driver ladder.** Tries a browser on a `404` and on a rate limit, and
+  never finds the feed that makes the browser unnecessary.
+- **Probe before every decision.** Costs a second request for a `404` or a `429`, where the typed
+  result already decides. The graph asks for the probe's counts only in the cases that turn on them.
+- **Reuse the discovery escalation graph.** Its inputs are the probe's; a fetch has already learned
+  the status and the reason, and the two policies answer different questions. They share the action
+  names where the action is the same.
+- **Require `graphula`.** The decision would then be unavailable on a default install. The Go table
+  is the same policy without the dependency; the graph is where an operator changes it.
