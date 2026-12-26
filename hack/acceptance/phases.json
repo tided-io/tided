@@ -13,6 +13,7 @@
     "M2.8": { "script": "hack/acceptance/discovery.sh", "tier": "e2e", "depends_on": ["M2.6"], "requires": ["go", "python3", "loopback"], "manual": false, "skeleton": false },
     "M2.9": { "script": "hack/acceptance/driver_gate.sh", "tier": "e2e", "depends_on": ["M2.6"], "requires": ["go", "python3", "loopback"], "manual": false, "skeleton": false },
     "M2.10": { "script": "hack/acceptance/fetch_outcomes.sh", "tier": "e2e", "depends_on": ["M2.9"], "requires": ["go", "python3", "loopback"], "manual": false, "skeleton": false },
+    "M2.11": { "script": "hack/acceptance/agent_attach.sh", "tier": "e2e", "depends_on": ["M2.10"], "requires": ["go", "python3", "loopback"], "manual": false, "skeleton": false },
     "M3": { "script": "hack/acceptance/m3.sh", "tier": "lab", "depends_on": ["M2"], "requires": ["macos-vm"], "manual": true, "skeleton": false }
   }
 }
