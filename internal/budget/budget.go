@@ -71,8 +71,9 @@ func Parse(bytesPerFetch, bytesPerRead string, tokensPerRead, tokensPerDay int) 
 }
 
 type day struct {
-	Tokens int `json:"tokens"`
-	Reads  int `json:"reads"`
+	Tokens  int `json:"tokens"`
+	Reads   int `json:"reads"`
+	Fetches int `json:"fetches,omitempty"`
 }
 
 func counterPath(harness string, t time.Time) string {
@@ -124,6 +125,57 @@ func Charge(harness string, now time.Time, tokens int) error {
 		return err
 	}
 	return store.WriteFileAtomic(p, b, 0o644)
+}
+
+// Fetches returns how many fetches the harness has been counted for today (UTC).
+func Fetches(harness string, now time.Time) int {
+	var d day
+	if b, err := os.ReadFile(counterPath(harness, now)); err == nil {
+		_ = json.Unmarshal(b, &d)
+	}
+	return d.Fetches
+}
+
+// TakeFetch counts one fetch for the harness today when its count is below limit, under the same
+// cross-process lock as Charge. It reports the count after the call and whether the fetch was
+// taken. A limit of zero or less takes nothing.
+func TakeFetch(harness string, now time.Time, limit int) (used int, ok bool, err error) {
+	return addFetches(harness, now, 1, limit)
+}
+
+// GiveBackFetch returns a fetch that TakeFetch counted and that was then not made.
+func GiveBackFetch(harness string, now time.Time) error {
+	_, _, err := addFetches(harness, now, -1, 0)
+	return err
+}
+
+func addFetches(harness string, now time.Time, delta, limit int) (int, bool, error) {
+	p := counterPath(harness, now)
+	unlock, err := store.LockPath(p + ".lock")
+	if err != nil {
+		return 0, false, err
+	}
+	defer unlock()
+
+	var d day
+	if b, rerr := os.ReadFile(p); rerr == nil {
+		_ = json.Unmarshal(b, &d)
+	}
+	if delta > 0 && d.Fetches >= limit {
+		return d.Fetches, false, nil
+	}
+	d.Fetches += delta
+	if d.Fetches < 0 {
+		d.Fetches = 0
+	}
+	b, err := json.Marshal(d)
+	if err != nil {
+		return d.Fetches, false, err
+	}
+	if err := store.WriteFileAtomic(p, b, 0o644); err != nil {
+		return d.Fetches, false, err
+	}
+	return d.Fetches, true, nil
 }
 
 // Decision is what a read may return under the ceilings.
