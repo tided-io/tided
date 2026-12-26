@@ -62,6 +62,32 @@ tided discover -mode probe -features https://www.govinfo.gov/app/collection/USCO
 (thin SPA with sitemaps), `escalate_xhr_driver`, `escalate_browser_driver`, `inspect_frames`,
 `adopt_links_or_dig`, `adopt_non_html`, and `adopt_page`.
 
+## Fetch escalation policy (`fetch-escalation.graphula.json`)
+
+`tided fetch <url> -auto` fetches once over HTTP and, when the result is not a clean page, asks
+this graph for the one next step. It is compiled into the `tided` binary; a Go table that mirrors
+it case for case decides on machines without a `graphula` binary, and a test holds the two equal on
+every combination of the graph's declared inputs. See
+[docs/design/typed-fetch-results.md](../../docs/design/typed-fetch-results.md) §3.6.
+
+```sh
+tided fetch https://example.org/app -auto -json
+tided fetch https://example.org/app -auto -json -graph ./my-escalation.graphula.json
+```
+
+Inputs are the typed result of the fetch (`fetch_outcome`, `fetch_reason`), `robots_outcome`,
+whether a browser driver is installed (`browser_available`) and was already tried
+(`browser_tried`), and the `feed_count` and `sitemap_count` a probe supplies. The counts stay JSON
+`null` until a case needs them: the graph then answers `unresolved` naming the missing count, and
+`-auto` runs one `tided discover -mode probe` and asks again.
+
+The action is one of `adopt_page`, `stop_robots_disallow`, `inspect_robots_block`, `run_relocate`
+(`404`/`410`), `backoff_retry` (`429`/`5xx`/timeouts), `stop_refused` (`401`/`451`/TLS, and a `403`
+the browser also received), `adopt_non_html`, `fix_config`, `escalate_browser_driver` (a script
+shell, an empty page or a `403`, once), `adopt_feed`, `run_surface`, `install_browser_driver` and
+`keep_result`. A graph passed with `-graph` answers with the same action names; the keeper reports
+any other action as `next = "stop"` and takes no step for it.
+
 ## Freshness policy (`freshness-policy.graphula.json` and `freshness-rules.csv`)
 
 For time-based and event-based freshness routing over stored modules configured with
