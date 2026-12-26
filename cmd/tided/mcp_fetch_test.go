@@ -261,6 +261,7 @@ func TestMCPFetchHostListContainsTheTool(t *testing.T) {
 		{Allow: "https://docs.example.org", PerDay: 1, Keep: 1},
 		{Allow: "docs.example.org,", PerDay: 1, Keep: 1},
 		{Allow: "docs.example.org", Graph: "graph.json", PerDay: 1, Keep: 1},
+		{Graph: filepath.Join(t.TempDir(), "absent.graphula.json"), PerDay: 1, Keep: 1},
 		{PerDay: 0, Keep: 1},
 		{PerDay: 1, Keep: 0},
 		{PerDay: 1, Keep: 1, TTL: -time.Second},

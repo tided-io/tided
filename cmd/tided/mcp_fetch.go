@@ -104,6 +104,12 @@ func newMCPFetcher(cfg mcpFetchConfig) (*mcpFetcher, error) {
 			return nil, fmt.Errorf("-fetch-graph applies without -fetch-allow: a host list limits the tool to the HTTP fetch, which takes no escalation step")
 		}
 	}
+	if cfg.Graph != "" {
+		// A graph that cannot decide is found when the server starts, not on a model's first call.
+		if err := policy.CheckFetchGraph(context.Background(), cfg.Graph); err != nil {
+			return nil, fmt.Errorf("-fetch-graph: %w", err)
+		}
+	}
 	if cfg.PerDay < 1 {
 		return nil, fmt.Errorf("-fetch-per-day: want a count of 1 or more, got %d", cfg.PerDay)
 	}
