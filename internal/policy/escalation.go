@@ -215,17 +215,36 @@ func GateFetchEscalation(ctx context.Context, graphPath string, graphJSON []byte
 		}
 		switch res.Status {
 		case "determined":
-			if res.Sym == "" {
-				return Decision{}, errors.New("fetch escalation graph: determined action is not a symbol")
+			if !isToken(res.Sym) {
+				return Decision{}, errors.New("fetch escalation graph: determined action is not a lowercase symbol such as adopt_page")
 			}
 			return Decision{Action: res.Sym, By: DecidedByGraph}, nil
 		case "unresolved":
+			if res.Missing != "" && !isToken(res.Missing) {
+				return Decision{}, errors.New("fetch escalation graph: the missing input is not named by a lowercase symbol")
+			}
 			return Decision{Missing: res.Missing, By: DecidedByGraph}, nil
 		default:
 			return Decision{}, fmt.Errorf("fetch escalation graph: action status %q", res.Status)
 		}
 	}
 	return Decision{}, errors.New("fetch escalation graph: no action output for the row")
+}
+
+// isToken reports whether s is a lowercase symbol of the form the shipped graph uses for an action
+// or an input name: a letter, then letters, digits and underscores, 64 bytes at most. A decision
+// is printed and returned as data, so nothing else from a graph's output is carried into one.
+func isToken(s string) bool {
+	if s == "" || len(s) > 64 || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // NextStep turns a decision into the one token `tided fetch` reports as `next`. browserDrivers
