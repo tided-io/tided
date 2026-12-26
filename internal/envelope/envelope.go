@@ -157,6 +157,14 @@ func sliceUTF8(content []byte, start, maxBytes int) ([]byte, bool) {
 	return content[start:end], start > 0 || end < len(content)
 }
 
+// ForVersion returns e describing one retained version: its robots_policy is the version's own,
+// the policy of the fetch that produced or last confirmed that version, and not the policy of the
+// module's most recent fetch (DR-011).
+func (e Envelope) ForVersion(v store.VersionSummary) Envelope {
+	e.RobotsPolicy = v.RobotsPolicy
+	return e
+}
+
 // BuildWithMeta makes the envelope for a slice of stored content, attaching source, SHA-256 digest,
 // freshness clocks, and MIME content type, and withholding raw bytes when the payload is binary.
 func BuildWithMeta(uri string, m store.Module, content []byte, mimeType string, start, maxBytes int) Envelope {

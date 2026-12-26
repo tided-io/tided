@@ -209,8 +209,8 @@ func newServerWithOptions(project, defaultFraming string, subPollInterval time.D
 			}
 			var content []byte
 			var mime string
+			var vmeta store.VersionSummary
 			if ver > 0 {
-				var vmeta store.VersionSummary
 				content, mime, vmeta, err = store.ReadVersion(m.Project, m.Name, ver, in.Path)
 				if err == nil {
 					uri = fmt.Sprintf("%s?version=%d", uri, vmeta.Version)
@@ -224,6 +224,9 @@ func newServerWithOptions(project, defaultFraming string, subPollInterval time.D
 				return text("error: " + err.Error()), nil, nil
 			}
 			env := envelope.ReadWithOptions(uri, m, content, mime, in.Start, in.MaxBytes, clientName(req.Session), false)
+			if ver > 0 {
+				env = env.ForVersion(vmeta)
+			}
 			if mode == envelope.FramingDelimited {
 				metaJSON, fencedBody, _ := envelope.FrameDelimited(env)
 				return twoBlockText(metaJSON, fencedBody), nil, nil
@@ -299,6 +302,9 @@ func newServerWithOptions(project, defaultFraming string, subPollInterval time.D
 					"binary":           res.Binary,
 					"truncated":        res.Truncated,
 				}
+				if res.RobotsPolicy != "" {
+					meta["robots_policy"] = res.RobotsPolicy
+				}
 				metaJSON, fenced := envelope.FrameUntrustedText(meta, res.Diff)
 				return twoBlockText(metaJSON, fenced), nil, nil
 			}
@@ -322,11 +328,18 @@ func newServerWithOptions(project, defaultFraming string, subPollInterval time.D
 					lines.Write(b)
 					lines.WriteByte('\n')
 				}
-				metaJSON, fenced := envelope.FrameUntrustedText(map[string]any{
+				meta := map[string]any{
 					"project": project,
 					"module":  in.Module,
 					"count":   len(rems),
-				}, strings.TrimRight(lines.String(), "\n"))
+				}
+				for _, r := range rems {
+					if r.RobotsPolicy != "" {
+						meta["robots_policy"] = r.RobotsPolicy
+						break
+					}
+				}
+				metaJSON, fenced := envelope.FrameUntrustedText(meta, strings.TrimRight(lines.String(), "\n"))
 				return twoBlockText(metaJSON, fenced), nil, nil
 			}
 			b, _ := json.MarshalIndent(map[string]any{
@@ -378,7 +391,7 @@ func newServerWithOptions(project, defaultFraming string, subPollInterval time.D
 				if nl := strings.IndexByte(out, '\n'); nl >= 0 {
 					body = out[nl+1:]
 				}
-				metaJSON, fenced := envelope.FrameGrepDelimited(m.Name, fmtStamp(st.FreshAsOf), store.Stale(m, st), body)
+				metaJSON, fenced := envelope.FrameGrepDelimited(m.Name, fmtStamp(st.FreshAsOf), store.Stale(m, st), st.RobotsPolicy, body)
 				return twoBlockText(metaJSON, fenced), nil, nil
 			}
 			return text(out), nil, nil
@@ -490,7 +503,12 @@ func grepWithLimit(m store.Module, content []byte, mime, pattern, prefix string,
 	}
 	st := store.GetState(m.Project, m.Name)
 	var b strings.Builder
-	fmt.Fprintf(&b, "fresh_as_of=%s stale=%v\n", fmtStamp(st.FreshAsOf), store.Stale(m, st))
+	fmt.Fprintf(&b, "fresh_as_of=%s stale=%v", fmtStamp(st.FreshAsOf), store.Stale(m, st))
+	if st.RobotsPolicy != "" {
+		// The lines below were fetched with a robots.txt check skipped (DR-011).
+		fmt.Fprintf(&b, " robots_policy=%s", st.RobotsPolicy)
+	}
+	b.WriteByte('\n')
 	paths := store.Paths(m.Project, m.Name)
 	if len(paths) <= 1 && envelope.IsBinary(mime, content) {
 		sum := sha256.Sum256(content)

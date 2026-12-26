@@ -121,6 +121,7 @@ type GrepMeta struct {
 	Module         string `json:"module"`
 	FreshAsOf      string `json:"fresh_as_of"`
 	Stale          bool   `json:"stale"`
+	RobotsPolicy   string `json:"robots_policy,omitempty"` // "operator_opt_out" when the searched content was fetched with a robots.txt check skipped (DR-011)
 	Framing        string `json:"framing"`
 	DelimiterID    string `json:"delimiter_id,omitempty"`
 	ContentAltered bool   `json:"content_altered,omitempty"`
@@ -128,7 +129,7 @@ type GrepMeta struct {
 }
 
 // FrameGrepDelimited wraps untrusted grep match lines in a DR-008 Layer 1 nonce fence separate from metadata.
-func FrameGrepDelimited(module, freshAsOf string, stale bool, body string) (metaJSON string, fencedBody string) {
+func FrameGrepDelimited(module, freshAsOf string, stale bool, robotsPolicy, body string) (metaJSON string, fencedBody string) {
 	clean, count := NeutralizeFenceTags(body)
 	nonce := NewNonce(clean)
 	meta := GrepMeta{
@@ -136,6 +137,7 @@ func FrameGrepDelimited(module, freshAsOf string, stale bool, body string) (meta
 		Module:         module,
 		FreshAsOf:      freshAsOf,
 		Stale:          stale,
+		RobotsPolicy:   robotsPolicy,
 		Framing:        FramingDelimited,
 		DelimiterID:    nonce,
 		ContentAltered: count > 0,
