@@ -652,3 +652,48 @@ func TestRobotsVerdictFollowsThePathAServerWouldRoute(t *testing.T) {
 		t.Fatalf("driver was given %q, want the checked spelling", got)
 	}
 }
+
+// A dispatch cancelled while it waits for its turn never started, so the origin's clock goes
+// back to where it was: the next dispatch waits one interval from the last real start, not two.
+func TestCancelledWaitGivesItsTurnBack(t *testing.T) {
+	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	cancelNext := false
+	var waits []time.Duration
+	p := &originPacer{
+		now: func() time.Time { return now },
+		sleep: func(_ context.Context, d time.Duration) error {
+			waits = append(waits, d)
+			if cancelNext {
+				return context.Canceled
+			}
+			now = now.Add(d)
+			return nil
+		},
+	}
+	const origin = "https://example.org"
+	first, err := p.acquire(context.Background(), origin, time.Hour, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first()
+
+	cancelNext = true
+	if _, err := p.acquire(context.Background(), origin, time.Hour, 1); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled wait: err = %v", err)
+	}
+	cancelNext = false
+	third, err := p.acquire(context.Background(), origin, time.Hour, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	third()
+	if len(waits) != 2 || waits[0] != time.Hour || waits[1] != time.Hour {
+		t.Fatalf("waits = %v, want one hour each: the cancelled turn was given back", waits)
+	}
+	p.mu.Lock()
+	inUse := p.origins[origin].inUse
+	p.mu.Unlock()
+	if inUse != 0 {
+		t.Fatalf("slots still held after a cancelled wait: %d", inUse)
+	}
+}

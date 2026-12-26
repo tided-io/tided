@@ -188,12 +188,14 @@ func (p *originPacer) acquire(ctx context.Context, origin string, interval time.
 	// p.mu is held here.
 	now := p.clock()
 	var wait time.Duration
+	prev := st.last
 	if next := st.last.Add(interval); !st.last.IsZero() && next.After(now) {
 		wait = next.Sub(now)
 		st.last = next
 	} else {
 		st.last = now
 	}
+	reserved := st.last
 	if p.calls++; p.calls%pacerSweepEvery == 0 {
 		p.sweepLocked(now)
 	}
@@ -211,6 +213,13 @@ func (p *originPacer) acquire(ctx context.Context, origin string, interval time.
 	}
 	if wait > 0 {
 		if err := p.pause(ctx, wait); err != nil {
+			// The dispatch never started. Its turn is given back, unless a later dispatch has
+			// already booked the one after it.
+			p.mu.Lock()
+			if st.last.Equal(reserved) {
+				st.last = prev
+			}
+			p.mu.Unlock()
 			release()
 			return nil, err
 		}
