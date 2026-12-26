@@ -317,8 +317,16 @@ grep -qx "mcp add --scope user tided -- $T mcp -fetch -fetch-allow docs.example.
 grep -q '^\[mcp_servers.tided\]$' "$work/home/.codex/config.toml" || { echo "agent_attach: Codex registration missing"; exit 1; }
 grep -q '"tided"' "$work/home/.gemini/config/mcp_config.json" || { echo "agent_attach: Antigravity registration missing"; exit 1; }
 grep -q "outbound requests" "$work/user.out" || { echo "agent_attach: -fetch was installed without naming the outbound channel"; exit 1; }
+# Codex's own `codex mcp add` puts a new server's tables after the last table of the file, here
+# TIDED's. They are the other server's: an install with other arguments and the uninstall leave
+# them as they are, and nothing printed repeats their values.
+printf '\n[mcp_servers.other]\ncommand = "other"\n\n[mcp_servers.other.env]\nTOKEN = "s3cret-value"\n' >> "$work/home/.codex/config.toml"
+HOME="$work/home" CLAUDE_CONFIG_DIR= CODEX_HOME= "$T" agent install codex -bin "$T" > "$work/codex-again.out"
+grep -q '^args = \["mcp"\]$' "$work/home/.codex/config.toml" || { echo "agent_attach: the second Codex install did not rewrite its table"; cat "$work/home/.codex/config.toml"; exit 1; }
 HOME="$work/home" CLAUDE_CONFIG_DIR= CODEX_HOME= PATH="$work/fakebin:$PATH" "$T" agent uninstall all > "$work/user-un.out"
-[ ! -s "$work/home/.codex/config.toml" ] || { echo "agent_attach: uninstall left the Codex block"; cat "$work/home/.codex/config.toml"; exit 1; }
+printf '[mcp_servers.other]\ncommand = "other"\n\n[mcp_servers.other.env]\nTOKEN = "s3cret-value"\n' > "$work/codex.want"
+cmp -s "$work/home/.codex/config.toml" "$work/codex.want" || { echo "agent_attach: uninstall did not leave the other Codex server as it was"; cat "$work/home/.codex/config.toml"; exit 1; }
+if grep -q "s3cret-value" "$work/codex-again.out" "$work/user-un.out"; then echo "agent_attach: the installer printed another server's value"; exit 1; fi
 
 echo "agent_attach: 4. rules and hook"
 printf '# Project\n\nOur own rules.\n' > "$work/AGENTS.md"
