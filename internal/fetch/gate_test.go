@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/tided-io/tided/internal/netguard"
 )
 
 // stubPrecheck replaces the built-in precheck child with an in-process runner for one test.
@@ -303,9 +305,46 @@ func TestInvalidOptOutFailsClosedForEveryDriver(t *testing.T) {
 	if n := driverStarts(t, logPath); n != 0 || calls.Load() != 0 {
 		t.Fatalf("invalid opt-out still dispatched: starts=%d prechecks=%d", n, calls.Load())
 	}
-	// A worker child handed the same invalid value enforces robots.txt for every host.
+	// A worker child handed the same invalid value fetches nothing.
+	if c, err := NewWorkerClient(); err == nil || c != nil {
+		t.Fatalf("NewWorkerClient accepted an invalid value: %+v, %v", c, err)
+	}
+	resp := ExecuteWorker(context.Background(), WorkerRequest{Source: "https://example.org/open", Shape: "page"})
+	if resp.Outcome != OutcomeFailedConfig || !strings.Contains(resp.Error, RobotsOptOutEnv+": invalid entry") {
+		t.Fatalf("worker with an invalid opt-out: %+v", resp)
+	}
+}
+
+// The opt-out changes what a fetch does in one place, a worker process. A client the keeper
+// builds in its own process (the corridor check, relocation recovery, the package-level client)
+// enforces robots.txt for every host whatever the variable holds.
+func TestOnlyWorkerClientsApplyTheOptOut(t *testing.T) {
+	t.Setenv(RobotsOptOutEnv, "*")
 	if c := NewClient(); !c.RobotsOptOut.Empty() {
-		t.Fatalf("NewClient widened on an invalid value: %+v", c.RobotsOptOut)
+		t.Fatalf("NewClient applied the opt-out: %+v", c.RobotsOptOut)
+	}
+	if c := NewClientWithPolicy(netguard.DefaultPolicy()); !c.RobotsOptOut.Empty() {
+		t.Fatalf("NewClientWithPolicy applied the opt-out: %+v", c.RobotsOptOut)
+	}
+	if !DefaultClient.RobotsOptOut.Empty() {
+		t.Fatalf("DefaultClient applies an opt-out: %+v", DefaultClient.RobotsOptOut)
+	}
+	wc, err := NewWorkerClient()
+	if err != nil || !wc.RobotsOptOut.Matches("example.org") {
+		t.Fatalf("NewWorkerClient: %+v, %v", wc, err)
+	}
+
+	// The keeper's client refuses a disallowed path with the variable set to every host.
+	var requested []string
+	c, _, _ := newTestClient(func(r *http.Request) (*http.Response, error) {
+		requested = append(requested, r.URL.Path)
+		if r.URL.Path == "/robots.txt" {
+			return textResponse(200, "text/plain", "User-agent: *\nDisallow: /private/\n"), nil
+		}
+		return textResponse(200, "text/plain", "body"), nil
+	})
+	if _, _, _, err := c.Fetch(context.Background(), "https://example.org/private/x", 0); err == nil || !strings.Contains(err.Error(), "disallowed by robots.txt") {
+		t.Fatalf("keeper client under TIDED_ROBOTS_OPT_OUT=*: err = %v, requested %v", err, requested)
 	}
 }
 

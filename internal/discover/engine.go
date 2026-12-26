@@ -17,9 +17,21 @@ import (
 	"github.com/tided-io/tided/internal/pagecomp"
 )
 
-// Execute runs a bounded discovery request using a fresh polite HTTP client.
+// Execute runs a bounded discovery request using a fresh polite HTTP client that enforces
+// robots.txt for every host. It is the form the keeper may call in its own process.
 func Execute(ctx context.Context, req Request) (Report, error) {
 	return ExecuteWithClient(ctx, fetch.NewClient(), req)
+}
+
+// ExecuteInWorker is Execute for the isolated discover-worker process: its client applies the
+// operator's robots.txt opt-out (DR-011), and the report says so when a check was skipped. An
+// invalid opt-out value is an error and nothing is fetched.
+func ExecuteInWorker(ctx context.Context, req Request) (Report, error) {
+	c, err := fetch.NewWorkerClient()
+	if err != nil {
+		return Report{}, err
+	}
+	return ExecuteWithClient(ctx, c, req)
 }
 
 // ExecuteWithClient runs a bounded discovery request against a supplied polite fetch.Client.

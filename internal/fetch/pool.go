@@ -54,7 +54,7 @@ func ServeWorkerPool(ctx context.Context, stdin io.Reader, stdout io.Writer, con
 	if concurrency > 128 {
 		concurrency = 128
 	}
-	client := NewClient()
+	client, clientErr := NewWorkerClient()
 	sem := make(chan struct{}, concurrency)
 	var writeMu sync.Mutex
 	var wg sync.WaitGroup
@@ -81,7 +81,13 @@ func ServeWorkerPool(ctx context.Context, stdin io.Reader, stdout io.Writer, con
 						defer func() { <-sem }()
 						rctx, cancel := context.WithTimeout(ctx, workerTimeoutFor(req.Req))
 						defer cancel()
-						resp := ExecuteWorkerWithClient(rctx, client, req.Req)
+						var resp WorkerResponse
+						if clientErr != nil {
+							// An invalid opt-out value: every request fails before anything is fetched.
+							resp = failResponse(clientErr)
+						} else {
+							resp = ExecuteWorkerWithClient(rctx, client, req.Req)
+						}
 						out, merr := json.Marshal(PoolResponse{ID: req.ID, Resp: resp})
 						if merr != nil {
 							out, _ = json.Marshal(PoolResponse{

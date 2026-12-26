@@ -91,12 +91,11 @@ type Client struct {
 }
 
 // NewClient constructs a polite HTTP fetcher with dial-time SSRF protection, HTTP/2 pooling,
-// and default ceilings and intervals.
+// and default ceilings and intervals. It enforces robots.txt for every host: the operator opt-out
+// (DR-011) is applied by NewWorkerClient alone, so a fetch the keeper makes in its own process is
+// never one whose robots.txt check was skipped.
 func NewClient() *Client {
-	// An invalid opt-out value never widens: the list stays empty and robots.txt is enforced.
-	optOut, _ := RobotsOptOutFromEnv()
 	return &Client{
-		RobotsOptOut: optOut,
 		HTTPClient: &http.Client{
 			Transport: netguard.NewDefaultSafeTransport(),
 			Timeout:   60 * time.Second,
@@ -113,6 +112,20 @@ func NewClient() *Client {
 		delays:        map[string]time.Duration{},
 		sems:          map[string]chan struct{}{},
 	}
+}
+
+// NewWorkerClient is NewClient for an isolated worker process: it applies the operator's
+// TIDED_ROBOTS_OPT_OUT list, the one place that list changes what a fetch does. Only worker
+// entry points call it, because a worker's result is the one that carries the robots_policy mark
+// back to the keeper. An invalid value is an error and no client is returned.
+func NewWorkerClient() (*Client, error) {
+	optOut, err := RobotsOptOutFromEnv()
+	if err != nil {
+		return nil, failedConfig(ReasonInvalidRequest, err)
+	}
+	c := NewClient()
+	c.RobotsOptOut = optOut
+	return c, nil
 }
 
 // NewClientWithPolicy constructs a polite HTTP fetcher enforcing an explicit netguard.Policy.

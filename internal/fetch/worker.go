@@ -105,13 +105,20 @@ func (r WorkerResponse) ToStoreFiles() []store.File {
 	return out
 }
 
-// ExecuteWorker performs a single fetch task inside the isolated worker process using a fresh polite Client.
+// ExecuteWorker performs a single fetch task inside the isolated worker process using a fresh
+// polite Client that applies the operator opt-out. An invalid opt-out value fails the request
+// before anything is fetched.
 func ExecuteWorker(ctx context.Context, req WorkerRequest) WorkerResponse {
-	return ExecuteWorkerWithClient(ctx, NewClient(), req)
+	c, err := NewWorkerClient()
+	if err != nil {
+		return failResponse(err)
+	}
+	return ExecuteWorkerWithClient(ctx, c, req)
 }
 
 // ExecuteWorkerWithClient executes a worker request against a supplied Client without mutating
 // shared client fields, so it is safe to call concurrently from a pooled fetch-worker process.
+// A nil Client selects a robots.txt-enforcing one.
 func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) WorkerResponse {
 	if c == nil {
 		c = NewClient()

@@ -38,7 +38,7 @@ func discoverWorkerCommand() error {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return fmt.Errorf("decode discover request: %w", err)
 	}
-	rep, err := discover.Execute(context.Background(), req)
+	rep, err := discover.ExecuteInWorker(context.Background(), req)
 	if err != nil {
 		rep = discover.Report{
 			Schema: discover.SchemaVersion,
