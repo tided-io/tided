@@ -44,15 +44,20 @@ that happened not to check.
    per origin (`host_interval` or the default interval, raised to any `Crawl-delay`;
    `max_concurrent` or the default limit). External discovery drivers get the same gate on every
    seed URL. No setting chooses the binary that answers the precheck.
-2. **A driver cannot skip the gate.** Enforcement no longer depends on driver code. The driver is
-   given the URL the keeper checked, and a source the keeper cannot parse is refused before any
-   process starts. Drivers may still enforce their own limits; the contract wording moves from
-   "must" to "may also".
+2. **A driver cannot skip the gate.** Whether a driver is started for a URL no longer depends on
+   driver code. The driver is given the URL the keeper checked, with its host in ASCII, and a
+   source the keeper cannot parse is refused before any process starts. The keeper sees the
+   dispatched URL only. For every request beyond it (the pages of a `shape = "pages"` walk, a
+   discovery crawl beyond its seeds, a redirect the driver follows) the driver contract keeps its
+   "must": the driver checks `robots.txt` and paces those requests itself.
 3. **The opt-out is an operator setting.** `TIDED_ROBOTS_OPT_OUT` holds a comma-separated host
    list (`example.org`, `*.example.org`, an IP literal, or `*` for every host). For a matching host
    the built-in worker and the keeper's gate skip the `robots.txt` check. The keeper's in-process
    clients, `news-worker` and `upkeep-worker` enforce `robots.txt` whatever the list holds.
    `host_interval`, `max_concurrent`, byte ceilings, SSRF checks and the user agent are unchanged.
+   Because the skipped `robots.txt` request was also what resolved the name behind the dial guard,
+   the gate resolves an opted-out host itself before it starts an external driver and refuses a
+   name that points at a blocked address.
    A `Crawl-delay` is part of `robots.txt` and is not read for an opted-out host.
 4. **The opt-out is never set by content or by a model.** No `tided.toml` key, no CLI flag, no MCP
    tool argument and no worker request field can enable it. It is read from the environment of the

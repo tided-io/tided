@@ -125,11 +125,15 @@ open-source projects into TIDED's open contracts:
    TIDED runs your driver inside the same stripped-env (`$TIDED_HOME` withheld), empty temp-dir,
    bounded-pipe sandbox as the built-in worker.
 4. The keeper checks `robots.txt` for the module's source and paces dispatches per origin before
-   your driver starts, so a driver is never started for a URL `robots.txt` disallows. Your driver
-   applies `host_interval_ms`, `max_concurrent` and `max_bytes` to the requests it makes itself.
+   your driver starts, so a driver is never started for a URL `robots.txt` disallows. The keeper
+   sees that one URL. A driver that requests more (the pages of a `shape = "pages"` walk, a
+   discovery crawl beyond its seeds, a redirect it follows) must check `robots.txt` for each of
+   those requests itself, and applies `host_interval_ms`, `max_concurrent` and `max_bytes` to them.
 5. `source` arrives as the URL the keeper checked: an absolute `http` or `https` URL, scheme and
-   host in lower case, dot segments removed, escapes of unreserved characters decoded. Fetch that
-   string as given.
+   host in lower case, the default port dropped, dot segments removed, escapes of unreserved
+   characters decoded. The host is written in ASCII: a source whose host is in another script is
+   refused before your driver starts, so list an internationalised name in its punycode form
+   (`xn--...`). Fetch that string as given.
 
 ### Operator `robots.txt` opt-out
 
@@ -165,9 +169,11 @@ Write host names in ASCII. An internationalised name goes in its punycode form (
   registered by `tided install` reads only `TIDED_HOME`; add the variable to that launchd or
   systemd unit to apply it there.
 - `host_interval`, `max_concurrent`, the `TIDED/0.1 (+https://tided.io/bot)` user agent, byte
-  ceilings and the SSRF guard stay on. A `Crawl-delay` is part of `robots.txt`, so it is not read
-  for an opted-out host. `shape = "news"`, `tided upkeep`, auto-relocation and the corridor watcher
-  always enforce `robots.txt`.
+  ceilings and the SSRF guard stay on. For an external driver the keeper resolves an opted-out
+  host itself and refuses a name that points at a loopback, private or metadata address, because
+  the skipped `robots.txt` request was what resolved it otherwise. A `Crawl-delay` is part of
+  `robots.txt`, so it is not read for an opted-out host. `shape = "news"`, `tided upkeep`,
+  auto-relocation and the corridor watcher always enforce `robots.txt`.
 
 ## 5. Adding Agent Skills (`tided mcp`)
 

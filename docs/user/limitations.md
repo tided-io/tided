@@ -33,16 +33,20 @@ unfinished phase item so readers can judge what works today versus what remains 
   `tided fetch` sweeps route requests by `FNV-1a(origin)` across `K` warm crash-isolated
   `fetch-worker -pool` processes so same-origin modules share HTTP/2 keep-alive, a 15m compiled
   `robots.txt` cache, and `host_interval` / `Crawl-delay` pacing.
-- **`robots.txt` and pacing are enforced by the keeper for every driver (DR-011).** An external
-  `tided-driver-<slug>` is started only after the keeper has checked `robots.txt` for the
-  dispatched URL and taken the per-origin pacing slot. The check covers that URL; requests a browser
-  makes after its first navigation stay the driver's responsibility. The keeper's per-origin clock
+- **`robots.txt` and pacing are enforced by the keeper for the URL it dispatches to any driver
+  (DR-011).** An external `tided-driver-<slug>` is started only after the keeper has checked
+  `robots.txt` for the dispatched URL and taken the per-origin pacing slot. The check covers that
+  URL. Requests a driver makes beyond it (a browser's later navigations, the pages of a
+  `shape = "pages"` walk, a discovery crawl, a redirect it follows) are not seen by the keeper; the
+  driver contract requires the driver to check and pace them. The keeper's per-origin clock
   covers the checks and dispatches it makes for external drivers; a built-in fetch paces inside its
   own worker, so the two do not wait on each other. The operator of the machine
   can opt named hosts out with `TIDED_ROBOTS_OPT_OUT` (see
   [extending.md](extending.md#operator-robotstxt-opt-out)); a daemon started by `tided install`
   reads only `TIDED_HOME`, so the variable must be added to that unit by hand. The user agent,
   `host_interval`, `max_concurrent`, byte ceilings and the SSRF guard have no off switch.
+  `TIDED_ALLOW_LOOPBACK=1` is a development switch that permits loopback addresses for fixtures on
+  the same machine; private, link-local and metadata addresses stay blocked with it.
 - **A web source is an absolute `http` or `https` URL with a host name and no embedded
   credentials (R-63).** `tided add` and manifest load refuse anything else. Send credentials with
   `headers_env`, never in the URL.

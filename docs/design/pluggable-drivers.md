@@ -135,12 +135,14 @@ single-document HTTP validators):
 
 ## Contract Invariants for Any Custom Driver
 
-1. Enforce `max_bytes` before returning data, and apply `host_interval_ms` and `max_concurrent` to
-   every request the driver makes after its first navigation. The keeper itself checks `robots.txt`
-   for the dispatched URL and paces dispatches per origin before the driver starts
+1. Enforce `max_bytes` before returning data. The keeper checks `robots.txt` for the dispatched
+   URL and paces dispatches per origin before the driver starts
    ([DR-011](../decisions/DR-011-keeper-driver-gate-and-robots-opt-out.md),
    [driver-gate-and-robots-opt-out.md](driver-gate-and-robots-opt-out.md)), so a driver is never
-   started for a URL `robots.txt` disallows.
+   started for a URL `robots.txt` disallows. The keeper sees that one URL. Every other request is
+   the driver's to check: a driver that requests more than the dispatched URL (the pages of a
+   `shape = "pages"` walk, a discovery crawl beyond its seeds, a redirect it follows) must enforce
+   `robots.txt`, `host_interval_ms` and `max_concurrent` for each of those requests itself.
 2. Never access `$TIDED_HOME` or assume store layout; return all fetched payloads strictly on `stdout`.
 3. Fail closed on missing dependencies (e.g., `errored: no browser`), policy refusals, or oversized
    responses — never return partial or silently downgraded payloads as success. Report a refusal

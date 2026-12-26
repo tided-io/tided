@@ -139,7 +139,11 @@ its interval after the latest of them:
 
 - The interval is `host_interval_ms`, or `DefaultMinInterval` (250 ms) when the request sets none.
 - Once a precheck has read a `Crawl-delay` for the origin, every later precheck and dispatch to
-  that origin waits at least that long.
+  that origin waits at least that long. A precheck that fails read none and leaves the delay as it
+  was.
+- An origin is keyed in one spelling (`internal/weburl`): scheme and host in lower case, the
+  default port, an empty port and the root dot dropped. `https://example.org:443/a` and
+  `https://example.org/b` share one clock and one set of slots.
 - The first dispatch to an origin is therefore spaced from the precheck that allowed it.
 - `max_concurrent`, or `DefaultMaxConcurrent`, bounds the dispatches in flight per origin.
 - A dispatch that is cancelled while it waits gives its turn back.
@@ -170,9 +174,20 @@ What this clock covers, stated exactly:
 | `*` | every host |
 
 Host names compare case-insensitively, without port, with or without a trailing dot. A name is
-written in ASCII; an internationalised name is listed in its punycode form (`xn--...`), and a URL
-host spelled in Unicode matches no entry. An IP literal is compared as an address and only against
-listed addresses: a wildcard entry never covers one.
+written in ASCII; an internationalised name is listed in its punycode form (`xn--...`). An IP
+literal is compared as an address and only against listed addresses: a wildcard entry never covers
+one.
+
+Two host rules hold at the gate whatever the list says, because an external driver opens the URL
+with a client the keeper cannot watch connect:
+
+- The source's host is written in ASCII. A host in another script is mapped to ASCII by each client
+  before it connects, so a host of circled or fullwidth digits, or one with a soft hyphen, can read
+  as `127.0.0.1`, `169.254.169.254` or `localhost` to the driver while it reads as a harmless name
+  to a lexical check. Such a source is refused before any driver is started.
+- For an opted-out host the keeper resolves the name and refuses it when any address it resolves
+  to is blocked by the network policy. With `robots.txt` enforced, the precheck's own request does
+  this behind the dial guard; with it skipped, nothing else would.
 
 The list is applied in two places:
 
