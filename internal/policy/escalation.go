@@ -233,13 +233,19 @@ func GateFetchEscalation(ctx context.Context, graphPath string, graphJSON []byte
 // is the built-in one). afterProbe says whether the probe counts were already consulted.
 func NextStep(d Decision, s FetchSituation, sourceContentType string, browserDrivers []string, afterProbe bool) string {
 	if !d.Resolved() {
-		if afterProbe {
+		// The counts are what is missing. After the probe nothing more can supply them, and after
+		// a browser fetch -auto has no step left that this result has not already had.
+		if afterProbe || s.BrowserTried {
 			return NextStop
 		}
 		return NextAuto
 	}
 	switch d.Action {
 	case ActionAdoptPage:
+		if s.Outcome != fetch.OutcomeFetched && s.Outcome != fetch.OutcomeUnchanged {
+			// A custom graph that adopts a fetch that did not succeed is reported, never acted on.
+			return NextStop
+		}
 		return NextDone
 	case ActionEscalateBrowser:
 		if len(browserDrivers) == 0 {
@@ -265,7 +271,14 @@ func NextStep(d Decision, s FetchSituation, sourceContentType string, browserDri
 		return NextReshapeRaw
 	case ActionFixConfig, ActionInstallBrowser:
 		return NextFixConfig
-	case ActionStopRobots, ActionInspectRobots, ActionStopRefused:
+	case ActionInspectRobots:
+		if s.Outcome == fetch.OutcomeFailedRetryable {
+			// robots.txt answered with a server error or the network failed: a later attempt can
+			// read it.
+			return NextRetry
+		}
+		return NextStop
+	case ActionStopRobots, ActionStopRefused:
 		return NextStop
 	case ActionKeepResult:
 		switch s.Outcome {

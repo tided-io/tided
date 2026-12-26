@@ -359,12 +359,14 @@ func TestNextStep(t *testing.T) {
 		{"403 with no browser that can answer, not probed", FetchSituation{Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonForbidden}, "", nil, false, NextAuto},
 		{"403 with no browser that can answer, nothing found", FetchSituation{Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonForbidden, FeedCount: &zero, SitemapCount: &zero}, "", nil, true, NextStop},
 		{"403 with no browser that can answer, feed found", FetchSituation{Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonForbidden, FeedCount: &one, SitemapCount: &zero}, "", nil, true, NextDiscoverSurface},
+		{"403 from a browser driver, not probed", FetchSituation{Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonForbidden, BrowserAvailable: true, BrowserTried: true}, "", nil, false, NextStop},
 		{"404", FetchSituation{Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonNotFound, BrowserAvailable: true}, "", []string{"chrome"}, false, NextRelocate},
 		{"429", FetchSituation{Outcome: fetch.OutcomeFailedRetryable, Reason: fetch.ReasonRateLimited, BrowserAvailable: true}, "", []string{"chrome"}, false, NextWait},
 		{"503", FetchSituation{Outcome: fetch.OutcomeFailedRetryable, Reason: fetch.ReasonServerError}, "", nil, false, NextRetry},
 		{"unclassified", FetchSituation{Outcome: fetch.OutcomeFailedRetryable, Reason: fetch.ReasonUnclassified}, "", nil, false, NextRetry},
 		{"robots disallow", FetchSituation{Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonRobotsDisallow, BrowserAvailable: true}, "", []string{"chrome"}, false, NextStop},
 		{"robots unreachable", FetchSituation{Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonRobotsUnreach, BrowserAvailable: true}, "", []string{"chrome"}, false, NextStop},
+		{"robots unreachable for now", FetchSituation{Outcome: fetch.OutcomeFailedRetryable, Reason: fetch.ReasonRobotsUnreach, BrowserAvailable: true}, "", []string{"chrome"}, false, NextRetry},
 		{"401", FetchSituation{Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonAuthRequired, BrowserAvailable: true}, "", []string{"chrome"}, false, NextStop},
 		{"pdf", FetchSituation{Outcome: fetch.OutcomeIncomplete, Reason: fetch.ReasonContentMismatch}, "application/pdf", nil, false, NextReaderPDF},
 		{"other bytes", FetchSituation{Outcome: fetch.OutcomeIncomplete, Reason: fetch.ReasonContentMismatch}, "application/zip", nil, false, NextReshapeRaw},
@@ -379,5 +381,10 @@ func TestNextStep(t *testing.T) {
 	// An action from a custom graph that this binary does not know is reported as stop.
 	if got := NextStep(Decision{Action: "custom_step", By: DecidedByGraph}, FetchSituation{}, "", nil, false); got != NextStop {
 		t.Errorf("unknown action: next = %q, want stop", got)
+	}
+	// A custom graph that adopts a fetch that failed is reported as stop, beside the failure.
+	failed := FetchSituation{Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonNotFound}
+	if got := NextStep(Decision{Action: ActionAdoptPage, By: DecidedByGraph}, failed, "", nil, false); got != NextStop {
+		t.Errorf("adopt_page on a failed fetch: next = %q, want stop", got)
 	}
 }
