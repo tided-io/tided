@@ -81,35 +81,42 @@ func RunWorker(ctx context.Context, workerBin string, req Request) (Report, erro
 	if _, err := fetch.RobotsOptOutFromEnv(); err != nil {
 		return Report{}, err
 	}
-	gatePolicy := ""
+	// DR-011: the keeper checks robots.txt for every seed before any binary that is not its own
+	// worker starts: an external discovery driver, whoever supplied its path, and a worker put in
+	// place of the built-in one through TIDED_WORKER_BIN.
+	external := fetch.IsExternalDriver(norm.Driver)
+	replaced := false
 	if workerBin == "" {
-		if fetch.IsExternalDriver(norm.Driver) {
+		switch override := strings.TrimSpace(os.Getenv("TIDED_WORKER_BIN")); {
+		case external:
 			resolved, err := fetch.ResolveExternalDriver(norm.Driver)
 			if err != nil {
 				return Report{}, err
 			}
 			workerBin = resolved
-			// DR-011: the keeper checks robots.txt for every seed before an external discovery
-			// driver starts, so the driver cannot skip it.
-			for i, seed := range norm.SeedURLs {
-				check, gerr := fetch.CheckExternalSource(ctx, seed, nil)
-				if gerr != nil {
-					return Report{}, gerr
-				}
-				// The driver is given the URL the keeper checked.
-				norm.SeedURLs[i] = check.URL
-				if check.Policy != "" {
-					gatePolicy = check.Policy
-				}
-			}
-		} else if override := strings.TrimSpace(os.Getenv("TIDED_WORKER_BIN")); override != "" {
+		case override != "":
 			workerBin = override
-		} else {
+			replaced = true
+		default:
 			self, err := os.Executable()
 			if err != nil {
 				return Report{}, fmt.Errorf("resolve discover worker binary: %w", err)
 			}
 			workerBin = self
+		}
+	}
+	gatePolicy := ""
+	if external || replaced {
+		for i, seed := range norm.SeedURLs {
+			check, gerr := fetch.CheckExternalSource(ctx, seed, nil)
+			if gerr != nil {
+				return Report{}, gerr
+			}
+			// The driver is given the URL the keeper checked.
+			norm.SeedURLs[i] = check.URL
+			if check.Policy != "" {
+				gatePolicy = check.Policy
+			}
 		}
 	}
 	if p, err := exec.LookPath(workerBin); err == nil {
