@@ -91,3 +91,38 @@ func TestGraphOutputIsHeldToSymbols(t *testing.T) {
 		}
 	}
 }
+
+// What would fail after the page was requested is found before it.
+func TestCheckFetchGraphFindsAnUnusableGraphBeforeAnyRequest(t *testing.T) {
+	ctx := context.Background()
+	graph := shippedGraphFile(t)
+
+	stubGraphula(t, `{"items":[{"id":"fetch","outputs":{"action":{"status":"determined","sym":"adopt_page"}}}]}`)
+	if err := CheckFetchGraph(ctx, graph); err != nil {
+		t.Fatalf("a graph that evaluates: %v", err)
+	}
+	if err := CheckFetchGraph(ctx, filepath.Join(t.TempDir(), "absent.json")); err == nil {
+		t.Error("a path with no file passed the check")
+	}
+	notAGraph := filepath.Join(t.TempDir(), "notes.json")
+	if err := os.WriteFile(notAGraph, []byte(`{"schema":"something/else","id":"x"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckFetchGraph(ctx, notAGraph); err == nil {
+		t.Error("a file of another schema passed the check")
+	}
+
+	stubGraphula(t, "") // the engine rejects the graph
+	if err := CheckFetchGraph(ctx, graph); err == nil || !strings.Contains(err.Error(), "graph does not evaluate") {
+		t.Errorf("a graph the engine rejects: err = %v", err)
+	}
+	stubGraphula(t, `{"items":[{"id":"fetch","outputs":{"verdict":{"status":"determined","sym":"adopt_page"}}}]}`)
+	if err := CheckFetchGraph(ctx, graph); err == nil || !strings.Contains(err.Error(), "no action output") {
+		t.Errorf("a graph with no action output: err = %v", err)
+	}
+
+	t.Setenv("TIDED_GRAPHULA_BIN", "none")
+	if err := CheckFetchGraph(ctx, graph); err == nil || !strings.Contains(err.Error(), "graphula binary") {
+		t.Errorf("no graphula binary: err = %v, want it named", err)
+	}
+}

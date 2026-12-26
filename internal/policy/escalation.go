@@ -247,6 +247,25 @@ func isToken(s string) bool {
 	return true
 }
 
+// CheckFetchGraph answers, before any page is requested, whether the graph the operator named can
+// decide a fetch: the file is a graphula/v1 graph within the size cap, a graphula binary is
+// installed, and the graph evaluates one sample situation to an action or to a named missing
+// input. An operator's graph is never replaced by the built-in table, so what would fail after
+// the request is found here.
+func CheckFetchGraph(ctx context.Context, graphPath string) error {
+	if _, err := LoadGraphSpec(graphPath); err != nil {
+		return err
+	}
+	if _, err := FindGraphula(""); err != nil {
+		return fmt.Errorf("graph %q needs a graphula binary: %w", graphPath, err)
+	}
+	sample := FetchSituation{Outcome: fetch.OutcomeFetched}
+	if _, err := GateFetchEscalation(ctx, graphPath, nil, sample); err != nil {
+		return fmt.Errorf("graph %q: %w", graphPath, err)
+	}
+	return nil
+}
+
 // NextStep turns a decision into the one token `tided fetch` reports as `next`. browserDrivers
 // lists the browser drivers that are installed and not yet tried, in preference order ("chrome"
 // is the built-in one). afterProbe says whether the probe counts were already consulted.
