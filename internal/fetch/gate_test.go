@@ -407,6 +407,75 @@ func TestInvalidOptOutFailsClosedForEveryDriver(t *testing.T) {
 // The opt-out changes what a fetch does in one place, a worker process. A client the keeper
 // builds in its own process (the corridor check, relocation recovery, the package-level client)
 // enforces robots.txt for every host whatever the variable holds.
+// What the keeper refuses before it starts any worker is wrong on this machine or in this
+// request: it is failed_config with a reason, never the retryable unknown a caller would retry or
+// hand to another driver.
+func TestKeeperTypesWhatItRefusesBeforeAnyWorkerRuns(t *testing.T) {
+	drv, logPath := recordingDriver(t)
+	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	freshPacer(t)
+	calls := allowAllPrecheck(t)
+	// A name that never resolves: were a refusal to regress, the request would end at the resolver.
+	const src = "https://example.invalid/open"
+	for _, tc := range []struct {
+		name string
+		req  WorkerRequest
+	}{
+		{"shape the worker does not have", WorkerRequest{Source: src, Shape: "nosuchshape"}},
+		{"reader name outside the slug form", WorkerRequest{Source: src, Shape: "raw", Reader: "Not A Slug"}},
+		{"reader that is not installed", WorkerRequest{Source: src, Shape: "raw", Reader: "absentreader"}},
+		{"reader beside an external driver", WorkerRequest{Source: src, Shape: "raw", Reader: "csv", Driver: "gatedemo"}},
+		{"parser module the worker does not have", WorkerRequest{Source: src, Shape: "components", Parsers: []string{"bogus"}}},
+		{"capture mode the worker does not have", WorkerRequest{Source: src, Shape: "page", Capture: "hologram"}},
+		{"driver name outside the slug form", WorkerRequest{Source: src, Shape: "page", Driver: "Not A Driver"}},
+	} {
+		for runner, run := range map[string]func(WorkerRequest) (WorkerResponse, error){
+			"RunWorker": func(r WorkerRequest) (WorkerResponse, error) { return RunWorker(context.Background(), "", r) },
+			"pool":      func(r WorkerRequest) (WorkerResponse, error) { return (&WorkerPool{}).Do(context.Background(), r) },
+			"worker": func(r WorkerRequest) (WorkerResponse, error) {
+				return responseAndError(ExecuteWorker(context.Background(), r))
+			},
+		} {
+			if runner == "worker" && tc.req.Reader == "absentreader" {
+				continue // the keeper resolves a reader's binary; a worker is handed the path
+			}
+			_, err := run(tc.req)
+			class, reason, _, _ := ClassifyError(err)
+			if err == nil || class != OutcomeFailedConfig || reason != ReasonInvalidRequest {
+				t.Errorf("%s via %s: class=%q reason=%q err=%v, want failed_config / invalid_request", tc.name, runner, class, reason, err)
+			}
+		}
+	}
+	t.Setenv(RobotsOptOutEnv, "https://example.invalid")
+	for runner, run := range map[string]func() error{
+		"RunWorker": func() error {
+			_, err := RunWorker(context.Background(), "", WorkerRequest{Source: src, Shape: "page"})
+			return err
+		},
+		"pool": func() error {
+			_, err := (&WorkerPool{}).Do(context.Background(), WorkerRequest{Source: src, Shape: "page"})
+			return err
+		},
+	} {
+		err := run()
+		if class, reason, _, _ := ClassifyError(err); err == nil || class != OutcomeFailedConfig || reason != ReasonInvalidRequest {
+			t.Errorf("invalid opt-out list via %s: class=%q reason=%q err=%v, want failed_config / invalid_request", runner, class, reason, err)
+		}
+	}
+	if n := driverStarts(t, logPath); n != 0 || calls.Load() != 0 {
+		t.Fatalf("a refused request still reached the network side: driver starts=%d prechecks=%d", n, calls.Load())
+	}
+}
+
+// responseAndError reads a worker response the way the keeper does.
+func responseAndError(resp WorkerResponse) (WorkerResponse, error) {
+	resp = normalizeResponse(resp)
+	if resp.Error != "" {
+		return resp, ErrorFromResponse(resp)
+	}
+	return resp, nil
+}
+
 func TestOnlyWorkerClientsApplyTheOptOut(t *testing.T) {
 	t.Setenv(RobotsOptOutEnv, "*")
 	if c := NewClient(); !c.RobotsOptOut.Empty() {

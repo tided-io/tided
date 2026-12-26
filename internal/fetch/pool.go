@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/tided-io/tided/internal/netguard"
-	"github.com/tided-io/tided/internal/reader"
 )
 
 const (
@@ -244,21 +243,12 @@ func originHashSlot(rawURL string, n int) int {
 // Do executes req through the origin-affine warm worker slot (or transparently delegates to
 // single-shot RunWorker for external drivers, Chrome renders, or custom TIDED_WORKER_BIN hooks).
 func (p *WorkerPool) Do(ctx context.Context, req WorkerRequest) (WorkerResponse, error) {
-	if _, err := RobotsOptOutFromEnv(); err != nil {
+	req, err := preflight(req)
+	if err != nil {
 		return WorkerResponse{}, err
 	}
 	if p == nil || p.closed.Load() || !canUseWarmPool(p.workerBin, req) {
 		return runWorkerGated(ctx, p.binOrEmpty(), req, p.precheck())
-	}
-	if err := reader.ValidateSlug(req.Reader); err != nil {
-		return WorkerResponse{}, err
-	}
-	if reader.IsExternal(req.Reader) && strings.TrimSpace(req.ReaderBin) == "" {
-		rbin, err := reader.ResolveExternal(req.Reader)
-		if err != nil {
-			return WorkerResponse{}, err
-		}
-		req.ReaderBin = rbin
 	}
 
 	slot := p.slots[originHashSlot(req.Source, len(p.slots))]

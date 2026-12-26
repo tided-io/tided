@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tided-io/tided/internal/netguard"
+	"github.com/tided-io/tided/internal/pagecomp"
 	"github.com/tided-io/tided/internal/reader"
 	"github.com/tided-io/tided/internal/store"
 )
@@ -148,7 +149,72 @@ func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) 
 	return resp
 }
 
+// workerShapes are the shapes a fetch worker produces. A folder and a news module are read by
+// other code and never reach a worker.
+var workerShapes = map[string]bool{"": true, "page": true, "pages": true, "raw": true, "json": true, "feed": true, "links": true, "components": true}
+
+// validateRequest refuses, before anything is requested, an option the worker cannot honour: a
+// shape, a driver or reader name, a capture mode, a tool or a parser module it does not have. The
+// refusal is failed_config / invalid_request, so a caller reads it as something to correct and
+// not as something to retry. The keeper runs it before it starts a worker and the worker runs it
+// again on what it was handed.
+func validateRequest(req WorkerRequest) error {
+	if req.Precheck {
+		return nil
+	}
+	if !workerShapes[req.Shape] {
+		return failedConfig(ReasonInvalidRequest, fmt.Errorf("shape %q: want page, pages, raw, json, feed, links or components", req.Shape))
+	}
+	if err := ValidateDriver(req.Driver); err != nil {
+		return failedConfig(ReasonInvalidRequest, err)
+	}
+	if err := ValidateCapture(req.Capture); err != nil {
+		return failedConfig(ReasonInvalidRequest, err)
+	}
+	if err := reader.ValidateSlug(req.Reader); err != nil {
+		return failedConfig(ReasonInvalidRequest, err)
+	}
+	if req.Reader != "" && IsExternalDriver(req.Driver) {
+		return failedConfig(ReasonInvalidRequest, fmt.Errorf("reader %q cannot be combined with external driver %q", req.Reader, req.Driver))
+	}
+	if _, err := ValidateTools(req.Tools); err != nil {
+		return failedConfig(ReasonInvalidRequest, err)
+	}
+	if len(req.Parsers) > 0 {
+		if _, err := pagecomp.ParseModuleSelection(req.Parsers); err != nil {
+			return failedConfig(ReasonInvalidRequest, err)
+		}
+	}
+	return nil
+}
+
+// preflight is what the keeper checks before it starts any worker for req: the operator's
+// opt-out list parses, the request names only what a worker has, and an external reader is
+// installed. What is wrong here is wrong on this machine or in this request, so it is a config
+// failure, typed here because no worker has run yet to type it.
+func preflight(req WorkerRequest) (WorkerRequest, error) {
+	if _, err := RobotsOptOutFromEnv(); err != nil {
+		return req, failedConfig(ReasonInvalidRequest, err)
+	}
+	if err := validateRequest(req); err != nil {
+		return req, err
+	}
+	if reader.IsExternal(req.Reader) && strings.TrimSpace(req.ReaderBin) == "" {
+		rbin, err := reader.ResolveExternal(req.Reader)
+		if err != nil {
+			// A reader that is not installed. No other driver reads the file without it, so this
+			// is not driver_unavailable, which a kept module answers with its fallback driver.
+			return req, failedConfig(ReasonInvalidRequest, err)
+		}
+		req.ReaderBin = rbin
+	}
+	return req, nil
+}
+
 func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) WorkerResponse {
+	if err := validateRequest(req); err != nil {
+		return failResponse(err)
+	}
 	if req.HostIntervalMS > 0 {
 		ctx = withMinInterval(ctx, time.Duration(req.HostIntervalMS)*time.Millisecond)
 	}
@@ -173,15 +239,6 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		maxBytes = MaxBytes
 	}
 
-	if err := ValidateDriver(req.Driver); err != nil {
-		return failResponse(failedConfig(ReasonInvalidRequest, err))
-	}
-	if err := ValidateCapture(req.Capture); err != nil {
-		return failResponse(failedConfig(ReasonInvalidRequest, err))
-	}
-	if err := reader.ValidateSlug(req.Reader); err != nil {
-		return failResponse(failedConfig(ReasonInvalidRequest, err))
-	}
 	tools, err := ValidateTools(req.Tools)
 	if err != nil {
 		return failResponse(failedConfig(ReasonInvalidRequest, err))
@@ -461,21 +518,9 @@ func RunWorker(ctx context.Context, workerBin string, req WorkerRequest) (Worker
 // runWorkerGated is RunWorker with the precheck runner chosen by the caller: a single-shot child
 // by default, the warm pool when a WorkerPool dispatches the request.
 func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, precheck Precheck) (WorkerResponse, error) {
-	if _, err := RobotsOptOutFromEnv(); err != nil {
+	req, err := preflight(req)
+	if err != nil {
 		return WorkerResponse{}, err
-	}
-	if err := reader.ValidateSlug(req.Reader); err != nil {
-		return WorkerResponse{}, err
-	}
-	if req.Reader != "" && IsExternalDriver(req.Driver) {
-		return WorkerResponse{}, fmt.Errorf("reader %q cannot be combined with external driver %q", req.Reader, req.Driver)
-	}
-	if reader.IsExternal(req.Reader) && strings.TrimSpace(req.ReaderBin) == "" {
-		rbin, err := reader.ResolveExternal(req.Reader)
-		if err != nil {
-			return WorkerResponse{}, err
-		}
-		req.ReaderBin = rbin
 	}
 	if len(req.RedirectHosts) > 0 {
 		if _, err := redirectHostList(req); err != nil {
