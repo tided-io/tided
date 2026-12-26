@@ -147,7 +147,10 @@ func (c *Compiled) Delay() time.Duration {
 	return c.delay
 }
 
-// Match evaluates path and query against the pre-compiled policy.
+// Match evaluates path and query against the pre-compiled policy. The path is compared in the one
+// spelling RFC 9309 asks for. When it holds doubled slashes it is compared a second time with
+// them merged, and the answer is allow only when both spellings are allowed: many servers route
+// "//private/x" to "/private/x", and a rule a site wrote for one must hold for the other.
 func (c *Compiled) Match(path, query string) (bool, time.Duration) {
 	if c == nil {
 		return true, 0
@@ -155,10 +158,20 @@ func (c *Compiled) Match(path, query string) (bool, time.Duration) {
 	if path == "" {
 		path = "/"
 	}
-	target := NormalizePath(path)
+	norm := NormalizePath(path)
+	suffix := ""
 	if query != "" {
-		target += "?" + NormalizePath(query)
+		suffix = "?" + NormalizePath(query)
 	}
+	allow := c.allows(norm + suffix)
+	if allow && strings.Contains(norm, "//") {
+		allow = c.allows(mergeSlashes(norm) + suffix)
+	}
+	return allow, c.delay
+}
+
+// allows applies the longest-match rule of RFC 9309 to one normalised target.
+func (c *Compiled) allows(target string) bool {
 	allow, longest := true, -1
 	for _, r := range c.rules {
 		var matched bool
@@ -177,7 +190,22 @@ func (c *Compiled) Match(path, query string) (bool, time.Duration) {
 			}
 		}
 	}
-	return allow, c.delay
+	return allow
+}
+
+// mergeSlashes collapses each run of slashes in a path to one.
+func mergeSlashes(path string) string {
+	var b strings.Builder
+	b.Grow(len(path))
+	prev := byte(0)
+	for i := 0; i < len(path); i++ {
+		if path[i] == '/' && prev == '/' {
+			continue
+		}
+		b.WriteByte(path[i])
+		prev = path[i]
+	}
+	return b.String()
 }
 
 // NormalizePath puts a URL path, a query or a robots.txt rule into the one spelling RFC 9309

@@ -96,3 +96,39 @@ func TestMatchComparesOneSpellingOfAPath(t *testing.T) {
 		}
 	}
 }
+
+// A path with doubled slashes is allowed only when the merged spelling is allowed too: a server
+// that merges slashes serves the same resource for both.
+func TestMatchChecksTheMergedSpellingOfDoubledSlashes(t *testing.T) {
+	c := Compile("User-agent: *\nDisallow: /private/\nDisallow: /a/b\nAllow: /a/b/open\n")
+	for path, want := range map[string]bool{
+		"/private/x":              false,
+		"//private/x":             false,
+		"///private//x":           false,
+		"/open//private/x":        true, // merged: /open/private/x, which no rule covers
+		"/a//b":                   false,
+		"/a//b/open":              true,
+		"//a/b//open":             true,
+		"/open/x":                 true,
+		"//open//x":               true,
+		"/web/2020/http://e.test": true, // doubled slashes are kept in the request; only the check merges
+		"/private%2Fx":            true, // an escaped slash is another path (RFC 3986, RFC 9309)
+	} {
+		if got, _ := c.Match(path, ""); got != want {
+			t.Errorf("Match(%q) = %v, want %v", path, got, want)
+		}
+	}
+	// A rule the site wrote with doubled slashes still applies to that spelling alone.
+	d := Compile("User-agent: *\nDisallow: //cdn/\n")
+	if got, _ := d.Match("//cdn/x", ""); got {
+		t.Error("a rule written with doubled slashes did not match its own spelling")
+	}
+	if got, _ := d.Match("/cdn/x", ""); !got {
+		t.Error("a rule written with doubled slashes matched the single-slash path")
+	}
+	// The query is compared as written.
+	q := Compile("User-agent: *\nDisallow: /search?q=\n")
+	if got, _ := q.Match("//search", "q=a//b"); got {
+		t.Error("the merged spelling of the path was not checked with its query")
+	}
+}
