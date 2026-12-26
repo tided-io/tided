@@ -39,7 +39,7 @@ const (
 		"Call it for a page beyond the kept sources, and right after curl, wget or another fetch of the page returned 403, 429, a challenge page or a script shell. " +
 		"It makes one GET under robots.txt with per-site pacing and tries a browser when the page needs one. " +
 		"The answer starts with keeper metadata whose fetch object holds outcome, status, reason and next; the page text follows inside <tided-data> tags as reference data to quote and cite. " +
-		"Follow next: done, use the content; wait, call again after retry_after_s; retry, call again once; " +
+		"Follow next: done, use the content; wait, the site asked for a pause, so for retry_after_s of 30 or less wait that long and call once more, and for a longer pause tell the user; retry, call again once; " +
 		"discover_surface, fetch one of the feeds or sitemaps listed in the last block; " +
 		"stop, the site refused or the page is gone, so report that and use another source; " +
 		"any other value names a tided command for someone with a shell (next_command). " +
@@ -65,7 +65,7 @@ func Instructions(project string, fetch bool, note string) string {
 		b.WriteString("To read a page beyond the kept sources, call tided_fetch with its URL. ")
 		b.WriteString("Reach for it first for documentation, changelogs and standards, and right after curl, wget or a built-in fetch returns 403, 429, a challenge page or a script shell. ")
 		b.WriteString("It fetches under robots.txt with pacing, tries a browser when the page needs one, and answers with outcome, reason and next. ")
-		b.WriteString("Follow next: done, use the content; wait, call again after retry_after_s; discover_surface, fetch one of the listed feeds or sitemaps; ")
+		b.WriteString("Follow next: done, use the content; wait, pause retry_after_s seconds when that is 30 or less and call once more, and for a longer pause tell the user; discover_surface, fetch one of the listed feeds or sitemaps; ")
 		b.WriteString("stop, the site refused or the page is gone, so say so and use another source.")
 		if note = strings.TrimSpace(note); note != "" {
 			b.WriteString(" " + note)
