@@ -41,6 +41,7 @@ const usage = `tided — TIDED keeper CLI and MCP server
   tided grep <module> <pattern> [-project P]                                 matching lines with the freshness line first
   tided sync [-once]                                                         apply the tided.toml found from here and fetch its modules once
   tided mcp [-project P] [-default-project P]                                serve the project over MCP on stdio (read-only)
+  tided mcp -fetch [-fetch-allow HOSTS] [-fetch-per-day N] [-fetch-ttl D] [-fetch-keep N] [-fetch-graph FILE]  also offer tided_fetch: one bounded, typed GET per call
   tided parse [-url URL] [-representation R] [-content-type CT] [-only LIST] [-jsonl] [FILE...]  extract tided.page-components/v1 offline
   tided discover [-mode probe|surface|relocate|dig] [-query Q -search brave|google|searxng|SLUG] [-emit-toml] [-features] [flags] [url...]  bounded source discovery, BYOK seed search, relocation recovery, and digging
   tided features [-project P] [-module M] [-graph PATH]                       export deterministic policy feature JSONL rows (null for unobserved)
@@ -734,13 +735,27 @@ func main() {
 	case "mcp":
 		framing := fs.String("framing", envelope.FramingDelimited, "DR-008 framing mode: delimited (default) or none")
 		defaultProject := fs.String("default-project", "", "project to serve when no tided.toml is found from the working directory upward")
+		fetchOn := fs.Bool("fetch", false, "add the tided_fetch tool: one bounded, typed GET per call (DR-012); the default server has no network path")
+		fetchAllow := fs.String("fetch-allow", "", "with -fetch: comma-separated hosts the tool may request (example.org, *.example.org, an IP literal); limits it to the HTTP fetch")
+		fetchPerDay := fs.Int("fetch-per-day", defaultFetchPerDay, "with -fetch: fetches each harness may make per UTC day")
+		fetchTTL := fs.Duration("fetch-ttl", defaultFetchTTL, "with -fetch: how long a fetched page answers repeat calls from the store")
+		fetchKeep := fs.Int("fetch-keep", defaultFetchKeep, "with -fetch: fetched pages kept in the scratch project")
+		fetchGraph := fs.String("fetch-graph", "", "with -fetch: graphula/v1 escalation graph (default: the graph compiled into tided)")
 		_ = fs.Parse(args)
 		explicitProject := false
+		var fetchFlags []string
 		fs.Visit(func(f *flag.Flag) {
 			if f.Name == "project" {
 				explicitProject = true
 			}
+			if strings.HasPrefix(f.Name, "fetch-") {
+				fetchFlags = append(fetchFlags, "-"+f.Name)
+			}
 		})
+		if !*fetchOn && len(fetchFlags) > 0 {
+			fmt.Fprintf(os.Stderr, "mcp: %s applies with -fetch\n", strings.Join(fetchFlags, ", "))
+			os.Exit(2)
+		}
 		applyManifest()
 		wd, _ := os.Getwd()
 		serve, perr := mcpProject(wd, explicitProject, *project, *defaultProject)
@@ -749,6 +764,14 @@ func main() {
 			os.Exit(2)
 		}
 		opts := mcpserver.Options{Framing: *framing}
+		if *fetchOn {
+			fetcher, ferr := newMCPFetcher(mcpFetchConfig{Allow: *fetchAllow, PerDay: *fetchPerDay, TTL: *fetchTTL, Keep: *fetchKeep, Graph: strings.TrimSpace(*fetchGraph)})
+			if ferr != nil {
+				fmt.Fprintln(os.Stderr, "mcp:", ferr)
+				os.Exit(2)
+			}
+			opts.Fetch, opts.FetchNote = fetcher.fetch, fetcher.note()
+		}
 		if err := mcpserver.RunWithOptions(context.Background(), serve, opts); err != nil {
 			fmt.Fprintln(os.Stderr, "mcp:", err)
 			os.Exit(1)
