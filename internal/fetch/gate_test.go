@@ -407,6 +407,56 @@ func TestInvalidOptOutFailsClosedForEveryDriver(t *testing.T) {
 // The opt-out changes what a fetch does in one place, a worker process. A client the keeper
 // builds in its own process (the corridor check, relocation recovery, the package-level client)
 // enforces robots.txt for every host whatever the variable holds.
+// What a driver returns is a claim. A status of 400 or more is that failure whatever outcome the
+// driver wrote beside it, and a success with no file is a failure, so neither replaces a stored
+// version.
+func TestDriverResponseIsHeldToItsStatusAndFiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture driver")
+	}
+	file := `"files":[{"path":"index","content":"cGFnZQ==","mime_type":"text/plain"}]`
+	for _, tc := range []struct {
+		name, answer           string
+		wantOK                 bool
+		wantClass, wantReason  string
+		wantStatus, wantRetryS int
+	}{
+		{"a page", `{` + file + `,"status":200,"outcome":"fetched"}`, true, "", "", 0, 0},
+		{"a page with no status", `{` + file + `}`, true, "", "", 0, 0},
+		{"fetched beside a 404", `{` + file + `,"status":404,"outcome":"fetched"}`, false, OutcomeFailedPermanent, ReasonNotFound, 404, 0},
+		{"fetched beside a 403", `{` + file + `,"status":403}`, false, OutcomeFailedPermanent, ReasonForbidden, 403, 0},
+		{"a 429 with a wait", `{` + file + `,"status":429,"retry_after_s":30}`, false, OutcomeFailedRetryable, ReasonRateLimited, 429, 30},
+		{"a wait past the limit", `{` + file + `,"status":503,"retry_after_s":2000000000}`, false, OutcomeFailedRetryable, ReasonServerError, 503, maxRetryAfterS},
+		{"an empty object", `{}`, false, OutcomeFailedRetryable, ReasonUnclassified, 0, 0},
+		{"fetched with no file", `{"outcome":"fetched","status":200}`, false, OutcomeFailedRetryable, ReasonUnclassified, 200, 0},
+	} {
+		dir := t.TempDir()
+		answer := filepath.Join(dir, "answer.json")
+		if err := os.WriteFile(answer, []byte(tc.answer), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		drv := filepath.Join(dir, "driver.sh")
+		if err := os.WriteFile(drv, []byte("#!/bin/sh\ncat >/dev/null\ncat '"+answer+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+		freshPacer(t)
+		allowAllPrecheck(t)
+		resp, err := RunWorker(context.Background(), "", WorkerRequest{Source: "https://example.org/a", Shape: "page", Driver: "gatedemo"})
+		if tc.wantOK {
+			if err != nil || len(resp.Files) != 1 {
+				t.Errorf("%s: err=%v files=%d, want the page", tc.name, err, len(resp.Files))
+			}
+			continue
+		}
+		class, reason, status, retry := ClassifyError(err)
+		if err == nil || class != tc.wantClass || reason != tc.wantReason || status != tc.wantStatus || retry != tc.wantRetryS || len(resp.Files) != 0 {
+			t.Errorf("%s: class=%q reason=%q status=%d retry=%d files=%d err=%v; want %s / %s / %d / %d and no file",
+				tc.name, class, reason, status, retry, len(resp.Files), err, tc.wantClass, tc.wantReason, tc.wantStatus, tc.wantRetryS)
+		}
+	}
+}
+
 // A robots.txt file is read for its rules whatever Content-Type the server puts on it. Only a body
 // that is an HTML page, the catch-all or challenge page some sites answer with, is read as no file.
 func TestRobotsRulesAreReadWhateverTheContentType(t *testing.T) {

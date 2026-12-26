@@ -515,6 +515,42 @@ func RunWorker(ctx context.Context, workerBin string, req WorkerRequest) (Worker
 	return runWorkerGated(ctx, workerBin, req, runBuiltinPrecheck)
 }
 
+// holdDriverResponse reads what an external driver returned as a claim to check, never as a fact
+// to store. A response that says the fetch succeeded is kept only when it carries a file and no
+// HTTP status that says otherwise: a status of 400 or more is that failure, whatever outcome the
+// driver wrote beside it, and a success with no file is a failure of the driver. Out-of-range
+// numbers are dropped. A stored version is therefore never replaced by an error page or by nothing.
+func holdDriverResponse(req WorkerRequest, resp WorkerResponse, err error) (WorkerResponse, error) {
+	if resp.Status < 0 || resp.Status > 999 {
+		resp.Status = 0
+	}
+	if resp.RetryAfterS < 0 {
+		resp.RetryAfterS = 0
+	}
+	if resp.RetryAfterS > maxRetryAfterS {
+		resp.RetryAfterS = maxRetryAfterS
+	}
+	if err != nil {
+		return resp, err
+	}
+	fail := func(ferr error) (WorkerResponse, error) {
+		f := failResponse(ferr)
+		f.FinalURL = resp.FinalURL
+		return f, ferr
+	}
+	if resp.Status >= 400 {
+		fe := statusError(resp.Status, nil, time.Now(), fmt.Errorf("%s: driver %s reported status %d", req.Source, req.Driver, resp.Status))
+		if typed, ok := fe.(*FetchError); ok && typed.RetryAfterS == 0 {
+			typed.RetryAfterS = resp.RetryAfterS
+		}
+		return fail(fe)
+	}
+	if len(resp.Files) == 0 {
+		return fail(failed(OutcomeFailedRetryable, ReasonUnclassified, resp.Status, fmt.Errorf("%s: driver %s returned no file", req.Source, req.Driver)))
+	}
+	return resp, nil
+}
+
 // runWorkerGated is RunWorker with the precheck runner chosen by the caller: a single-shot child
 // by default, the warm pool when a WorkerPool dispatches the request.
 func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, precheck Precheck) (WorkerResponse, error) {
@@ -566,6 +602,7 @@ func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, pr
 	req.Source = check.URL
 	resp, err := runWorkerProcess(ctx, workerBin, req)
 	if external {
+		resp, err = holdDriverResponse(req, resp, err)
 		// The robots facts belong to the keeper: whatever a driver put there is replaced.
 		resp.RobotsPolicy = check.Policy
 		resp.Robots, resp.RobotsAll = nil, nil
