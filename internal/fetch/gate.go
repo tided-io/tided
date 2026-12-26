@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -384,29 +385,71 @@ func GateExternalSource(ctx context.Context, rawURL string, hostIntervalMS int64
 }
 
 func gateExternalSource(ctx context.Context, rawURL string, hostIntervalMS int64, maxConcurrent int, precheck Precheck) (release func(), check SourceCheck, err error) {
-	noop := func() {}
-	interval := DefaultMinInterval
-	if hostIntervalMS > 0 {
-		interval = time.Duration(hostIntervalMS) * time.Millisecond
+	release, checks, err := gateExternalSources(ctx, []string{rawURL}, hostIntervalMS, maxConcurrent, precheck)
+	if err != nil {
+		return release, SourceCheck{}, err
 	}
-	// The precheck is a request to the origin: it waits its turn on the origin's clock, and the
+	return release, checks[0], nil
+}
+
+// GateExternalSources is GateExternalSource for a driver that is started once for several
+// sources, as a discovery driver is for its seeds. Every source is checked, each precheck takes
+// its turn on its origin's clock, and one in-flight slot is held per distinct origin until
+// release is called. The checks come back in the order of rawURLs.
+func GateExternalSources(ctx context.Context, rawURLs []string, hostIntervalMS int64, maxConcurrent int) (release func(), checks []SourceCheck, err error) {
+	return gateExternalSources(ctx, rawURLs, hostIntervalMS, maxConcurrent, runBuiltinPrecheck)
+}
+
+func gateExternalSources(ctx context.Context, rawURLs []string, hostIntervalMS int64, maxConcurrent int, precheck Precheck) (release func(), checks []SourceCheck, err error) {
+	noop := func() {}
+	base := DefaultMinInterval
+	if hostIntervalMS > 0 {
+		base = time.Duration(hostIntervalMS) * time.Millisecond
+	}
+	// A precheck is a request to the origin: it waits its turn on the origin's clock, and the
 	// clock moves when it returns, so the dispatch below is spaced from it.
-	base := interval
-	check, err = checkExternalSource(ctx, rawURL, precheck, func(origin string) (func(time.Duration, bool), error) {
+	pace := func(origin string) (func(time.Duration, bool), error) {
 		if terr := keeperPacer.turn(ctx, origin, base); terr != nil {
 			return nil, terr
 		}
 		return func(crawl time.Duration, verdict bool) { keeperPacer.answered(origin, crawl, verdict) }, nil
-	})
-	if err != nil {
-		return noop, SourceCheck{}, err
 	}
-	if check.CrawlDelay > interval {
-		interval = check.CrawlDelay
+	checks = make([]SourceCheck, 0, len(rawURLs))
+	intervals := map[string]time.Duration{}
+	for _, raw := range rawURLs {
+		check, cerr := checkExternalSource(ctx, raw, precheck, pace)
+		if cerr != nil {
+			return noop, nil, cerr
+		}
+		checks = append(checks, check)
+		interval := base
+		if check.CrawlDelay > interval {
+			interval = check.CrawlDelay
+		}
+		if interval > intervals[check.Origin] {
+			intervals[check.Origin] = interval
+		}
 	}
-	rel, aerr := keeperPacer.acquire(ctx, check.Origin, interval, maxConcurrent)
-	if aerr != nil {
-		return noop, SourceCheck{}, aerr
+	// One slot per origin, taken in a fixed order, so two runs that share origins never wait on
+	// each other in a circle.
+	origins := make([]string, 0, len(intervals))
+	for origin := range intervals {
+		origins = append(origins, origin)
 	}
-	return rel, check, nil
+	sort.Strings(origins)
+	held := make([]func(), 0, len(origins))
+	releaseAll := func() {
+		for i := len(held) - 1; i >= 0; i-- {
+			held[i]()
+		}
+	}
+	for _, origin := range origins {
+		rel, aerr := keeperPacer.acquire(ctx, origin, intervals[origin], maxConcurrent)
+		if aerr != nil {
+			releaseAll()
+			return noop, nil, aerr
+		}
+		held = append(held, rel)
+	}
+	return releaseAll, checks, nil
 }

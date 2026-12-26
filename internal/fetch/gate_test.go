@@ -817,3 +817,121 @@ func TestFirstDispatchIsSpacedFromThePrecheck(t *testing.T) {
 		t.Fatalf("opted-out host: sleeps = %v, want one default interval between the two dispatches", got)
 	}
 }
+
+// A driver started once for several sources (a discovery driver and its seeds) has every source
+// checked, every robots.txt request paced on its origin, and one slot held per origin.
+func TestGateExternalSourcesChecksAndPacesEverySource(t *testing.T) {
+	sleeps := freshPacer(t)
+	var asked []string
+	stubPrecheck(t, func(_ context.Context, req WorkerRequest) (WorkerResponse, error) {
+		asked = append(asked, req.Source)
+		allowed := !strings.Contains(req.Source, "/private/")
+		outcome := RobotsOutcomeExplicitAllow
+		if !allowed {
+			outcome = RobotsOutcomeExplicitDisallow
+		}
+		return WorkerResponse{Robots: &RobotsVerdict{Allowed: allowed, Outcome: outcome, Status: 200}}, nil
+	})
+	t.Setenv(RobotsOptOutEnv, "optout.example")
+
+	seeds := []string{
+		"https://b.example/one",
+		"https://a.example/x/../one",
+		"https://a.example/two",
+		"https://optout.example/private/three",
+	}
+	release, checks, err := GateExternalSources(context.Background(), seeds, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantURLs := []string{"https://b.example/one", "https://a.example/one", "https://a.example/two", "https://optout.example/private/three"}
+	for i, want := range wantURLs {
+		if checks[i].URL != want {
+			t.Fatalf("checks[%d].URL = %q, want %q (the order of the seeds, normalised)", i, checks[i].URL, want)
+		}
+	}
+	if checks[3].Policy != RobotsPolicyOptOut || checks[0].Policy != "" {
+		t.Fatalf("policies: %+v", checks)
+	}
+	if len(asked) != 3 {
+		t.Fatalf("prechecks asked for %q, want the three sources outside the opt-out", asked)
+	}
+	// The second robots.txt request to a.example waits its interval after the first, and so does
+	// the dispatch after the last precheck on each origin. b.example's interval has already run
+	// by then, and the opted-out origin had no request before the dispatch.
+	want := []time.Duration{DefaultMinInterval, DefaultMinInterval}
+	if len(*sleeps) != len(want) || (*sleeps)[0] != want[0] || (*sleeps)[1] != want[1] {
+		t.Fatalf("sleeps = %v, want %v", *sleeps, want)
+	}
+	inUse := func() map[string]int {
+		keeperPacer.mu.Lock()
+		defer keeperPacer.mu.Unlock()
+		out := map[string]int{}
+		for origin, st := range keeperPacer.origins {
+			out[origin] = st.inUse
+		}
+		return out
+	}
+	held := inUse()
+	if held["https://a.example"] != 1 || held["https://b.example"] != 1 || held["https://optout.example"] != 1 {
+		t.Fatalf("slots held while the driver runs: %v, want one per origin", held)
+	}
+	release()
+	release() // releasing twice frees each slot once
+	for origin, n := range inUse() {
+		if n != 0 {
+			t.Fatalf("%s still holds %d slot(s) after release", origin, n)
+		}
+	}
+
+	// One refused source refuses the run, and nothing stays held.
+	if _, _, err := GateExternalSources(context.Background(), []string{"https://a.example/ok", "https://b.example/private/x", "https://c.example/ok"}, 0, 0); err == nil ||
+		!strings.Contains(err.Error(), "https://b.example/private/x: disallowed by robots.txt") {
+		t.Fatalf("a disallowed seed: err = %v", err)
+	}
+	if _, _, err := GateExternalSources(context.Background(), []string{"https://a.example/ok", "https://user@b.example/x"}, 0, 0); err == nil {
+		t.Fatal("an unparseable seed was accepted")
+	}
+	for origin, n := range inUse() {
+		if n != 0 {
+			t.Fatalf("%s holds %d slot(s) after a refused run", origin, n)
+		}
+	}
+}
+
+// Two runs that share origins take their slots in one fixed order, so they finish whatever order
+// their seeds are written in.
+func TestGateExternalSourcesTakesOriginsInOneOrder(t *testing.T) {
+	prev := keeperPacer
+	keeperPacer = &originPacer{}
+	t.Cleanup(func() { keeperPacer = prev })
+	allowAllPrecheck(t)
+
+	done := make(chan error, 2)
+	run := func(seeds []string) {
+		for i := 0; i < 20; i++ {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			release, _, err := GateExternalSources(ctx, seeds, 1, 1)
+			cancel()
+			if err != nil {
+				done <- err
+				return
+			}
+			time.Sleep(time.Millisecond)
+			release()
+		}
+		done <- nil
+	}
+	go run([]string{"https://a.example/1", "https://b.example/1"})
+	go run([]string{"https://b.example/2", "https://a.example/2"})
+	for i := 0; i < 2; i++ {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("a run did not get its slots: %v", err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatal("two runs sharing origins waited on each other")
+		}
+	}
+}
