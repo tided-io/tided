@@ -525,3 +525,93 @@ func TestCheckExternalSourceHoldsNoSlot(t *testing.T) {
 		t.Fatalf("check-only call registered %d pacing origin(s)", n)
 	}
 }
+
+func TestParseWebURLNormalisesThePath(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://example.org":                         "https://example.org",
+		"https://example.org/":                        "https://example.org/",
+		"https://example.org/a/b?x=%70#f":             "https://example.org/a/b?x=%70#f",
+		"https://example.org/public/../private/x":     "https://example.org/private/x",
+		"https://example.org/./private/x":             "https://example.org/private/x",
+		"https://example.org/%70rivate/x":             "https://example.org/private/x",
+		"https://example.org/public/%2e%2e/private/x": "https://example.org/private/x",
+		"https://example.org/public/.%2E/private/x":   "https://example.org/private/x",
+		"https://example.org/public/%2e/../private/x": "https://example.org/private/x",
+		"https://example.org/../../private/x":         "https://example.org/private/x",
+		"https://example.org/a/b/..":                  "https://example.org/a/",
+		"https://example.org/a/b/.":                   "https://example.org/a/b/",
+		"https://example.org/..":                      "https://example.org/",
+		"https://example.org/a//b":                    "https://example.org/a//b",
+		"https://example.org/a%2Fb/../c":              "https://example.org/c",
+		"https://example.org/.well-known/x":           "https://example.org/.well-known/x",
+		"https://example.org/caf%c3%a9":               "https://example.org/caf%C3%A9",
+		"https://example.org/a b":                     "https://example.org/a%20b",
+		`https://example.org/public\..\private/x`:     "https://example.org/public%5C..%5Cprivate/x",
+		"HTTPS://Example.ORG/Path":                    "https://example.org/Path",
+		"https://example.org/public/..;/private/x":    "https://example.org/public/..;/private/x",
+		"https://example.org/public/...//private/x":   "https://example.org/public/...//private/x",
+		"https://example.org/x/..%2Fprivate/y":        "https://example.org/x/..%2Fprivate/y",
+	} {
+		u, err := parseWebURL(in)
+		if err != nil {
+			t.Errorf("parseWebURL(%q): %v", in, err)
+			continue
+		}
+		if got := u.String(); got != want {
+			t.Errorf("parseWebURL(%q) = %q, want %q", in, got, want)
+		}
+		again, err := parseWebURL(u.String())
+		if err != nil || again.String() != u.String() {
+			t.Errorf("parseWebURL is not stable on %q: %v, %v", u.String(), again, err)
+		}
+	}
+}
+
+// One path has one robots.txt verdict however it is spelled, for the built-in fetch and for an
+// external driver, and the request that follows carries the spelling that was checked.
+func TestRobotsVerdictFollowsThePathAServerWouldRoute(t *testing.T) {
+	drv, logPath := echoDriver(t)
+	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	freshPacer(t)
+	var requested []string
+	c, _, _ := newTestClient(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/robots.txt" {
+			return textResponse(200, "text/plain", "User-agent: *\nDisallow: /private/\n"), nil
+		}
+		requested = append(requested, r.URL.EscapedPath())
+		return textResponse(200, "text/plain", "body"), nil
+	})
+	clientPrecheck(t, c)
+
+	for _, src := range []string{
+		"https://example.org/public/../private/x",
+		"https://example.org/./private/x",
+		"https://example.org/%70rivate/x",
+		"https://example.org/public/%2e%2e/private/x",
+		"https://example.org/private/x",
+	} {
+		if _, _, _, err := c.Fetch(context.Background(), src, 0); err == nil || !strings.Contains(err.Error(), "disallowed by robots.txt") {
+			t.Errorf("built-in fetch of %q: err = %v, want a robots.txt refusal", src, err)
+		}
+		_, err := RunWorker(context.Background(), "", WorkerRequest{Source: src, Shape: "page", Driver: "gatedemo"})
+		if _, reason, _, _ := ClassifyError(err); err == nil || reason != ReasonRobotsDisallow {
+			t.Errorf("external driver for %q: reason=%q err=%v, want robots_disallow", src, reason, err)
+		}
+	}
+	if len(requested) != 0 || len(sourcesGiven(t, logPath)) != 0 {
+		t.Fatalf("a disallowed path was requested: built-in %q, driver %q", requested, sourcesGiven(t, logPath))
+	}
+
+	if _, _, final, err := c.Fetch(context.Background(), "https://example.org/private/../open/%7Epage", 0); err != nil || final != "https://example.org/open/~page" {
+		t.Fatalf("allowed path: final=%q err=%v", final, err)
+	}
+	if len(requested) != 1 || requested[0] != "/open/~page" {
+		t.Fatalf("requested %q, want the checked spelling /open/~page", requested)
+	}
+	if _, err := RunWorker(context.Background(), "", WorkerRequest{Source: "https://example.org/private/../open/%7Epage", Shape: "page", Driver: "gatedemo"}); err != nil {
+		t.Fatalf("external driver for an allowed path: %v", err)
+	}
+	if got := sourcesGiven(t, logPath); len(got) != 1 || got[0] != "https://example.org/open/~page" {
+		t.Fatalf("driver was given %q, want the checked spelling", got)
+	}
+}
