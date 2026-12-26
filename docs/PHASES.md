@@ -18,7 +18,7 @@ Nothing here carries a date until it is done.
 ```yaml
 schema: phases/v1
 current_phase: M3
-updated: 2026-12-25
+updated: 2026-12-26
 updated_by: veronaimars
 phases:
   - id: M0
