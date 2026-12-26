@@ -71,6 +71,44 @@ command `/path/to/tided mcp` in the harness's MCP config, with `skills/tided-fet
 > `tided discover`, `tided gate`, and `tided sync` through their shell tool so read endpoints never
 > gain crawl or file-write privileges.
 
+### Which agents have a row
+
+An agent is listed here when `harness/agents.py` has run it: eight tasks in two arms, the agent as
+it comes (`alone`) and the agent after the setup above (`tided`), three runs a task. The question
+names the page and no tool. Method and column definitions are in
+[`harness/agents/README.md`](../../harness/agents/README.md).
+
+Verified 2026-12-26 at commit `018c9a4` with `python3 harness/agents.py --agent claude --model
+sonnet --runs 3` and `--agent codex --model gpt-6.3-astra --runs 3`, each with
+`--driver-cdp` naming `tided-driver-cdp`; record `T23-2026-12-26-apple-m4-max` in
+[`tided-io/tided-tests`](https://github.com/tided-io/tided-tests).
+
+| Agent | Model | Arm | Runs | Called TIDED | TIDED first | Correct | Blocked pages answered | Stamped | Median input tokens | Median seconds |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Claude Code 2.1.358 | `claude-sonnet-5-6` | `alone` | 24 | 0 | 0 | 18 | 6 of 12 | 0 | 44 131 | 6.7 |
+| Claude Code 2.1.358 | `claude-sonnet-5-6` | `tided` | 24 | 23 | 17 | 24 | 12 of 12 | 7 | 72 384 | 7.4 |
+| Codex CLI 0.180.0-alpha.5.1 | `gpt-6.3-astra` | `alone` | 24 | 0 | 0 | 21 | 9 of 12 | 0 | 44 436 | 12.3 |
+| Codex CLI 0.180.0-alpha.5.1 | `gpt-6.3-astra` | `tided` | 24 | 24 | 24 | 24 | 12 of 12 | 0 | 55 759 | 15.1 |
+
+What the rows say, and what they leave open:
+
+- With TIDED installed both agents called it without being told to and answered every task. Alone,
+  both failed the page that answers a browser and refuses a script, three runs of three; Claude
+  Code alone also stopped at a `403` whose content the site's sitemap leads to.
+- The `tided` arm costs more input tokens and about a second or three more per task. For Claude
+  Code the difference is one more turn, the step that loads a deferred MCP tool. The keeper also
+  makes more requests to a site than one `curl` does: `robots.txt` before each fetch, and for a
+  refused page a probe and one browser attempt.
+- An answer that states the keeper's read time is rare when the question does not ask for one:
+  7 of 24 for Claude Code, 0 of 24 for Codex.
+- The browser-only page is answered through `tided-driver-cdp`, the driver that reports the HTTP
+  status. With no such driver attached the keeper answers a `403` with `stop` or
+  `discover_surface` and starts no browser.
+- The Codex row attaches the server for the run and writes the rules block; the skill file is
+  outside it. Antigravity has no headless command on the machine that ran this, so it has no row:
+  `tided agent install antigravity` writes its files, and gate M2.11 proves the write. A local
+  model is run with `--agent local` on a machine chosen for it.
+
 ## 3. Local Hugging Face / Qwen / Gemma Models (Zero Cloud Dependency)
 
 Any local model served behind an OpenAI-compatible HTTP endpoint — **Ollama**, **llama.cpp
