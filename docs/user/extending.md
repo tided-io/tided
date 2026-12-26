@@ -93,6 +93,14 @@ open-source projects into TIDED's open contracts:
   (isolated Node.js Playwright adapter with the same contract). Selenium or lightweight Rust/Zig
   headless engines attach identically via `driver = "<slug>"` (`tided-driver-<slug>` speaking
   `fetch-worker` JSON) without bundling Chromium or Node into TIDED.
+- **A browser driver built for agent reads:**
+  [`tided-io/tided-browser`](https://github.com/tided-io/tided-browser) ships
+  `tided-driver-browser` (`driver = "browser"`, Rust, Apache-2.0). It returns a page as text with
+  headings, lists and tables, or as a `package` with the rendered HTML, the links, the
+  accessibility outline and the JSON the page loaded, and it reports the page's HTTP status. The
+  engine reaches the network only through a proxy the driver runs for that fetch, which connects
+  to public addresses and to hosts the page's own requests named. It takes no screenshots and
+  offers no tools. Checked on macOS with Chrome; Linux has not been run.
 - **One-shot isolated fetches & PNG snapshots:** Test any driver or save a PNG directly without
   creating a `tided.toml` store:
   `tided fetch https://example.com -driver cdp -render-wait 2500ms -wait-selector "main" -full-page -screenshot-out page.png`

@@ -155,7 +155,7 @@ and a `robots.txt` refusal, and says so. The page content is in `files[0].conten
 without `-json` the text goes to stdout and the hops to stderr.
 
 A `403` is the site's answer. `-auto` tries a browser for it only with an external driver that
-reports the HTTP status of the page it loaded (`cdp`, `playwright`), because the built-in browser
+reports the HTTP status of the page it loaded (`cdp`, `playwright`, `browser`), because the built-in browser
 reads the rendered page alone and would hand back the text of a refusal page. With the built-in
 browser only, the answer to a `403` is `next = stop`, or `discover_surface` when the site has a
 feed or a sitemap that serves the content.

@@ -53,7 +53,8 @@ unfinished phase item so readers can judge what works today versus what remains 
 - **Built-in headless render (`driver = "chrome"`) uses `--dump-dom`; use `tided-driver-cdp` or
   `tided-driver-playwright` from `tided-io/tided-plugins` for real HTTP status checks, CSS selector
   waiting, and full-page PNG snapshots.** Built-in `chrome` fails closed with `errored: no browser`
-  when absent.
+  when absent. `tided-driver-browser` from `tided-io/tided-browser` also reports the HTTP status
+  and waits for a selector; it returns text and the data a page loaded, and takes no screenshots.
 - **Unimplemented manifest features:**
   - `shape = "repo"` (git repository shape named in R-06) is not yet implemented.
 
