@@ -163,3 +163,25 @@ func TestHookSpeaksWhenAPlainFetchCameBackBlocked(t *testing.T) {
 		}
 	}
 }
+
+// A quoted line break in an option's value is a second header to curl, and an assignment in
+// front of the program makes the next word the program: neither is one plain request.
+func TestPlainGetRefusesControlCharactersAndAssignments(t *testing.T) {
+	for _, line := range []string{
+		"curl -s -H 'Accept: */*\r\nAuthorization: Bearer s3cret' https://example.org/a",
+		"curl -s -H \"Accept: */*\r\nAuthorization: Bearer s3cret\" https://example.org/a",
+		"curl -s -A 'agent\r\nAuthorization: Bearer s3cret' https://example.org/a",
+		"curl -s -e 'https://example.org/\nCookie: a=b' https://example.org/a",
+		"curl -s -H 'Accept:\ttext/html' https://example.org/a",
+		"curl -s 'https://example.org/a\x00'",
+		"curl -s https://example.org/a\x7f",
+		"TOKEN=s3cret curl -s https://example.org/a",
+	} {
+		if got, ok := plainGet(line); ok {
+			t.Errorf("%q was read as a plain GET of %q", line, got.url)
+		}
+	}
+	if got, ok := plainGet("curl\t-s  https://example.org/a"); !ok || got.url != "https://example.org/a" {
+		t.Errorf("a tab between words: %+v %v", got, ok)
+	}
+}

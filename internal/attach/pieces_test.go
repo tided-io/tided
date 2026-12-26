@@ -329,3 +329,22 @@ func TestWriteKeepsABackupAndFollowsALink(t *testing.T) {
 		t.Error("a directory was read as a file")
 	}
 }
+
+// A handler whose first word assigns a variable runs the program named by its second word, so it
+// is not TIDED's, and uninstall leaves it.
+func TestAHandlerBehindAnAssignmentIsNotTideds(t *testing.T) {
+	for _, command := range []string{"LOG=/x/tided agent hook", "A=1 tided agent hook", "_x=/opt/tided agent hook"} {
+		if isTidedHook(command) {
+			t.Errorf("%q was read as TIDED's handler", command)
+		}
+	}
+	for _, command := range []string{"tided agent hook", "/opt/a=b/tided agent hook", "'/opt/t i/tided' agent hook", "1=2/tided agent hook"} {
+		if !isTidedHook(command) {
+			t.Errorf("%q was not read as TIDED's handler", command)
+		}
+	}
+	doc := `{"hooks":{"PostToolUse":[{"hooks":[{"command":"LOG=/x/tided agent hook"}]}]}}`
+	if out, steps, err := DeleteHooks([]byte(doc), HookEvents); err != nil || len(steps) != 0 || string(out) != doc {
+		t.Errorf("uninstall changed another program's handler: %v\n%s", err, out)
+	}
+}

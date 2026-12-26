@@ -5,9 +5,16 @@ import "strings"
 // splitCommand reads a shell command line as one simple command: its words, with quotes and
 // backslash escapes resolved the way a POSIX shell resolves them. simple is false when the line
 // holds anything a shell would act on beyond that (a pipe, a list, a redirection, a substitution,
-// a variable, a glob, a line break) or an unterminated quote. Such a line is more than one
-// program run with fixed arguments, and callers leave it alone.
+// a variable, a glob, a line break), a control character anywhere, quoted ones included, an
+// unterminated quote, or a first word that assigns a variable (NAME=value), which makes the
+// second word the program. Such a line is more than one program run with fixed arguments, and
+// callers leave it alone.
 func splitCommand(line string) (words []string, simple bool) {
+	for i := 0; i < len(line); i++ {
+		if c := line[i]; (c < 0x20 && c != '\t') || c == 0x7f {
+			return nil, false
+		}
+	}
 	var cur strings.Builder
 	inWord := false
 	flush := func() {
@@ -27,6 +34,9 @@ func splitCommand(line string) (words []string, simple bool) {
 			if j < 0 {
 				return nil, false
 			}
+			if strings.IndexByte(line[i+1:i+1+j], '\t') >= 0 {
+				return nil, false
+			}
 			cur.WriteString(line[i+1 : i+1+j])
 			inWord = true
 			i += j + 1
@@ -39,7 +49,7 @@ func splitCommand(line string) (words []string, simple bool) {
 					closed = true
 					break
 				}
-				if d == '$' || d == '`' {
+				if d == '$' || d == '`' || d == '\t' {
 					return nil, false
 				}
 				if d == '\\' && i+1 < len(line) && strings.IndexByte("\"\\$`", line[i+1]) >= 0 {
@@ -66,7 +76,18 @@ func splitCommand(line string) (words []string, simple bool) {
 		}
 	}
 	flush()
-	return words, len(words) > 0
+	return words, len(words) > 0 && !assigns(words[0])
+}
+
+// assigns reports whether a word has the form of a shell variable assignment.
+func assigns(word string) bool {
+	name, _, found := strings.Cut(word, "=")
+	if !found || name == "" || (name[0] >= '0' && name[0] <= '9') {
+		return false
+	}
+	return strings.IndexFunc(name, func(r rune) bool {
+		return !(r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9')
+	}) < 0
 }
 
 // shellQuote writes s as one word of a POSIX shell command line.
