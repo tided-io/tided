@@ -239,8 +239,17 @@ func runFetchWithRecipeEscalation(
 		return resp, buildRecipeForAttempt(eff, resp, origin, escalatedFrom, st.Recipe), nil
 	}
 
+	// After a failure the source or the network answered with, a fallback has to show that it was
+	// served the page: its result needs a 2xx status of its own, and a driver that reports no
+	// status is not started. A primary driver that could not run at all says nothing about the
+	// source, so any fallback may take its place.
+	needStatus := err != nil && reason != fetch.ReasonNoBrowser && reason != fetch.ReasonDriverMissing && reason != fetch.ReasonRenderFailed
+
 	cands := escalationCandidates(m, primaryDriver, fromSticky)
 	for _, cand := range cands {
+		if needStatus && statusBlindDriver(cand) {
+			continue
+		}
 		candMod := m
 		candMod.Driver = cand
 		candMod.Render = cand == "chrome"
@@ -258,6 +267,9 @@ func runFetchWithRecipeEscalation(
 			continue
 		}
 		if overCeiling(candResp, maxBytes) {
+			continue
+		}
+		if needStatus && (candResp.Status < 200 || candResp.Status > 299) {
 			continue
 		}
 		if _, candHardFail, candNeedsEsc := detectEscalationReason(m, cand, candResp); candHardFail || candNeedsEsc {
