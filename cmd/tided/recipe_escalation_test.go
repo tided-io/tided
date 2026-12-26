@@ -105,6 +105,17 @@ func TestRecipeEscalationLeavesALocalLimitAlone(t *testing.T) {
 	}
 }
 
+// A source that asked for a wait is left to the schedule: a second driver now is no wait.
+func TestRecipeEscalationLeavesAStatedWaitAlone(t *testing.T) {
+	fallback := func(string) (fetch.WorkerResponse, error) { return page(strings.Repeat("Rendered. ", 40)), nil }
+	for _, status := range []int{429, 425} {
+		_, _, err, run := runEscalation(t, keptPage("cdp"), store.State{}, 0, func() (fetch.WorkerResponse, error) { return refusal(status) }, fallback)
+		if err == nil || len(run.started) != 0 {
+			t.Fatalf("status %d: err=%v started=%v, want the failure and no fallback", status, err, run.started)
+		}
+	}
+}
+
 // A short page that carries a script looks like a shell to the plain fetch. Once a browser has
 // read the same text, later fetches of that page start no browser.
 func TestRecipeRemembersAPageThatRendersTheSame(t *testing.T) {

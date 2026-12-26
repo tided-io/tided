@@ -129,7 +129,7 @@ func renderAlreadyChecked(st store.State, driver string, resp fetch.WorkerRespon
 
 // shouldEscalateFetchError decides from the typed failure whether the next fallback driver is
 // tried. A different driver cannot change a missing resource, a refusal the source or the operator
-// stated, or a local limit, so those end the attempt.
+// stated, a wait the source asked for, or a local limit, so those end the attempt.
 func shouldEscalateFetchError(err error) (string, bool) {
 	if err == nil {
 		return "", false
@@ -139,7 +139,8 @@ func shouldEscalateFetchError(err error) (string, bool) {
 	case fetch.ReasonNotFound, fetch.ReasonGone,
 		fetch.ReasonRobotsDisallow, fetch.ReasonRobotsUnreach, fetch.ReasonCrawlDelay,
 		fetch.ReasonBlockedHost, fetch.ReasonRedirectRefused, fetch.ReasonTooLarge,
-		fetch.ReasonInvalidRequest, fetch.ReasonAuthRequired, fetch.ReasonLegalBlock:
+		fetch.ReasonInvalidRequest, fetch.ReasonAuthRequired, fetch.ReasonLegalBlock,
+		fetch.ReasonRateLimited, fetch.ReasonTooEarly:
 		return "", false
 	case fetch.ReasonForbidden, fetch.ReasonNoBrowser, fetch.ReasonDriverMissing:
 		return reason, true
