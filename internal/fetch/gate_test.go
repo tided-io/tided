@@ -389,7 +389,7 @@ func echoDriver(t *testing.T) (bin, logPath string) {
 	dir := t.TempDir()
 	logPath = filepath.Join(dir, "sources.log")
 	bin = filepath.Join(dir, "echo-driver.sh")
-	script := "#!/bin/sh\nset -eu\nsed -n 's/.*\"source\":\"\\([^\"]*\\)\".*/\\1/p' >> '" + logPath + "'\n" +
+	script := "#!/bin/sh\nset -eu\nsed -n 's/.*\"source\":\"\\([^\"]*\\)\".*/\\1/p' >> '" + logPath + "'\necho >> '" + logPath + "'\n" +
 		`printf '{"files":[{"path":"index","content":"b2s=","mime_type":"text/plain"}],"content_type":"text/plain","raw_bytes":2}'` + "\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)

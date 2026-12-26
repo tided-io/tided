@@ -99,6 +99,11 @@ func TestFetchDueCrashContainmentPreservesStoreAndSiblingModules(t *testing.T) {
 		t.Fatalf("write crash script: %v", err)
 	}
 	t.Setenv("TIDED_WORKER_BIN", crashScript)
+	// A worker put in place of the built-in one is gated by the keeper (DR-011). The host here
+	// does not exist, so the robots.txt verdict is answered in process.
+	fetch.StubPrecheck(t, func(_ context.Context, req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return fetch.WorkerResponse{Robots: &fetch.RobotsVerdict{Origin: req.Source, Allowed: true, Outcome: fetch.RobotsOutcomeAbsent}}, nil
+	})
 
 	err := fetchDue("iso", true)
 	if err == nil || !strings.Contains(err.Error(), "fetcher process crashed") {

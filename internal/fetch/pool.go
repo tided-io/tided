@@ -341,7 +341,9 @@ func (p *WorkerPool) Do(ctx context.Context, req WorkerRequest) (WorkerResponse,
 // A live pool answers prechecks on its own warm workers, so they share the pool's compiled
 // robots.txt cache with every other fetch to that origin; otherwise a single-shot child answers.
 func (p *WorkerPool) precheck() Precheck {
-	if p == nil || p.closed.Load() || !canUseWarmPool(p.workerBin, WorkerRequest{Precheck: true}) {
+	// Only a pool whose children are the keeper's own executable answers prechecks. A pool handed
+	// another binary leaves them to a single-shot child of the keeper itself.
+	if p == nil || p.closed.Load() || p.workerBin != "" || !canUseWarmPool(p.workerBin, WorkerRequest{Precheck: true}) {
 		return runBuiltinPrecheck
 	}
 	return func(ctx context.Context, req WorkerRequest) (WorkerResponse, error) {

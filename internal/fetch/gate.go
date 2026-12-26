@@ -67,15 +67,13 @@ func precheckOr(fallback Precheck) Precheck {
 	return fallback
 }
 
-// runBuiltinPrecheck answers one precheck in a single-shot built-in fetch-worker child.
+// runBuiltinPrecheck answers one precheck in a single-shot fetch-worker child of the keeper's own
+// executable. No environment variable, driver slug or caller-supplied path chooses the binary: the
+// robots.txt verdict is always the keeper's own code's.
 func runBuiltinPrecheck(ctx context.Context, req WorkerRequest) (WorkerResponse, error) {
-	bin := strings.TrimSpace(os.Getenv("TIDED_WORKER_BIN"))
-	if bin == "" {
-		self, err := os.Executable()
-		if err != nil {
-			return WorkerResponse{}, fmt.Errorf("resolve precheck worker binary: %w", err)
-		}
-		bin = self
+	bin, err := os.Executable()
+	if err != nil {
+		return WorkerResponse{}, fmt.Errorf("resolve precheck worker binary: %w", err)
 	}
 	return runWorkerProcess(ctx, bin, WorkerRequest{
 		Source:         req.Source,
@@ -257,6 +255,10 @@ func CheckExternalSource(ctx context.Context, rawURL string, precheck Precheck) 
 	}
 	resp, rerr := precheckOr(precheck)(ctx, WorkerRequest{Source: check.URL, Precheck: true})
 	if rerr != nil {
+		// The worker's own robots.txt errors already say what they are.
+		if strings.HasPrefix(rerr.Error(), "robots check: ") {
+			return SourceCheck{}, rerr
+		}
 		return SourceCheck{}, fmt.Errorf("robots check: %w", rerr)
 	}
 	if resp.Robots == nil {
@@ -264,6 +266,10 @@ func CheckExternalSource(ctx context.Context, rawURL string, precheck Precheck) 
 	}
 	if !resp.Robots.Allowed {
 		return SourceCheck{}, failed(OutcomeFailedPermanent, ReasonRobotsDisallow, 0, fmt.Errorf("%s: disallowed by robots.txt", check.URL))
+	}
+	if resp.Robots.Policy == RobotsPolicyOptOut {
+		// The worker allowed the source because the operator opted the host out there: carry the mark.
+		check.Policy = RobotsPolicyOptOut
 	}
 	check.CrawlDelay = time.Duration(resp.Robots.CrawlDelayMS) * time.Millisecond
 	return check, nil

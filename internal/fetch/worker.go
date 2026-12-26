@@ -459,18 +459,23 @@ func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, pr
 		}
 		req.ReaderBin = rbin
 	}
-	external := false
+	// The gate runs for every binary that is not the keeper's own worker: an external driver,
+	// whoever supplied its path, and a worker put in place of the built-in one through
+	// TIDED_WORKER_BIN. Neither can be relied on to check robots.txt, so the keeper does.
+	external := IsExternalDriver(req.Driver)
+	replaced := false
 	if workerBin == "" {
-		if IsExternalDriver(req.Driver) {
+		switch override := strings.TrimSpace(os.Getenv("TIDED_WORKER_BIN")); {
+		case external:
 			resolved, err := ResolveExternalDriver(req.Driver)
 			if err != nil {
 				return WorkerResponse{}, err
 			}
 			workerBin = resolved
-			external = true
-		} else if override := strings.TrimSpace(os.Getenv("TIDED_WORKER_BIN")); override != "" {
+		case override != "":
 			workerBin = override
-		} else {
+			replaced = true
+		default:
 			self, err := os.Executable()
 			if err != nil {
 				return WorkerResponse{}, fmt.Errorf("resolve worker binary: %w", err)
@@ -478,7 +483,7 @@ func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, pr
 			workerBin = self
 		}
 	}
-	if !external {
+	if !external && !replaced {
 		return runWorkerProcess(ctx, workerBin, req)
 	}
 	release, check, err := gateExternalSource(ctx, req.Source, req.HostIntervalMS, req.MaxConcurrent, precheck)
@@ -489,10 +494,22 @@ func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, pr
 	// The driver is given the URL the keeper checked, never the string it was handed.
 	req.Source = check.URL
 	resp, err := runWorkerProcess(ctx, workerBin, req)
-	// The robots facts belong to the keeper: whatever a driver put there is replaced.
-	resp.RobotsPolicy = check.Policy
-	resp.Robots = nil
-	resp.CrawlDelayMS = check.CrawlDelay.Milliseconds()
+	if external {
+		// The robots facts belong to the keeper: whatever a driver put there is replaced.
+		resp.RobotsPolicy = check.Policy
+		resp.Robots = nil
+		resp.CrawlDelayMS = check.CrawlDelay.Milliseconds()
+		return resp, err
+	}
+	// A replaced worker speaks the built-in worker's contract and may report a check it skipped
+	// itself (a redirect to an opted-out host). Its mark is kept, the keeper's mark is added, and
+	// any other value is dropped.
+	if check.Policy != "" || resp.RobotsPolicy != RobotsPolicyOptOut {
+		resp.RobotsPolicy = check.Policy
+	}
+	if ms := check.CrawlDelay.Milliseconds(); ms > resp.CrawlDelayMS {
+		resp.CrawlDelayMS = ms
+	}
 	return resp, err
 }
 
