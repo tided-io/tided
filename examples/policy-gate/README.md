@@ -76,17 +76,19 @@ tided fetch https://example.org/app -auto -json -graph ./my-escalation.graphula.
 ```
 
 Inputs are the typed result of the fetch (`fetch_outcome`, `fetch_reason`), `robots_outcome`,
-whether a browser driver is installed (`browser_available`) and was already tried
-(`browser_tried`), and the `feed_count` and `sitemap_count` a probe supplies. The counts stay JSON
+whether a browser driver that can answer is installed (`browser_available`: after a failed fetch,
+one that reports the HTTP status of the page it loaded) and was already tried (`browser_tried`), and the `feed_count` and `sitemap_count` a probe supplies. The counts stay JSON
 `null` until a case needs them: the graph then answers `unresolved` naming the missing count, and
 `-auto` runs one `tided discover -mode probe` and asks again.
 
 The action is one of `adopt_page`, `stop_robots_disallow`, `inspect_robots_block`, `run_relocate`
 (`404`/`410`), `backoff_retry` (`429`/`5xx`/timeouts), `stop_refused` (`401`/`451`/TLS, and a `403`
-the browser also received), `adopt_non_html`, `fix_config`, `escalate_browser_driver` (a script
+with no other route left), `adopt_non_html`, `fix_config`, `escalate_browser_driver` (a script
 shell, an empty page or a `403`, once), `adopt_feed`, `run_surface`, `install_browser_driver` and
 `keep_result`. A graph passed with `-graph` answers with the same action names; the keeper reports
-any other action as `next = "stop"` and takes no step for it.
+any other action as `next = "stop"` and takes no step for it. The file is checked before any
+request (a regular file of at most 1 MiB that the installed `graphula` binary evaluates), and
+`tided mcp -fetch -fetch-graph` makes the same check when the server starts.
 
 ## Freshness policy (`freshness-policy.graphula.json` and `freshness-rules.csv`)
 
