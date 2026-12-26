@@ -152,14 +152,32 @@ func TestRecipeDoesNotEscalateOn404OrRobots(t *testing.T) {
 		t.Fatalf("Add: %v", err)
 	}
 	attempts := 0
+	var failure fetch.WorkerResponse
 	origWorker := runFetchWorker
 	t.Cleanup(func() { runFetchWorker = origWorker })
 	runFetchWorker = func(ctx context.Context, req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
 		attempts++
-		return fetch.WorkerResponse{}, errors.New("HTTP 404 Not Found")
+		// What RunWorker returns for a failed worker response: a typed *fetch.FetchError.
+		return fetch.WorkerResponse{}, fetch.ErrorFromResponse(failure)
 	}
-	_ = fetchDueWithOptions(FetchOptions{Project: "demo", Force: true, Concurrency: 1})
-	if attempts != 1 {
-		t.Fatalf("404 must not escalate to browser fallback; got %d attempts", attempts)
+	for _, tc := range []struct {
+		name    string
+		failure fetch.WorkerResponse
+		want    int
+	}{
+		{"typed 404", fetch.WorkerResponse{Error: "https://example.com/gone: status 404", Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonNotFound, Status: 404}, 1},
+		{"status only 410", fetch.WorkerResponse{Error: "gone", Status: 410}, 1},
+		{"robots disallow", fetch.WorkerResponse{Error: "https://example.com/gone: disallowed by robots.txt", Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonRobotsDisallow}, 1},
+		{"blocked host", fetch.WorkerResponse{Error: "netguard: private address is blocked", Outcome: fetch.OutcomeFailedConfig, Reason: fetch.ReasonBlockedHost}, 1},
+		{"typed 403 tries the fallback", fetch.WorkerResponse{Error: "https://example.com/gone: status 403", Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonForbidden, Status: 403}, 2},
+		{"typed 503 tries the fallback", fetch.WorkerResponse{Error: "https://example.com/gone: status 503", Outcome: fetch.OutcomeFailedRetryable, Reason: fetch.ReasonServerError, Status: 503}, 2},
+		// Text alone is never promoted to permanent, whatever it says: it is retryable and unclassified.
+		{"error text only", fetch.WorkerResponse{Error: "HTTP 404 Not Found"}, 2},
+	} {
+		attempts, failure = 0, tc.failure
+		_ = fetchDueWithOptions(FetchOptions{Project: "demo", Force: true, Concurrency: 1})
+		if attempts != tc.want {
+			t.Fatalf("%s: got %d attempts, want %d", tc.name, attempts, tc.want)
+		}
 	}
 }

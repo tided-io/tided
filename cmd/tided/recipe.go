@@ -61,28 +61,16 @@ func indexContentBytes(resp fetch.WorkerResponse) int {
 	return total
 }
 
-func indexContentLower(resp fetch.WorkerResponse) string {
-	for _, f := range resp.Files {
-		if f.Path == store.Path {
-			b := f.Content
-			if len(b) > 4096 {
-				b = b[:4096]
-			}
-			return strings.ToLower(string(b))
-		}
-	}
-	return ""
-}
-
-// detectEscalationReason inspects a fetch result against the module's success criteria and
-// thin-SPA shell heuristics. Returns ("", false) when the fetch satisfies success criteria.
+// detectEscalationReason inspects a fetch result against the module's success criteria and the
+// worker's structural signals (docs/design/typed-fetch-results.md §3.4). Returns ("", false, false)
+// when the fetch satisfies them.
 func detectEscalationReason(m store.Module, effectiveDriver string, resp fetch.WorkerResponse) (reason string, hardFailure bool, needEscalate bool) {
 	if resp.NotModified {
 		return "", false, false
 	}
 	contentBytes := indexContentBytes(resp)
 	if m.MinContentBytes > 0 && contentBytes < m.MinContentBytes {
-		return "below_min_bytes", true, true
+		return fetch.ReasonBelowMinBytes, true, true
 	}
 	if effectiveDriver != "http" {
 		return "", false, false
@@ -90,58 +78,37 @@ func detectEscalationReason(m store.Module, effectiveDriver string, resp fetch.W
 	if m.Shape != "page" && m.Shape != "components" && m.Shape != "links" {
 		return "", false, false
 	}
-	if contentBytes == 0 && resp.RawBytes > 0 {
-		return "empty_body", false, true
+	if resp.Outcome == fetch.OutcomeIncomplete && (resp.Reason == fetch.ReasonThinShell || resp.Reason == fetch.ReasonEmptyBody) {
+		return resp.Reason, false, true
 	}
-	sample := indexContentLower(resp)
-	jsMarkers := []string{
-		"enable javascript",
-		"javascript is required",
-		"javascript must be enabled",
-		"requires javascript",
-		"loading...",
-		"__next_data__",
-		`id="root"`,
-		`id="app"`,
-		`id="__next"`,
-	}
-	if contentBytes < 240 && resp.RawBytes >= 256 {
-		for _, marker := range jsMarkers {
-			if strings.Contains(sample, marker) {
-				return "thin_spa_shell", false, true
-			}
-		}
+	// A worker that reports no outcome is still caught when it returns bytes and no content.
+	if resp.Outcome == "" && contentBytes == 0 && resp.RawBytes > 0 {
+		return fetch.ReasonEmptyBody, false, true
 	}
 	return "", false, false
 }
 
+// shouldEscalateFetchError decides from the typed failure whether the next fallback driver is
+// tried. A different driver cannot change a missing resource, a refusal the source or the operator
+// stated, or a local limit, so those end the attempt.
 func shouldEscalateFetchError(err error) (string, bool) {
 	if err == nil {
 		return "", false
 	}
-	low := strings.ToLower(err.Error())
-	// Never escalate dead pages (handled by 404 relocation), policy/robots blocks, SSRF, or local config errors.
-	for _, stop := range []string{
-		"http 404", "http 410", "status 404", "status 410",
-		"robots.txt", "blocked host", "refusing cleartext",
-		"headers_env", "exceeds bytes_per_fetch", "private address",
-	} {
-		if strings.Contains(low, stop) {
-			return "", false
-		}
+	class, reason, _, _ := fetch.ClassifyError(err)
+	switch reason {
+	case fetch.ReasonNotFound, fetch.ReasonGone,
+		fetch.ReasonRobotsDisallow, fetch.ReasonRobotsUnreach, fetch.ReasonCrawlDelay,
+		fetch.ReasonBlockedHost, fetch.ReasonRedirectRefused, fetch.ReasonTooLarge,
+		fetch.ReasonInvalidRequest, fetch.ReasonAuthRequired, fetch.ReasonLegalBlock:
+		return "", false
+	case fetch.ReasonForbidden, fetch.ReasonNoBrowser, fetch.ReasonDriverMissing:
+		return reason, true
 	}
-	switch {
-	case strings.Contains(low, "http 403") || strings.Contains(low, "status 403"):
-		return "http_403", true
-	case strings.Contains(low, "http 429") || strings.Contains(low, "status 429"):
-		return "http_429", true
-	case strings.Contains(low, "http 5") || strings.Contains(low, "status 5"):
-		return "http_5xx", true
-	case strings.Contains(low, "not installed") || strings.Contains(low, "no browser"):
-		return "driver_unavailable", true
-	default:
-		return "fetch_error", true
+	if class == fetch.OutcomeFailedRetryable {
+		return reason, true
 	}
+	return "", false
 }
 
 func escalationCandidates(m store.Module, triedDriver string, fromSticky bool) []string {
@@ -296,7 +263,7 @@ func runFetchWithRecipeEscalation(
 		if indexContentBytes(candResp) == 0 {
 			continue
 		}
-		if err == nil && indexContentBytes(candResp) <= indexContentBytes(resp) && reason == "thin_spa_shell" {
+		if err == nil && indexContentBytes(candResp) <= indexContentBytes(resp) && reason == fetch.ReasonThinShell {
 			continue
 		}
 		recipe := buildRecipeForAttempt(candMod, candResp, "escalated_retry", primaryDriver+":"+reason, nil)
