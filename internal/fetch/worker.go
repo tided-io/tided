@@ -458,9 +458,9 @@ func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, pr
 	}
 	defer release()
 	resp, err := runWorkerProcess(ctx, workerBin, req)
-	if policy != "" {
-		resp.RobotsPolicy = policy
-	}
+	// The robots mark and verdict belong to the keeper: whatever a driver put there is replaced.
+	resp.RobotsPolicy = policy
+	resp.Robots = nil
 	return resp, err
 }
 
