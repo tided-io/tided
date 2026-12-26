@@ -57,3 +57,42 @@ Crawl-delay: 1
 		t.Fatalf("compiled %d rules, want cap %d", len(big.rules), MaxRules)
 	}
 }
+
+func TestMatchComparesOneSpellingOfAPath(t *testing.T) {
+	c := Compile("User-agent: *\nDisallow: /private/\nDisallow: /%63af%c3%a9\nDisallow: /search?q=a\nDisallow: /menü\nAllow: /private/%2Fopen\n")
+	for _, tc := range []struct {
+		path, query string
+		allowed     bool
+	}{
+		{"/private/x", "", false},
+		{"/%70rivate/x", "", false},
+		{"/%70%72%69%76%61%74%65/x", "", false},
+		{"/private%2Fx", "", true},     // an escaped slash is data inside one segment
+		{"/private/%2fopen", "", true}, // hex digits compare without case
+		{"/caf%C3%A9", "", false},
+		{"/caf%c3%a9/menu", "", false},
+		{"/search", "q=%61", false},
+		{"/search", "q=b", true},
+		{"/men%C3%BC", "", false},
+		{"/open", "", true},
+	} {
+		if got, _ := c.Match(tc.path, tc.query); got != tc.allowed {
+			t.Errorf("Match(%q, %q) = %v, want %v", tc.path, tc.query, got, tc.allowed)
+		}
+	}
+	for in, want := range map[string]string{
+		"":                 "",
+		"/plain/path":      "/plain/path",
+		"/%7Euser/%2e%2E/": "/~user/../",
+		"/a%2fb%3fc":       "/a%2Fb%3Fc",
+		"/bad%zz%4":        "/bad%zz%4",
+		"/é":               "/%C3%A9",
+	} {
+		if got := NormalizePath(in); got != want {
+			t.Errorf("NormalizePath(%q) = %q, want %q", in, got, want)
+		}
+		if again := NormalizePath(want); again != want {
+			t.Errorf("NormalizePath is not stable on %q: %q", want, again)
+		}
+	}
+}

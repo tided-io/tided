@@ -111,7 +111,7 @@ func Compile(text string) *Compiled {
 			if rule[1] == "" {
 				continue
 			}
-			pat := rule[1]
+			pat := NormalizePath(rule[1])
 			end := strings.HasSuffix(pat, "$")
 			if end {
 				pat = strings.TrimSuffix(pat, "$")
@@ -155,9 +155,9 @@ func (c *Compiled) Match(path, query string) (bool, time.Duration) {
 	if path == "" {
 		path = "/"
 	}
-	target := path
+	target := NormalizePath(path)
 	if query != "" {
-		target += "?" + query
+		target += "?" + NormalizePath(query)
 	}
 	allow, longest := true, -1
 	for _, r := range c.rules {
@@ -178,6 +178,69 @@ func (c *Compiled) Match(path, query string) (bool, time.Duration) {
 		}
 	}
 	return allow, c.delay
+}
+
+// NormalizePath puts a URL path, a query or a robots.txt rule into the one spelling RFC 9309
+// section 2.2.2 compares: a percent-escape of an unreserved character (a letter, a digit, "-",
+// ".", "_" or "~") becomes the character, every other escape keeps its meaning with upper-case
+// hex digits, and a byte outside ASCII is escaped. Two spellings a server reads as the same path
+// then compare equal, so "/%70rivate/" is matched by a rule for "/private/".
+func NormalizePath(s string) string {
+	clean := true
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' || s[i] >= 0x80 {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return s
+	}
+	const upper = "0123456789ABCDEF"
+	var b strings.Builder
+	b.Grow(len(s) + 8)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '%' && i+2 < len(s) && isHex(s[i+1]) && isHex(s[i+2]):
+			v := unhex(s[i+1])<<4 | unhex(s[i+2])
+			if isUnreserved(v) {
+				b.WriteByte(v)
+			} else {
+				b.WriteByte('%')
+				b.WriteByte(upper[v>>4])
+				b.WriteByte(upper[v&0x0f])
+			}
+			i += 2
+		case c >= 0x80:
+			b.WriteByte('%')
+			b.WriteByte(upper[c>>4])
+			b.WriteByte(upper[c&0x0f])
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+func isHex(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+func unhex(c byte) byte {
+	switch {
+	case c >= '0' && c <= '9':
+		return c - '0'
+	case c >= 'a' && c <= 'f':
+		return c - 'a' + 10
+	default:
+		return c - 'A' + 10
+	}
+}
+
+func isUnreserved(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+		c == '-' || c == '.' || c == '_' || c == '~'
 }
 
 // Policy parses text and evaluates path and query in one call. For repeated checks against the same
