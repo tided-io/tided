@@ -109,14 +109,19 @@ const pacerIdleAfter = 10 * time.Minute
 const pacerSweepEvery = time.Minute
 
 type originSlot struct {
-	last    time.Time     // start time granted to the most recent dispatch
+	last    time.Time     // the latest request to this origin the keeper made or booked
 	longest time.Duration // the longest interval asked of this origin
+	crawl   time.Duration // the Crawl-delay its robots.txt last asked for
 	inUse   int           // dispatches in flight
 	wake    chan struct{} // closed when a dispatch releases its slot
 }
 
-// originPacer spaces dispatches to one origin and bounds how many run at once. It lives in the
-// keeper process, so it covers every external-driver dispatch the daemon makes to that origin.
+// originPacer keeps one clock per origin. Every request the keeper itself causes for an external
+// driver advances it: the robots.txt precheck and the dispatch of the driver. Each of them waits
+// its interval on that clock, so the first dispatch is spaced from the precheck that allowed it,
+// and it bounds how many dispatches run at once. It lives in the keeper process, so it covers
+// every external-driver dispatch the daemon makes to that origin. A built-in fetch paces inside
+// its worker's own client and does not read this clock.
 type originPacer struct {
 	mu      sync.Mutex
 	origins map[string]*originSlot
@@ -171,8 +176,51 @@ func (p *originPacer) maybeSweepLocked(now time.Time) {
 	}
 }
 
+// slotLocked returns origin's state, creating it on first use. p.mu is held.
+func (p *originPacer) slotLocked(origin string) *originSlot {
+	if p.origins == nil {
+		p.origins = map[string]*originSlot{}
+	}
+	st := p.origins[origin]
+	if st == nil {
+		st = &originSlot{wake: make(chan struct{})}
+		p.origins[origin] = st
+	}
+	return st
+}
+
+// bookLocked books the next request to st's origin: no sooner than interval, or the origin's own
+// Crawl-delay when that is longer, after the latest one. It returns how long the caller waits and
+// a func that gives the booking back when the request is never made. p.mu is held.
+func (p *originPacer) bookLocked(st *originSlot, interval time.Duration) (wait time.Duration, unbook func()) {
+	now := p.clock()
+	if st.crawl > interval {
+		interval = st.crawl
+	}
+	if interval > st.longest {
+		st.longest = interval
+	}
+	prev := st.last
+	if next := st.last.Add(interval); !st.last.IsZero() && next.After(now) {
+		wait = next.Sub(now)
+		st.last = next
+	} else {
+		st.last = now
+	}
+	reserved := st.last
+	p.maybeSweepLocked(now)
+	return wait, func() {
+		p.mu.Lock()
+		// Given back unless a later request has already booked the turn after it.
+		if st.last.Equal(reserved) {
+			st.last = prev
+		}
+		p.mu.Unlock()
+	}
+}
+
 // acquire waits for one of limit in-flight slots for origin, then until interval has passed since
-// the previous dispatch to it. The returned func releases the slot.
+// the latest request to it. The returned func releases the slot.
 func (p *originPacer) acquire(ctx context.Context, origin string, interval time.Duration, limit int) (func(), error) {
 	if limit <= 0 {
 		limit = DefaultMaxConcurrent
@@ -180,14 +228,7 @@ func (p *originPacer) acquire(ctx context.Context, origin string, interval time.
 	var st *originSlot
 	for {
 		p.mu.Lock()
-		if p.origins == nil {
-			p.origins = map[string]*originSlot{}
-		}
-		st = p.origins[origin]
-		if st == nil {
-			st = &originSlot{wake: make(chan struct{})}
-			p.origins[origin] = st
-		}
+		st = p.slotLocked(origin)
 		if st.inUse < limit {
 			st.inUse++
 			break
@@ -201,20 +242,7 @@ func (p *originPacer) acquire(ctx context.Context, origin string, interval time.
 		}
 	}
 	// p.mu is held here.
-	now := p.clock()
-	if interval > st.longest {
-		st.longest = interval
-	}
-	var wait time.Duration
-	prev := st.last
-	if next := st.last.Add(interval); !st.last.IsZero() && next.After(now) {
-		wait = next.Sub(now)
-		st.last = next
-	} else {
-		st.last = now
-	}
-	reserved := st.last
-	p.maybeSweepLocked(now)
+	wait, unbook := p.bookLocked(st, interval)
 	p.mu.Unlock()
 
 	var once sync.Once
@@ -229,18 +257,47 @@ func (p *originPacer) acquire(ctx context.Context, origin string, interval time.
 	}
 	if wait > 0 {
 		if err := p.pause(ctx, wait); err != nil {
-			// The dispatch never started. Its turn is given back, unless a later dispatch has
-			// already booked the one after it.
-			p.mu.Lock()
-			if st.last.Equal(reserved) {
-				st.last = prev
-			}
-			p.mu.Unlock()
+			// The dispatch never started: its turn is given back.
+			unbook()
 			release()
 			return nil, err
 		}
 	}
 	return release, nil
+}
+
+// turn waits until interval has passed since the latest request to origin and books that moment,
+// without taking an in-flight slot. The robots.txt precheck takes a turn: it is a request to the
+// origin like any other.
+func (p *originPacer) turn(ctx context.Context, origin string, interval time.Duration) error {
+	p.mu.Lock()
+	wait, unbook := p.bookLocked(p.slotLocked(origin), interval)
+	p.mu.Unlock()
+	if wait > 0 {
+		if err := p.pause(ctx, wait); err != nil {
+			unbook()
+			return err
+		}
+	}
+	return nil
+}
+
+// answered records that a robots.txt precheck for origin has just returned. The clock moves to
+// now, so the dispatch that follows waits its interval from the precheck. When the precheck read
+// a verdict, its Crawl-delay becomes the origin's, and later prechecks and dispatches honour it.
+func (p *originPacer) answered(origin string, crawl time.Duration, verdict bool) {
+	p.mu.Lock()
+	st := p.slotLocked(origin)
+	if now := p.clock(); now.After(st.last) {
+		st.last = now
+	}
+	if verdict {
+		st.crawl = crawl
+		if crawl > st.longest {
+			st.longest = crawl
+		}
+	}
+	p.mu.Unlock()
 }
 
 // SourceCheck is the keeper's answer for one source it is about to hand to an external driver.
@@ -259,6 +316,12 @@ type SourceCheck struct {
 // given, so the string a driver receives is never one the keeper read differently.
 // A nil precheck selects the single-shot built-in child.
 func CheckExternalSource(ctx context.Context, rawURL string, precheck Precheck) (SourceCheck, error) {
+	return checkExternalSource(ctx, rawURL, precheck, nil)
+}
+
+// checkExternalSource is CheckExternalSource with the pacer the precheck takes its turn on. A nil
+// pacer checks without pacing and leaves no state behind.
+func checkExternalSource(ctx context.Context, rawURL string, precheck Precheck, pace func(origin string) (done func(crawl time.Duration, verdict bool), err error)) (SourceCheck, error) {
 	if precheck == nil {
 		precheck = runBuiltinPrecheck
 	}
@@ -278,7 +341,20 @@ func CheckExternalSource(ctx context.Context, rawURL string, precheck Precheck) 
 		check.Policy = RobotsPolicyOptOut
 		return check, nil
 	}
+	answered := func(time.Duration, bool) {}
+	if pace != nil {
+		done, werr := pace(check.Origin)
+		if werr != nil {
+			return SourceCheck{}, werr
+		}
+		answered = done
+	}
 	resp, rerr := precheckOr(precheck)(ctx, WorkerRequest{Source: check.URL, Precheck: true})
+	if resp.Robots != nil {
+		answered(time.Duration(resp.Robots.CrawlDelayMS)*time.Millisecond, true)
+	} else {
+		answered(0, false)
+	}
 	if rerr != nil {
 		// The worker's own robots.txt errors already say what they are.
 		if strings.HasPrefix(rerr.Error(), "robots check: ") {
@@ -309,13 +385,21 @@ func GateExternalSource(ctx context.Context, rawURL string, hostIntervalMS int64
 
 func gateExternalSource(ctx context.Context, rawURL string, hostIntervalMS int64, maxConcurrent int, precheck Precheck) (release func(), check SourceCheck, err error) {
 	noop := func() {}
-	check, err = CheckExternalSource(ctx, rawURL, precheck)
-	if err != nil {
-		return noop, SourceCheck{}, err
-	}
 	interval := DefaultMinInterval
 	if hostIntervalMS > 0 {
 		interval = time.Duration(hostIntervalMS) * time.Millisecond
+	}
+	// The precheck is a request to the origin: it waits its turn on the origin's clock, and the
+	// clock moves when it returns, so the dispatch below is spaced from it.
+	base := interval
+	check, err = checkExternalSource(ctx, rawURL, precheck, func(origin string) (func(time.Duration, bool), error) {
+		if terr := keeperPacer.turn(ctx, origin, base); terr != nil {
+			return nil, terr
+		}
+		return func(crawl time.Duration, verdict bool) { keeperPacer.answered(origin, crawl, verdict) }, nil
+	})
+	if err != nil {
+		return noop, SourceCheck{}, err
 	}
 	if check.CrawlDelay > interval {
 		interval = check.CrawlDelay

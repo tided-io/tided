@@ -386,6 +386,7 @@ func TestExternalDriverCannotSetRobotsFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TIDED_DRIVER_CLAIMS", driver)
+	freshPacer(t) // the 3 s Crawl-delay below spaces the dispatch from the precheck
 	precheck := func(_ context.Context, req WorkerRequest) (WorkerResponse, error) {
 		return WorkerResponse{Robots: &RobotsVerdict{Origin: "https://example.org", Allowed: true, Outcome: RobotsOutcomeExplicitAllow, CrawlDelayMS: 3000}}, nil
 	}

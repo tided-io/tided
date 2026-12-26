@@ -363,13 +363,22 @@ func TestGatePacesDispatchesPerOrigin(t *testing.T) {
 			t.Fatalf("RunWorker(%s): %v", src, err)
 		}
 	}
-	run("https://example.org/a", 0)
-	run("https://example.org/b", 0)    // same origin: default interval
-	run("https://other.example/a", 0)  // new origin: no wait
-	run("https://example.org/c", 1500) // module interval
-	run("https://slow.example/a", 0)   // first dispatch: no wait
-	run("https://slow.example/b", 0)   // Crawl-delay raises the interval
-	want := []time.Duration{DefaultMinInterval, 1500 * time.Millisecond, 3 * time.Second}
+	// Each run is two requests to the origin, the robots.txt precheck and the dispatch, and each
+	// waits its interval after the one before it on that origin.
+	run("https://example.org/a", 0)    // precheck: first contact, no wait; dispatch: default after the precheck
+	run("https://example.org/b", 0)    // precheck: default after dispatch a; dispatch: default after the precheck
+	run("https://other.example/a", 0)  // new origin: only the dispatch waits
+	run("https://example.org/c", 1500) // module interval: the 1.5 s since dispatch b less the 250 ms already past, then 1.5 s
+	run("https://slow.example/a", 0)   // the verdict's Crawl-delay spaces the first dispatch from the precheck
+	run("https://slow.example/b", 0)   // and both requests of the next run
+	want := []time.Duration{
+		DefaultMinInterval,
+		DefaultMinInterval, DefaultMinInterval,
+		DefaultMinInterval,
+		1250 * time.Millisecond, 1500 * time.Millisecond,
+		3 * time.Second,
+		3 * time.Second, 3 * time.Second,
+	}
 	if len(*sleeps) != len(want) {
 		t.Fatalf("sleeps = %v, want %v", *sleeps, want)
 	}
@@ -747,5 +756,64 @@ func TestPacerKeepsAnOriginForItsLongestInterval(t *testing.T) {
 	p.mu.Unlock()
 	if slowKept {
 		t.Fatal("an origin idle past its longest interval was kept")
+	}
+}
+
+// The robots.txt precheck is a request to the origin, so the first dispatch waits its interval
+// after it, and a failed precheck leaves a known Crawl-delay in place.
+func TestFirstDispatchIsSpacedFromThePrecheck(t *testing.T) {
+	drv, logPath := recordingDriver(t)
+	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	sleeps := freshPacer(t)
+	fail := false
+	stubPrecheck(t, func(_ context.Context, req WorkerRequest) (WorkerResponse, error) {
+		if fail {
+			return WorkerResponse{}, errors.New("robots check: network unreachable")
+		}
+		return WorkerResponse{Robots: &RobotsVerdict{Allowed: true, Outcome: RobotsOutcomeExplicitAllow, Status: 200, CrawlDelayMS: 2000}}, nil
+	})
+	run := func() error {
+		_, err := RunWorker(context.Background(), "", WorkerRequest{Source: "https://example.org/a", Shape: "page", Driver: "gatedemo"})
+		return err
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	if len(*sleeps) != 1 || (*sleeps)[0] != 2*time.Second {
+		t.Fatalf("first dispatch: sleeps = %v, want the Crawl-delay between the precheck and the dispatch", *sleeps)
+	}
+
+	// A precheck that fails still waited its turn, started no driver, and did not forget the delay.
+	fail = true
+	if err := run(); err == nil || !strings.Contains(err.Error(), "robots check") {
+		t.Fatalf("failed precheck: err = %v", err)
+	}
+	fail = false
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	want := []time.Duration{2 * time.Second, 2 * time.Second, 2 * time.Second, 2 * time.Second}
+	if len(*sleeps) != len(want) {
+		t.Fatalf("sleeps = %v, want %v", *sleeps, want)
+	}
+	for i, d := range want {
+		if (*sleeps)[i] != d {
+			t.Fatalf("sleeps = %v, want %v", *sleeps, want)
+		}
+	}
+	if n := driverStarts(t, logPath); n != 2 {
+		t.Fatalf("driver starts = %d, want 2", n)
+	}
+
+	// An opted-out host has no precheck, so only successive dispatches are spaced.
+	t.Setenv(RobotsOptOutEnv, "optout.example")
+	before := len(*sleeps)
+	for i := 0; i < 2; i++ {
+		if _, err := RunWorker(context.Background(), "", WorkerRequest{Source: "https://optout.example/a", Shape: "page", Driver: "gatedemo"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := (*sleeps)[before:]; len(got) != 1 || got[0] != DefaultMinInterval {
+		t.Fatalf("opted-out host: sleeps = %v, want one default interval between the two dispatches", got)
 	}
 }
