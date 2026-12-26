@@ -407,6 +407,29 @@ func TestInvalidOptOutFailsClosedForEveryDriver(t *testing.T) {
 // The opt-out changes what a fetch does in one place, a worker process. A client the keeper
 // builds in its own process (the corridor check, relocation recovery, the package-level client)
 // enforces robots.txt for every host whatever the variable holds.
+// One origin has one pacing clock however its address is spelled.
+func TestGateKeysAnOriginOneWay(t *testing.T) {
+	for _, src := range []string{
+		"https://example.org/a", "https://example.org:443/a", "https://example.org:0443/a",
+		"https://example.org:/a", "https://example.org./a", "HTTPS://EXAMPLE.ORG/a",
+	} {
+		u, err := parseWebURL(src)
+		if err != nil || originOf(u) != "https://example.org" {
+			t.Errorf("%s: origin = %q, %v; want https://example.org", src, originOf(u), err)
+		}
+	}
+	u, err := parseWebURL("http://example.org:8080/a")
+	if err != nil || originOf(u) != "http://example.org:8080" {
+		t.Errorf("a port that is not the default: origin = %q, %v", originOf(u), err)
+	}
+	if u, err := parseWebURL("http://[2001:DB8::1]:80/a"); err != nil || originOf(u) != "http://[2001:db8::1]" {
+		t.Errorf("an IPv6 literal: origin = %q, %v", originOf(u), err)
+	}
+	if _, err := parseWebURL("http://example.org:99999/a"); err == nil {
+		t.Error("a port over 65535 was accepted")
+	}
+}
+
 // What the keeper refuses before it starts any worker is wrong on this machine or in this
 // request: it is failed_config with a reason, never the retryable unknown a caller would retry or
 // hand to another driver.

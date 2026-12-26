@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/tided-io/tided/internal/robots"
@@ -16,7 +17,10 @@ import (
 // Parse reads raw as a web address. It lower-cases the scheme and host, decodes escapes of
 // unreserved characters in the path and removes "." and ".." segments (RFC 3986 sections 6.2.2
 // and 5.2.4), so the robots.txt check and the request see the path a server would route:
-// "/public/../private/x" is "/private/x". The query and the fragment are kept as written.
+// "/public/../private/x" is "/private/x". The authority is written one way (RFC 3986 section
+// 6.2.3): the scheme's default port and an empty port are dropped, a port is a plain decimal
+// number, and the root label's trailing dot is dropped, so one origin has one pacing clock and one
+// robots.txt entry however it was spelled. The query and the fragment are kept as written.
 func Parse(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
@@ -30,7 +34,11 @@ func Parse(raw string) (*url.URL, error) {
 		return nil, fmt.Errorf("%s: URLs with embedded credentials are not permitted", raw)
 	}
 	u.Scheme = scheme
-	u.Host = strings.ToLower(u.Host)
+	host, err := normalAuthority(scheme, u)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", raw, err)
+	}
+	u.Host = host
 	before := u.EscapedPath()
 	after := removeDotSegments(robots.NormalizePath(before))
 	if after != before {
@@ -41,6 +49,29 @@ func Parse(raw string) (*url.URL, error) {
 		u.Path, u.RawPath = decoded, after
 	}
 	return u, nil
+}
+
+// normalAuthority returns the host and port of u in the one spelling Parse hands on.
+func normalAuthority(scheme string, u *url.URL) (string, error) {
+	name := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if name == "" {
+		return "", errors.New("unsupported URL scheme or host")
+	}
+	if strings.Contains(name, ":") {
+		name = "[" + name + "]" // an IPv6 literal keeps its brackets
+	}
+	port := u.Port()
+	if port == "" {
+		return name, nil
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil {
+		return "", fmt.Errorf("port %q is not a number from 0 to 65535", port)
+	}
+	if (scheme == "http" && n == 80) || (scheme == "https" && n == 443) {
+		return name, nil
+	}
+	return name + ":" + strconv.FormatUint(n, 10), nil
 }
 
 // Check reports why raw is not a web address the keeper fetches, or nil when it is one.

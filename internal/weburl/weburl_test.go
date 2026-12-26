@@ -43,6 +43,17 @@ func TestParseNormalises(t *testing.T) {
 		"https://example.org/%7Euser/?q=%7E#%7E":      "https://example.org/~user/?q=%7E#%7E",
 		"https://[2001:DB8::1]/a/./b":                 "https://[2001:db8::1]/a/b",
 		"https://example.org/a//b/":                   "https://example.org/a//b/",
+		// One spelling of the authority: default and empty ports, leading zeros, the root dot.
+		"https://example.org:443/a":   "https://example.org/a",
+		"http://example.org:80/a":     "http://example.org/a",
+		"https://example.org:0443/a":  "https://example.org/a",
+		"https://example.org:/a":      "https://example.org/a",
+		"https://example.org./a":      "https://example.org/a",
+		"https://example.org.:443/a":  "https://example.org/a",
+		"http://example.org:443/a":    "http://example.org:443/a",
+		"https://example.org:08080/a": "https://example.org:8080/a",
+		"http://[2001:DB8::1]:80/a":   "http://[2001:db8::1]/a",
+		"http://[2001:DB8::1]:8080/a": "http://[2001:db8::1]:8080/a",
 	} {
 		u, err := Parse(in)
 		if err != nil {
@@ -54,6 +65,14 @@ func TestParseNormalises(t *testing.T) {
 		}
 		if err := Check(in); err != nil {
 			t.Errorf("Check(%q) = %v", in, err)
+		}
+	}
+}
+
+func TestParseRefusesAPortThatIsNotOne(t *testing.T) {
+	for _, in := range []string{"https://example.org:99999/a", "https://example.org:65536/a", "https://.:443/a", "https://./a"} {
+		if u, err := Parse(in); err == nil {
+			t.Errorf("Parse(%q) = %q, want a refusal", in, u)
 		}
 	}
 }
