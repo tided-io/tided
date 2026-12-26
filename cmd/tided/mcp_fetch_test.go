@@ -478,3 +478,29 @@ func TestScratchNameIsAStoreIdentifierForAnyAddress(t *testing.T) {
 		t.Errorf("name = %q, %q", a, b)
 	}
 }
+
+// When the day's read budget of the served project is spent no text can be returned, so the call
+// is refused before anything is fetched or counted.
+func TestMCPFetchMakesNoFetchWhenTheReadBudgetIsSpent(t *testing.T) {
+	r := newFetchRig(t, mcpFetchConfig{})
+	if err := store.PutBudget("kept", store.Budget{TokensPerDay: 300}); err != nil {
+		t.Fatal(err)
+	}
+	if err := budget.Charge("agent", time.Now().UTC(), 300); err != nil {
+		t.Fatal(err)
+	}
+	got := r.f.fetch(context.Background(), mcpserver.FetchRequest{URL: "https://a.example/1", Harness: "agent", Project: "kept"})
+	if got.Facts.Refused != "tokens_per_day" || got.Facts.Next != policy.NextStop || got.Facts.Outcome != "" || got.Module != "" {
+		t.Fatalf("with the read budget spent: %+v", got)
+	}
+	if r.fetches() != 0 || budget.Fetches("agent", time.Now().UTC()) != 0 {
+		t.Fatalf("%d fetches made, %d counted", r.fetches(), budget.Fetches("agent", time.Now().UTC()))
+	}
+	// Another harness, and a project with room left, are not held by it.
+	if got := r.f.fetch(context.Background(), mcpserver.FetchRequest{URL: "https://a.example/1", Harness: "other", Project: "kept"}); got.Facts.Outcome != fetch.OutcomeFetched {
+		t.Fatalf("another harness: %+v", got.Facts)
+	}
+	if got := r.f.fetch(context.Background(), mcpserver.FetchRequest{URL: "https://b.example/2", Harness: "agent", Project: "roomy"}); got.Facts.Outcome != fetch.OutcomeFetched {
+		t.Fatalf("a project with the default budget: %+v", got.Facts)
+	}
+}

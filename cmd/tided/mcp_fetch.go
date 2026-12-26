@@ -182,7 +182,15 @@ func (f *mcpFetcher) fetch(ctx context.Context, req mcpserver.FetchRequest) mcps
 		return answer()
 	}
 
-	// 3. A stored copy answers a continued read, and a first read while it is within the TTL.
+	// 3. The read budget of the project the server serves. When the day's tokens are spent no
+	// text can be returned, so nothing is fetched and nothing is counted.
+	ceilings := envelope.Ceilings(req.Project)
+	if d := budget.Decide(ceilings, req.Harness, now, 0, envelope.Estimate); d.Refused != "" {
+		facts.Refused, facts.Next = d.Refused, policy.NextStop
+		return answer()
+	}
+
+	// 4. A stored copy answers a continued read, and a first read while it is within the TTL.
 	name := scratchName(norm)
 	stored, haveStored := f.storedCopy(name, norm)
 	if haveStored && (req.Resume || now.Sub(stored.LastSuccess) < f.cfg.TTL) {
@@ -190,7 +198,7 @@ func (f *mcpFetcher) fetch(ctx context.Context, req mcpserver.FetchRequest) mcps
 		return mcpserver.FetchAnswer{Facts: facts, Project: store.ScratchProject, Module: name}
 	}
 
-	// 4. One fetch from the harness's count for the day.
+	// 5. One fetch from the harness's count for the day.
 	used, ok, err := budget.TakeFetch(req.Harness, now, f.cfg.PerDay)
 	facts.FetchesToday = used
 	if err != nil {
@@ -202,7 +210,7 @@ func (f *mcpFetcher) fetch(ctx context.Context, req mcpserver.FetchRequest) mcps
 		return answer()
 	}
 
-	// 5. The origin's turn: one fetch to an origin at a time, spaced by its interval.
+	// 6. The origin's turn: one fetch to an origin at a time, spaced by its interval.
 	done, wait, err := f.takeTurn(ctx, u.Scheme+"://"+u.Host)
 	if err != nil {
 		if gerr := budget.GiveBackFetch(req.Harness, now); gerr == nil {
@@ -216,9 +224,9 @@ func (f *mcpFetcher) fetch(ctx context.Context, req mcpserver.FetchRequest) mcps
 		return answer()
 	}
 
-	// 6. The fetch: with a host list, the built-in HTTP fetch held to the list; without one, the
+	// 7. The fetch: with a host list, the built-in HTTP fetch held to the list; without one, the
 	// -auto flow (the HTTP fetch and at most one browser fetch and one probe).
-	base := fetch.WorkerRequest{Source: norm, Shape: "page", MaxBytes: envelope.Ceilings(store.ScratchProject).BytesPerFetch}
+	base := fetch.WorkerRequest{Source: norm, Shape: "page", MaxBytes: ceilings.BytesPerFetch}
 	if haveStored {
 		base.ETag, base.LastModified = stored.ETag, stored.LastModified
 	}
@@ -260,7 +268,7 @@ func (f *mcpFetcher) fetch(ctx context.Context, req mcpserver.FetchRequest) mcps
 		locations = append(locations, c.Kind+" "+c.URL)
 	}
 
-	// 7. A fetched page is stored; a 304 confirms the stored copy; nothing else is stored.
+	// 8. A fetched page is stored; a 304 confirms the stored copy; nothing else is stored.
 	ans := mcpserver.FetchAnswer{Locations: locations}
 	switch {
 	case res.Outcome == fetch.OutcomeFetched && f.hasAllow && final != "" && !f.finalHostListed(final):
