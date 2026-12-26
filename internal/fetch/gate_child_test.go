@@ -160,3 +160,27 @@ func TestPoolPrecheckIsAnsweredByKeeperCode(t *testing.T) {
 		t.Fatalf("driver started for a disallowed source: %q", got)
 	}
 }
+
+// A real child answers several sources of one origin from a single robots.txt request.
+func TestPrecheckChildAnswersSeveralSourcesFromOneRobotsRead(t *testing.T) {
+	base, robotsHits, pageHits := robotsSite(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	checks, err := checkExternalSources(ctx, []string{base + "/open/a", base + "/x/../open/b", base + "/open/c?q=1"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{base + "/open/a", base + "/open/b", base + "/open/c?q=1"} {
+		if checks[i].URL != want || checks[i].CrawlDelay != time.Second || checks[i].Policy != "" {
+			t.Fatalf("checks[%d] = %+v, want %s", i, checks[i], want)
+		}
+	}
+	if robotsHits.Load() != 1 || pageHits.Load() != 0 {
+		t.Fatalf("robots.txt requests=%d page requests=%d, want 1 and 0", robotsHits.Load(), pageHits.Load())
+	}
+	_, err = checkExternalSources(ctx, []string{base + "/open/a", base + "//private/x", base + "/open/c"}, nil, nil)
+	if _, reason, _, _ := ClassifyError(err); err == nil || reason != ReasonRobotsDisallow || !strings.Contains(err.Error(), "//private/x: disallowed by robots.txt") {
+		t.Fatalf("a disallowed source among allowed ones: reason=%q err=%v", reason, err)
+	}
+}

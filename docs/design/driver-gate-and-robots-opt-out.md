@@ -81,6 +81,11 @@ the source: it resolves the `robots.txt` verdict for the source URL through the 
 `network_error`, a `Crawl-delay` over the limit) is returned as `error`, exactly as a fetch would
 fail.
 
+A precheck may carry further sources of the same origin in `precheck_sources`. The worker reads
+that origin's `robots.txt` once and returns one verdict per source in `robots_all`, in the order
+`source`, `precheck_sources`. Anything short of one verdict per source is no answer, and the
+dispatch fails.
+
 A precheck is always answered by the keeper's own code, in a child of the keeper's own executable:
 
 | Caller | Precheck runner |
@@ -119,8 +124,10 @@ Steps, in order:
    other value is dropped, and the larger `Crawl-delay` is kept.
 
 `discover.RunWorker` puts every seed of an external discovery driver through the same gate
-(`fetch.GateExternalSources`). Each seed is parsed, checked and replaced with its normalised form;
-each precheck takes its turn on its seed's origin; one slot per distinct origin is taken, in sorted
+(`fetch.GateExternalSources`). Every seed is parsed and its host validated before any request is
+made, so one bad seed refuses the run. The seeds are grouped by origin and each origin is asked
+once: one precheck carries all of that origin's seeds and takes one turn on the origin's clock.
+Each seed is replaced with its normalised form. One slot per distinct origin is taken, in sorted
 order so two runs that share origins never wait on each other, and held until the driver exits.
 `robots.policy` on the report is the keeper's, by the same rule as step 7.
 
@@ -149,7 +156,7 @@ What this clock covers, stated exactly:
   by a single-shot child is not spaced from a built-in request another worker has just made.
 - For an opted-out host `robots.txt` is not read, so a `Crawl-delay` it carries is not applied.
   `host_interval_ms` and `max_concurrent` still are.
-- Outside the warm pool each seed of a discovery driver costs one `robots.txt` request, each paced.
+- One start of a discovery driver costs one `robots.txt` request per origin among its seeds.
 
 ### 3.5 The opt-out
 
@@ -244,8 +251,8 @@ with.
   punycode names, invalid entries.
 - `checkRobots` skips for an opted-out host and enforces for others; the request is marked. Only a
   worker client applies the list.
-- Gate: a disallowed source never starts the driver; an allowed one does and receives the
-  normalised URL; an opted-out one starts the driver without a `robots.txt` request and marks the
+- Gate: a disallowed source never starts the driver; one driver start reads each origin's
+  `robots.txt` once; an allowed source starts the driver, which receives the normalised URL; an opted-out one starts the driver without a `robots.txt` request and marks the
   response; an unparseable source is refused; an invalid opt-out value fails closed; a driver
   cannot set the robots facts.
 - Precheck: answered by a real child of the keeper's executable, through the pool and single-shot;

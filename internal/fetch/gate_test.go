@@ -904,11 +904,11 @@ func TestGateExternalSourcesChecksAndPacesEverySource(t *testing.T) {
 	if len(asked) != 3 {
 		t.Fatalf("prechecks asked for %q, want the three sources outside the opt-out", asked)
 	}
-	// The second robots.txt request to a.example waits its interval after the first, and so does
-	// the dispatch after the last precheck on each origin. b.example's interval has already run
-	// by then, and the opted-out origin had no request before the dispatch.
-	want := []time.Duration{DefaultMinInterval, DefaultMinInterval}
-	if len(*sleeps) != len(want) || (*sleeps)[0] != want[0] || (*sleeps)[1] != want[1] {
+	// Each origin's robots.txt is read once, whatever the number of its sources. The dispatch to
+	// a.example waits its interval after that precheck; b.example's interval has run by then, and
+	// the opted-out origin had no request before the dispatch.
+	want := []time.Duration{DefaultMinInterval}
+	if len(*sleeps) != len(want) || (*sleeps)[0] != want[0] {
 		t.Fatalf("sleeps = %v, want %v", *sleeps, want)
 	}
 	inUse := func() map[string]int {
@@ -980,6 +980,72 @@ func TestGateExternalSourcesTakesOriginsInOneOrder(t *testing.T) {
 			}
 		case <-time.After(30 * time.Second):
 			t.Fatal("two runs sharing origins waited on each other")
+		}
+	}
+}
+
+// One driver start reads each origin's robots.txt once: a single precheck carries every source of
+// that origin, and anything short of one verdict per source refuses the run.
+func TestGateReadsRobotsOncePerOrigin(t *testing.T) {
+	freshPacer(t)
+	type asked struct {
+		first string
+		rest  []string
+	}
+	var requests []asked
+	answer := func(allow func(string) bool, drop int) Precheck {
+		return func(_ context.Context, req WorkerRequest) (WorkerResponse, error) {
+			requests = append(requests, asked{req.Source, req.PrecheckSources})
+			var resp WorkerResponse
+			for _, src := range append([]string{req.Source}, req.PrecheckSources...) {
+				v := RobotsVerdict{Allowed: allow(src), Outcome: RobotsOutcomeExplicitAllow, Status: 200, CrawlDelayMS: 2000}
+				resp.RobotsAll = append(resp.RobotsAll, v)
+			}
+			resp.Robots = &resp.RobotsAll[0]
+			resp.RobotsAll = resp.RobotsAll[:len(resp.RobotsAll)-drop]
+			return resp, nil
+		}
+	}
+	all := func(string) bool { return true }
+	seeds := []string{"https://b.example/1", "https://a.example/1", "https://a.example/x/../2", "https://b.example/2", "https://a.example/3"}
+
+	release, checks, err := gateExternalSources(context.Background(), seeds, 0, 0, answer(all, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if len(requests) != 2 ||
+		requests[0].first != "https://b.example/1" || len(requests[0].rest) != 1 || requests[0].rest[0] != "https://b.example/2" ||
+		requests[1].first != "https://a.example/1" || len(requests[1].rest) != 2 || requests[1].rest[0] != "https://a.example/2" || requests[1].rest[1] != "https://a.example/3" {
+		t.Fatalf("prechecks = %+v, want one per origin carrying all its sources", requests)
+	}
+	for i, want := range []string{"https://b.example/1", "https://a.example/1", "https://a.example/2", "https://b.example/2", "https://a.example/3"} {
+		if checks[i].URL != want || checks[i].CrawlDelay != 2*time.Second {
+			t.Fatalf("checks[%d] = %+v, want %s with the origin's Crawl-delay", i, checks[i], want)
+		}
+	}
+
+	// A disallowed source anywhere in the batch refuses the run and names that source.
+	_, _, err = gateExternalSources(context.Background(), seeds, 0, 0, answer(func(src string) bool { return src != "https://a.example/3" }, 0))
+	if _, reason, _, _ := ClassifyError(err); err == nil || reason != ReasonRobotsDisallow || !strings.Contains(err.Error(), "https://a.example/3: disallowed by robots.txt") {
+		t.Fatalf("disallowed source in a batch: reason=%q err=%v", reason, err)
+	}
+	// Fewer verdicts than sources is no answer.
+	_, _, err = gateExternalSources(context.Background(), seeds, 0, 0, answer(all, 1))
+	if err == nil || !strings.Contains(err.Error(), "robots check: precheck returned 1 verdicts for 2 sources") {
+		t.Fatalf("short answer: err = %v", err)
+	}
+	// One unparseable source refuses the run before any precheck is made.
+	requests = nil
+	_, _, err = gateExternalSources(context.Background(), append(seeds[:2:2], "https://user@c.example/x"), 0, 0, answer(all, 0))
+	if _, reason, _, _ := ClassifyError(err); err == nil || reason != ReasonInvalidRequest || len(requests) != 0 {
+		t.Fatalf("unparseable source: reason=%q err=%v prechecks=%d", reason, err, len(requests))
+	}
+	keeperPacer.mu.Lock()
+	defer keeperPacer.mu.Unlock()
+	for origin, st := range keeperPacer.origins {
+		if st.inUse != 0 {
+			t.Fatalf("%s holds %d slot(s) after refused runs", origin, st.inUse)
 		}
 	}
 }

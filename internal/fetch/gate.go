@@ -2,7 +2,6 @@ package fetch
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -48,13 +47,39 @@ func StubPrecheck(t TestingT, fn Precheck) {
 	t.Helper()
 	precheckStubMu.Lock()
 	prev := precheckStub
-	precheckStub = fn
+	precheckStub = perSourcePrecheck(fn)
 	precheckStubMu.Unlock()
 	t.Cleanup(func() {
 		precheckStubMu.Lock()
 		precheckStub = prev
 		precheckStubMu.Unlock()
 	})
+}
+
+// perSourcePrecheck lets a stub written for one source answer a request that carries several: it
+// is asked once per source and the verdicts are returned together, as a worker child returns them.
+func perSourcePrecheck(fn Precheck) Precheck {
+	return func(ctx context.Context, req WorkerRequest) (WorkerResponse, error) {
+		if len(req.PrecheckSources) == 0 {
+			return fn(ctx, req)
+		}
+		var out WorkerResponse
+		for i, src := range append([]string{req.Source}, req.PrecheckSources...) {
+			one := req
+			one.Source, one.PrecheckSources = src, nil
+			resp, err := fn(ctx, one)
+			if i == 0 {
+				out = resp
+			}
+			if resp.Robots != nil {
+				out.RobotsAll = append(out.RobotsAll, *resp.Robots)
+			}
+			if err != nil {
+				return out, err
+			}
+		}
+		return out, nil
+	}
 }
 
 // precheckOr returns the test stub when one is set, otherwise fallback.
@@ -77,28 +102,43 @@ func runBuiltinPrecheck(ctx context.Context, req WorkerRequest) (WorkerResponse,
 		return WorkerResponse{}, fmt.Errorf("resolve precheck worker binary: %w", err)
 	}
 	return runWorkerProcess(ctx, bin, WorkerRequest{
-		Source:         req.Source,
-		Precheck:       true,
-		HostIntervalMS: req.HostIntervalMS,
-		MaxConcurrent:  req.MaxConcurrent,
+		Source:          req.Source,
+		PrecheckSources: req.PrecheckSources,
+		Precheck:        true,
+		HostIntervalMS:  req.HostIntervalMS,
+		MaxConcurrent:   req.MaxConcurrent,
 	})
 }
 
-// executePrecheck answers a precheck request without fetching the source.
+// executePrecheck answers a precheck request without fetching any source. A request may carry
+// several sources of one origin: robots.txt is read once and each source gets its own verdict, in
+// the order Source, PrecheckSources. The first error ends the answer.
 func executePrecheck(ctx context.Context, c *Client, req WorkerRequest) WorkerResponse {
-	rr, err := c.RobotsInfo(ctx, req.Source)
-	verdict := &RobotsVerdict{
-		Origin:       rr.Origin,
-		Allowed:      rr.Allowed,
-		Outcome:      rr.Outcome,
-		Status:       rr.StatusCode,
-		CrawlDelayMS: rr.CrawlDelay.Milliseconds(),
-		Policy:       rr.Policy,
+	var resp WorkerResponse
+	batch := len(req.PrecheckSources) > 0
+	for i, src := range append([]string{req.Source}, req.PrecheckSources...) {
+		rr, err := c.RobotsInfo(ctx, src)
+		verdict := RobotsVerdict{
+			Origin:       rr.Origin,
+			Allowed:      rr.Allowed,
+			Outcome:      rr.Outcome,
+			Status:       rr.StatusCode,
+			CrawlDelayMS: rr.CrawlDelay.Milliseconds(),
+			Policy:       rr.Policy,
+		}
+		if i == 0 {
+			first := verdict
+			resp.Robots = &first
+		}
+		if batch {
+			resp.RobotsAll = append(resp.RobotsAll, verdict)
+		}
+		if err != nil {
+			resp.Error = err.Error()
+			return resp
+		}
 	}
-	if err != nil {
-		return WorkerResponse{Robots: verdict, Error: err.Error()}
-	}
-	return WorkerResponse{Robots: verdict}
+	return resp
 }
 
 // pacerIdleAfter is the least time an origin with nothing in flight stays in the pacer before it
@@ -309,6 +349,10 @@ type SourceCheck struct {
 	CrawlDelay time.Duration // robots.txt Crawl-delay for the origin
 }
 
+// originPace lets a precheck take its turn on an origin's clock. It returns the func to call when
+// the precheck has returned. A nil originPace checks without pacing and leaves no state behind.
+type originPace func(origin string) (done func(crawl time.Duration, verdict bool), err error)
+
 // CheckExternalSource answers whether an external driver may be started for rawURL: it parses the
 // source, validates the host, applies the operator opt-out and otherwise asks precheck for the
 // robots.txt verdict. A driver is started only for an http(s) URL the keeper could parse: a source
@@ -317,64 +361,107 @@ type SourceCheck struct {
 // given, so the string a driver receives is never one the keeper read differently.
 // A nil precheck selects the single-shot built-in child.
 func CheckExternalSource(ctx context.Context, rawURL string, precheck Precheck) (SourceCheck, error) {
-	return checkExternalSource(ctx, rawURL, precheck, nil)
+	checks, err := checkExternalSources(ctx, []string{rawURL}, precheck, nil)
+	if err != nil {
+		return SourceCheck{}, err
+	}
+	return checks[0], nil
 }
 
-// checkExternalSource is CheckExternalSource with the pacer the precheck takes its turn on. A nil
-// pacer checks without pacing and leaves no state behind.
-func checkExternalSource(ctx context.Context, rawURL string, precheck Precheck, pace func(origin string) (done func(crawl time.Duration, verdict bool), err error)) (SourceCheck, error) {
+// checkExternalSources checks every source before any driver is started. All of them are parsed
+// and their hosts validated first, so one bad source refuses the run before a single request is
+// made. Sources are then grouped by origin, and each origin is asked for its robots.txt once: one
+// precheck carries all of that origin's sources. The checks come back in the order of rawURLs.
+func checkExternalSources(ctx context.Context, rawURLs []string, precheck Precheck, pace originPace) ([]SourceCheck, error) {
 	if precheck == nil {
 		precheck = runBuiltinPrecheck
 	}
 	optOut, err := RobotsOptOutFromEnv()
 	if err != nil {
-		return SourceCheck{}, err
+		return nil, err
 	}
-	u, perr := parseWebURL(rawURL)
-	if perr != nil {
-		return SourceCheck{}, failedConfig(ReasonInvalidRequest, fmt.Errorf("external driver source refused: %w", perr))
-	}
-	if err := netguard.ValidateHost(u.Hostname(), netguard.DefaultPolicy()); err != nil {
-		return SourceCheck{}, fmt.Errorf("%s: %w", u.String(), err)
-	}
-	check := SourceCheck{URL: u.String(), Origin: originOf(u)}
-	if optOut.Matches(u.Hostname()) {
-		check.Policy = RobotsPolicyOptOut
-		return check, nil
-	}
-	answered := func(time.Duration, bool) {}
-	if pace != nil {
-		done, werr := pace(check.Origin)
-		if werr != nil {
-			return SourceCheck{}, werr
+	checks := make([]SourceCheck, len(rawURLs))
+	byOrigin := map[string][]int{}
+	var origins []string
+	for i, raw := range rawURLs {
+		u, perr := parseWebURL(raw)
+		if perr != nil {
+			return nil, failedConfig(ReasonInvalidRequest, fmt.Errorf("external driver source refused: %w", perr))
 		}
-		answered = done
+		if err := netguard.ValidateHost(u.Hostname(), netguard.DefaultPolicy()); err != nil {
+			return nil, fmt.Errorf("%s: %w", u.String(), err)
+		}
+		checks[i] = SourceCheck{URL: u.String(), Origin: originOf(u)}
+		if optOut.Matches(u.Hostname()) {
+			// No robots.txt request is made for a host the operator opted out.
+			checks[i].Policy = RobotsPolicyOptOut
+			continue
+		}
+		if _, seen := byOrigin[checks[i].Origin]; !seen {
+			origins = append(origins, checks[i].Origin)
+		}
+		byOrigin[checks[i].Origin] = append(byOrigin[checks[i].Origin], i)
 	}
-	resp, rerr := precheckOr(precheck)(ctx, WorkerRequest{Source: check.URL, Precheck: true})
-	if resp.Robots != nil {
-		answered(time.Duration(resp.Robots.CrawlDelayMS)*time.Millisecond, true)
-	} else {
-		answered(0, false)
+	for _, origin := range origins {
+		idx := byOrigin[origin]
+		sources := make([]string, len(idx))
+		for k, i := range idx {
+			sources[k] = checks[i].URL
+		}
+		answered := func(time.Duration, bool) {}
+		if pace != nil {
+			done, werr := pace(origin)
+			if werr != nil {
+				return nil, werr
+			}
+			answered = done
+		}
+		verdicts, verr := robotsVerdicts(ctx, precheck, sources)
+		var crawl time.Duration
+		for _, v := range verdicts {
+			if d := time.Duration(v.CrawlDelayMS) * time.Millisecond; d > crawl {
+				crawl = d
+			}
+		}
+		answered(crawl, len(verdicts) > 0)
+		if verr != nil {
+			return nil, verr
+		}
+		for k, i := range idx {
+			v := verdicts[k]
+			if !v.Allowed {
+				return nil, failed(OutcomeFailedPermanent, ReasonRobotsDisallow, 0, fmt.Errorf("%s: disallowed by robots.txt", checks[i].URL))
+			}
+			if v.Policy == RobotsPolicyOptOut {
+				// The worker allowed the source because the operator opted the host out there: carry the mark.
+				checks[i].Policy = RobotsPolicyOptOut
+			}
+			checks[i].CrawlDelay = crawl
+		}
+	}
+	return checks, nil
+}
+
+// robotsVerdicts asks precheck for the robots.txt verdict on each of sources, which share one
+// origin, in a single request. It returns the verdicts the precheck did read, and an error unless
+// there is exactly one for every source.
+func robotsVerdicts(ctx context.Context, precheck Precheck, sources []string) ([]RobotsVerdict, error) {
+	resp, rerr := precheckOr(precheck)(ctx, WorkerRequest{Source: sources[0], PrecheckSources: sources[1:], Precheck: true})
+	verdicts := resp.RobotsAll
+	if len(sources) == 1 && len(verdicts) == 0 && resp.Robots != nil {
+		verdicts = []RobotsVerdict{*resp.Robots}
 	}
 	if rerr != nil {
 		// The worker's own robots.txt errors already say what they are.
 		if strings.HasPrefix(rerr.Error(), "robots check: ") {
-			return SourceCheck{}, rerr
+			return verdicts, rerr
 		}
-		return SourceCheck{}, fmt.Errorf("robots check: %w", rerr)
+		return verdicts, fmt.Errorf("robots check: %w", rerr)
 	}
-	if resp.Robots == nil {
-		return SourceCheck{}, errors.New("robots check: precheck returned no verdict")
+	if len(verdicts) != len(sources) {
+		return verdicts, fmt.Errorf("robots check: precheck returned %d verdicts for %d sources", len(verdicts), len(sources))
 	}
-	if !resp.Robots.Allowed {
-		return SourceCheck{}, failed(OutcomeFailedPermanent, ReasonRobotsDisallow, 0, fmt.Errorf("%s: disallowed by robots.txt", check.URL))
-	}
-	if resp.Robots.Policy == RobotsPolicyOptOut {
-		// The worker allowed the source because the operator opted the host out there: carry the mark.
-		check.Policy = RobotsPolicyOptOut
-	}
-	check.CrawlDelay = time.Duration(resp.Robots.CrawlDelayMS) * time.Millisecond
-	return check, nil
+	return verdicts, nil
 }
 
 // GateExternalSource enforces robots.txt and per-origin pacing in the keeper before an external
@@ -393,9 +480,10 @@ func gateExternalSource(ctx context.Context, rawURL string, hostIntervalMS int64
 }
 
 // GateExternalSources is GateExternalSource for a driver that is started once for several
-// sources, as a discovery driver is for its seeds. Every source is checked, each precheck takes
-// its turn on its origin's clock, and one in-flight slot is held per distinct origin until
-// release is called. The checks come back in the order of rawURLs.
+// sources, as a discovery driver is for its seeds. Every source is checked, each origin's
+// robots.txt is read once and that precheck takes its turn on the origin's clock, and one
+// in-flight slot is held per distinct origin until release is called. The checks come back in
+// the order of rawURLs.
 func GateExternalSources(ctx context.Context, rawURLs []string, hostIntervalMS int64, maxConcurrent int) (release func(), checks []SourceCheck, err error) {
 	return gateExternalSources(ctx, rawURLs, hostIntervalMS, maxConcurrent, runBuiltinPrecheck)
 }
@@ -414,14 +502,12 @@ func gateExternalSources(ctx context.Context, rawURLs []string, hostIntervalMS i
 		}
 		return func(crawl time.Duration, verdict bool) { keeperPacer.answered(origin, crawl, verdict) }, nil
 	}
-	checks = make([]SourceCheck, 0, len(rawURLs))
+	checks, err = checkExternalSources(ctx, rawURLs, precheck, pace)
+	if err != nil {
+		return noop, nil, err
+	}
 	intervals := map[string]time.Duration{}
-	for _, raw := range rawURLs {
-		check, cerr := checkExternalSource(ctx, raw, precheck, pace)
-		if cerr != nil {
-			return noop, nil, cerr
-		}
-		checks = append(checks, check)
+	for _, check := range checks {
 		interval := base
 		if check.CrawlDelay > interval {
 			interval = check.CrawlDelay

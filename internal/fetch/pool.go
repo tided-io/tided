@@ -347,7 +347,7 @@ func (p *WorkerPool) precheck() Precheck {
 		return runBuiltinPrecheck
 	}
 	return func(ctx context.Context, req WorkerRequest) (WorkerResponse, error) {
-		return p.Do(ctx, WorkerRequest{Source: req.Source, Precheck: true})
+		return p.Do(ctx, WorkerRequest{Source: req.Source, PrecheckSources: req.PrecheckSources, Precheck: true})
 	}
 }
 

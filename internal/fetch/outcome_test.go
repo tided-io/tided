@@ -394,7 +394,7 @@ func TestExternalDriverCannotSetRobotsFacts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runWorkerGated: %v", err)
 	}
-	if resp.RobotsPolicy != "" || resp.Robots != nil || resp.CrawlDelayMS != 3000 {
+	if resp.RobotsPolicy != "" || resp.Robots != nil || resp.RobotsAll != nil || resp.CrawlDelayMS != 3000 {
 		t.Fatalf("driver-supplied robots facts were kept: policy=%q robots=%+v crawl_delay_ms=%d", resp.RobotsPolicy, resp.Robots, resp.CrawlDelayMS)
 	}
 }

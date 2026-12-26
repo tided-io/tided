@@ -64,6 +64,9 @@ type WorkerRequest struct {
 	LastModified   string            `json:"last_modified,omitempty"`
 	Headers        map[string]string `json:"headers,omitempty"`  // R-38 resolved per-fetch auth headers (stdin only, never persisted)
 	Precheck       bool              `json:"precheck,omitempty"` // DR-011: answer the robots.txt verdict for Source without fetching it
+	// PrecheckSources are further sources of Source's origin to answer in the same precheck, so a
+	// driver started for several of them reads that origin's robots.txt once.
+	PrecheckSources []string `json:"precheck_sources,omitempty"`
 }
 
 // WorkerFile is one fetched and shaped file returned from the isolated worker subprocess.
@@ -93,7 +96,10 @@ type WorkerResponse struct {
 	RobotsPolicy    string         `json:"robots_policy,omitempty"`  // DR-011: "operator_opt_out" when a robots.txt check was skipped
 	CrawlDelayMS    int64          `json:"crawl_delay_ms,omitempty"` // robots.txt Crawl-delay in force for the source origin
 	Robots          *RobotsVerdict `json:"robots,omitempty"`         // DR-011: precheck verdict
-	Error           string         `json:"error,omitempty"`
+	// RobotsAll holds one verdict per source of a precheck that carried PrecheckSources, in the
+	// order Source, PrecheckSources.
+	RobotsAll []RobotsVerdict `json:"robots_all,omitempty"`
+	Error     string          `json:"error,omitempty"`
 }
 
 // ToStoreFiles converts worker files into store.File slices for atomic storage by the daemon.
@@ -497,7 +503,7 @@ func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, pr
 	if external {
 		// The robots facts belong to the keeper: whatever a driver put there is replaced.
 		resp.RobotsPolicy = check.Policy
-		resp.Robots = nil
+		resp.Robots, resp.RobotsAll = nil, nil
 		resp.CrawlDelayMS = check.CrawlDelay.Milliseconds()
 		return resp, err
 	}
