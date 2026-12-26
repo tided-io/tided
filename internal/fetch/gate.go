@@ -100,17 +100,19 @@ func executePrecheck(ctx context.Context, c *Client, req WorkerRequest) WorkerRe
 	return WorkerResponse{Robots: verdict}
 }
 
-// pacerIdleAfter is how long an origin with nothing in flight stays in the pacer before it is
-// dropped. It exceeds DefaultMaxCrawlDelay, so a dropped origin has no interval left to wait out.
+// pacerIdleAfter is the least time an origin with nothing in flight stays in the pacer before it
+// is dropped. An origin that was asked for a longer interval is kept for that interval instead,
+// so a dropped origin never has an interval left to wait out.
 const pacerIdleAfter = 10 * time.Minute
 
-// pacerSweepEvery bounds how often acquire scans for idle origins.
-const pacerSweepEvery = 1024
+// pacerSweepEvery is the least time between two scans for idle origins.
+const pacerSweepEvery = time.Minute
 
 type originSlot struct {
-	last  time.Time     // start time granted to the most recent dispatch
-	inUse int           // dispatches in flight
-	wake  chan struct{} // closed when a dispatch releases its slot
+	last    time.Time     // start time granted to the most recent dispatch
+	longest time.Duration // the longest interval asked of this origin
+	inUse   int           // dispatches in flight
+	wake    chan struct{} // closed when a dispatch releases its slot
 }
 
 // originPacer spaces dispatches to one origin and bounds how many run at once. It lives in the
@@ -118,7 +120,7 @@ type originSlot struct {
 type originPacer struct {
 	mu      sync.Mutex
 	origins map[string]*originSlot
-	calls   int
+	swept   time.Time // when idle origins were last scanned for
 	now     func() time.Time
 	sleep   func(context.Context, time.Duration) error
 }
@@ -146,13 +148,26 @@ func (p *originPacer) pause(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// sweepLocked drops origins that have nothing in flight and have been idle past pacerIdleAfter,
-// so a long-lived daemon holds state only for origins it is actively dispatching to.
+// sweepLocked drops origins that have nothing in flight and have been idle longer than both
+// pacerIdleAfter and the longest interval asked of them, so a long-lived daemon holds state only
+// for origins it is dispatching to and never forgets an interval that is still running.
 func (p *originPacer) sweepLocked(now time.Time) {
 	for origin, st := range p.origins {
-		if st.inUse == 0 && now.Sub(st.last) > pacerIdleAfter {
+		idle := pacerIdleAfter
+		if st.longest > idle {
+			idle = st.longest
+		}
+		if st.inUse == 0 && now.Sub(st.last) > idle {
 			delete(p.origins, origin)
 		}
+	}
+	p.swept = now
+}
+
+// maybeSweepLocked scans for idle origins at most once per pacerSweepEvery, whatever the traffic.
+func (p *originPacer) maybeSweepLocked(now time.Time) {
+	if now.Sub(p.swept) >= pacerSweepEvery {
+		p.sweepLocked(now)
 	}
 }
 
@@ -187,6 +202,9 @@ func (p *originPacer) acquire(ctx context.Context, origin string, interval time.
 	}
 	// p.mu is held here.
 	now := p.clock()
+	if interval > st.longest {
+		st.longest = interval
+	}
 	var wait time.Duration
 	prev := st.last
 	if next := st.last.Add(interval); !st.last.IsZero() && next.After(now) {
@@ -196,9 +214,7 @@ func (p *originPacer) acquire(ctx context.Context, origin string, interval time.
 		st.last = now
 	}
 	reserved := st.last
-	if p.calls++; p.calls%pacerSweepEvery == 0 {
-		p.sweepLocked(now)
-	}
+	p.maybeSweepLocked(now)
 	p.mu.Unlock()
 
 	var once sync.Once

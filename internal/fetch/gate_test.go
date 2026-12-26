@@ -697,3 +697,55 @@ func TestCancelledWaitGivesItsTurnBack(t *testing.T) {
 		t.Fatalf("slots still held after a cancelled wait: %d", inUse)
 	}
 }
+
+// An origin asked for an interval longer than the idle limit keeps its clock until that interval
+// has run, and idle origins are dropped on a timer, not on a count of dispatches.
+func TestPacerKeepsAnOriginForItsLongestInterval(t *testing.T) {
+	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	var waits []time.Duration
+	p := &originPacer{
+		now: func() time.Time { return now },
+		sleep: func(_ context.Context, d time.Duration) error {
+			waits = append(waits, d)
+			now = now.Add(d)
+			return nil
+		},
+	}
+	take := func(origin string, interval time.Duration) {
+		t.Helper()
+		rel, err := p.acquire(context.Background(), origin, interval, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel()
+	}
+	const slow, quick = "https://slow.example", "https://quick.example"
+	take(slow, 30*time.Minute)
+	take(quick, 0)
+
+	// Eleven minutes on, a dispatch elsewhere triggers the timed scan: the quick origin is past
+	// the idle limit and goes, the slow one still has nineteen minutes of its interval to run.
+	now = now.Add(11 * time.Minute)
+	take("https://third.example", 0)
+	p.mu.Lock()
+	_, slowKept := p.origins[slow]
+	_, quickKept := p.origins[quick]
+	p.mu.Unlock()
+	if !slowKept || quickKept {
+		t.Fatalf("after 11 minutes: slow kept=%v quick kept=%v, want true and false", slowKept, quickKept)
+	}
+	take(slow, 30*time.Minute)
+	if len(waits) != 1 || waits[0] != 19*time.Minute {
+		t.Fatalf("waits = %v, want the nineteen minutes left of the interval", waits)
+	}
+
+	// Once the interval has run and the origin has sat idle past it, it is dropped.
+	now = now.Add(31 * time.Minute)
+	take("https://fourth.example", 0)
+	p.mu.Lock()
+	_, slowKept = p.origins[slow]
+	p.mu.Unlock()
+	if slowKept {
+		t.Fatal("an origin idle past its longest interval was kept")
+	}
+}
