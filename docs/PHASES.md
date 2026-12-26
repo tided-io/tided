@@ -251,15 +251,18 @@ phases:
         deliverables:
           - id: M2.9-d1
             done: true
-            desc: "The keeper resolves the `robots.txt` verdict in a built-in worker child (`precheck`) and takes a per-origin pacing slot (`host_interval`, `max_concurrent`, `Crawl-delay`) before it starts any external `tided-driver-<slug>` fetch driver; external discovery drivers get the same check per seed (R-59)"
+            desc: "The keeper resolves the `robots.txt` verdict in a child of its own executable (`precheck`) and takes a per-origin pacing slot (`host_interval`, `max_concurrent`, `Crawl-delay`) for that check and for the dispatch before it starts any binary that is not its own worker: an external `tided-driver-<slug>` fetch driver or a worker replaced through `TIDED_WORKER_BIN`; external discovery drivers get the same gate per seed (R-59)"
           - id: M2.9-d2
             done: true
-            desc: "`TIDED_ROBOTS_OPT_OUT` (exact host, `*.domain`, `*`) is the one operator-held off switch for `robots.txt`; fetches under it carry `robots_policy = \"operator_opt_out\"` in the worker response, `state.json`, `tided status`, the read envelope and the discovery report; an invalid value fails closed (R-60)"
+            desc: "`TIDED_ROBOTS_OPT_OUT` (exact host, `*.domain`, an IP literal, `*`) is the one operator-held off switch for `robots.txt`; each stored version fetched under it carries `robots_policy = \"operator_opt_out\"`, set by the keeper alone and reported by `tided status`, the read envelope, `tided versions`, `tided diff`, `tided removals`, `tided grep`, a one-shot `tided fetch` and the discovery report; an invalid value fails closed (R-60)"
+          - id: M2.9-d3
+            done: true
+            desc: "One web address rule (`internal/weburl`) is applied at `tided add`, at manifest load, in the built-in fetch and in the driver gate; the path is normalised before the `robots.txt` check and before the request, and the driver receives the URL the keeper checked (R-63)"
         acceptance:
           - id: M2.9-a1
             met: true
             method: e2e
-            check: verified 2026-12-25 via `sh hack/ci.sh` (`hack/acceptance/driver_gate.sh` PASS on a loopback site that disallows `/private/` with a recording fixture driver: the driver starts only for the allowed source; under the opt-out both drivers store the disallowed path with no `robots.txt` request and the mark shows in status and read; an invalid value fetches nothing; a manifest `robots` key is refused by name)
+            check: verified 2026-12-25 via `sh hack/ci.sh` (`hack/acceptance/driver_gate.sh` PASS on a loopback site that disallows `/private/` with a recording fixture driver: the driver starts only for the allowed source; under the opt-out both drivers store the disallowed path with no `robots.txt` request and the mark shows in status and read; an invalid value fetches nothing; a manifest `robots` key is refused by name; a source the keeper cannot parse reaches neither a driver nor the store; every spelling of a disallowed path is refused before a request and an allowed spelling is fetched as the normalised path; a worker replaced through `TIDED_WORKER_BIN` is gated; a versioned read, the versions list, the diff and grep report the policy of the version they serve)
       - id: M2.10
         title: Typed fetch results and policy-gated one-shot escalation
         design: ["docs/design/typed-fetch-results.md", "docs/design/fetch-outcomes-source-health.md", "docs/design/pluggable-drivers.md"]
@@ -334,7 +337,7 @@ rows side by side.
 All network fetches (`page`, `pages`, `raw`, `feed`, `json`, `links`, `components`, `news`, `upkeep`, and `discover`) run inside isolated child worker processes (`fetch-worker`, `news-worker`, `upkeep-worker`, `discover-worker`) with stripped environments, dial-time SSRF protection, corporate-root TLS CA loading (`SSL_CERT_FILE`/`SSL_CERT_DIR`), `R-38` env-var auth headers (stripped across cross-origin redirects), and canonical `TIDED/0.1 (+https://tided.io/bot)` User-Agent. Politeness, boilerplate-stripped hashing, headless rendering, `M2.3`–`M2.8`, `DR-007` local corridor watchers + `404` relocation hints, `DR-008` Layer 1/2 MCP envelopes, `DR-009` file-agnostic readers, and `DR-010` warm-pool scale engine all pass `sh hack/ci.sh`.
 
 ### M2.9 — Keeper-side driver gate and operator robots opt-out ✅
-The keeper checks `robots.txt` and paces dispatches per origin before any external driver starts, so politeness holds for every driver (R-59). `TIDED_ROBOTS_OPT_OUT` is the one operator-held off switch for `robots.txt`; it is an environment variable only, and content fetched under it is marked `robots_policy = "operator_opt_out"` wherever it is read (R-60). Proved by `hack/acceptance/driver_gate.sh`.
+The keeper checks `robots.txt` in a child of its own executable and paces that check and the dispatch per origin before any external driver or replaced worker starts, so politeness holds for every driver (R-59). `TIDED_ROBOTS_OPT_OUT` is the one operator-held off switch for `robots.txt`; it is an environment variable only, and each stored version fetched under it is marked `robots_policy = "operator_opt_out"` on every read of that version (R-60). A web source is one rule applied wherever a source enters, and its path is normalised before the check and the request, so one path has one verdict (R-63). Proved by `hack/acceptance/driver_gate.sh`.
 
 ### M2.10 — Typed fetch results and policy-gated escalation ✅
 A fetch now answers as data: `outcome`, `status`, `reason`, `retry_after_s`, `signals`, and for `tided fetch <url> -json` one `next` step, on failures as well as successes (R-61). `tided fetch <url> -auto` fetches over HTTP and lets the escalation policy choose the single next step (one browser fetch, one probe, or stop) from the shipped `graphula/v1` graph, a Go table held equal to it, or an operator graph (R-62). Proved by `hack/acceptance/fetch_outcomes.sh`.
