@@ -166,6 +166,32 @@ type entry struct {
 type index struct {
 	ContentRootSHA256 string           `json:"content_root_sha256,omitempty"`
 	Paths             map[string]entry `json:"paths"`
+	// RobotsPolicy is the robots policy of the most recent fetch that produced or confirmed this
+	// version ("" when robots.txt was enforced, RobotsPolicyOptOut when it was skipped; DR-011).
+	RobotsPolicy string `json:"robots_policy,omitempty"`
+}
+
+// RobotsPolicyOptOut marks content fetched with a robots.txt check skipped by operator opt-out
+// (DR-011). It is the only robots policy the store records.
+const RobotsPolicyOptOut = "operator_opt_out"
+
+// cleanRobotsPolicy keeps the one mark the keeper sets and drops every other value, so a string
+// that arrived from outside the keeper is never stored as a robots policy.
+func cleanRobotsPolicy(p string) string {
+	if strings.TrimSpace(p) == RobotsPolicyOptOut {
+		return RobotsPolicyOptOut
+	}
+	return ""
+}
+
+// setIndexPolicy rewrites the robots policy of the version stored in dir when it differs. The
+// stored paths and their hashes are never touched.
+func setIndexPolicy(dir string, idx *index, policy string) error {
+	if idx == nil || dir == "" || idx.RobotsPolicy == policy {
+		return nil
+	}
+	idx.RobotsPolicy = policy
+	return writeJSON(filepath.Join(dir, "index.json"), idx)
 }
 
 // Budget is the project's budget as written in its manifest (strings as written; zero = default).
@@ -580,7 +606,8 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 	now := time.Now().UTC()
 	s := GetState(project, name)
 	prev, prevDir := latestIndex(project, name)
-	idx := index{Paths: map[string]entry{}}
+	policy := cleanRobotsPolicy(meta.RobotsPolicy)
+	idx := index{Paths: map[string]entry{}, RobotsPolicy: policy}
 	blobs := map[string][]byte{}
 	for _, f := range files {
 		sum := sha256.Sum256(f.Content)
@@ -625,6 +652,9 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 			s.ChangedSince = now
 			recordRemovalsLocked(project, name, s.Versions, now, prevDir, prev, idx, blobs)
 		}
+	} else if err := setIndexPolicy(prevDir, prev, policy); err != nil {
+		// The same bytes were fetched again: the newest version now carries this fetch's policy.
+		return false, err
 	}
 	s.NextAttempt = time.Time{}
 	s.LastAttempt, s.LastSuccess, s.FreshAsOf = now, now, now
@@ -635,7 +665,7 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 	s.ContentRootSHA256 = idx.ContentRootSHA256
 	s.ETag = strings.TrimSpace(meta.ETag)
 	s.LastModified = strings.TrimSpace(meta.LastModified)
-	s.RobotsPolicy = strings.TrimSpace(meta.RobotsPolicy)
+	s.RobotsPolicy = policy
 	if !meta.SourceAsOf.IsZero() {
 		s.SourceAsOf = meta.SourceAsOf.UTC()
 		s.SourceAsOfBasis = strings.TrimSpace(meta.SourceAsOfBasis)
@@ -660,7 +690,8 @@ func TouchNotModified(project, name, etag, lastModified string) error {
 }
 
 // TouchNotModifiedWithPolicy is TouchNotModified that also records the robots policy in force
-// for the 304 poll ("" when robots.txt was enforced, "operator_opt_out" when skipped; DR-011).
+// for the 304 poll ("" when robots.txt was enforced, "operator_opt_out" when skipped; DR-011),
+// on the module state and on the newest version, which the poll confirmed.
 func TouchNotModifiedWithPolicy(project, name, etag, lastModified, robotsPolicy string) error {
 	unlock, err := lockState(project, name)
 	if err != nil {
@@ -668,7 +699,7 @@ func TouchNotModifiedWithPolicy(project, name, etag, lastModified, robotsPolicy 
 	}
 	defer unlock()
 
-	prev, _ := latestIndex(project, name)
+	prev, prevDir := latestIndex(project, name)
 	if prev == nil || len(prev.Paths) == 0 {
 		s := GetState(project, name)
 		if s.ETag != "" || s.LastModified != "" {
@@ -696,7 +727,11 @@ func TouchNotModifiedWithPolicy(project, name, etag, lastModified, robotsPolicy 
 		s.Recipe.Criteria.ConsecutiveOK++
 		s.Recipe.Criteria.VerifiedAt = now
 	}
-	s.RobotsPolicy = strings.TrimSpace(robotsPolicy)
+	s.RobotsPolicy = cleanRobotsPolicy(robotsPolicy)
+	// A 304 confirms the newest version, so that version carries this poll's policy.
+	if err := setIndexPolicy(prevDir, prev, s.RobotsPolicy); err != nil {
+		return err
+	}
 	return putState(project, name, s)
 }
 

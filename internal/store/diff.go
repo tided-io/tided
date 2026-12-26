@@ -33,7 +33,10 @@ type DiffResult struct {
 	Changed        bool   `json:"changed"`
 	Binary         bool   `json:"binary,omitempty"`
 	Truncated      bool   `json:"truncated"`
-	Diff           string `json:"diff"`
+	// RobotsPolicy is "operator_opt_out" when either compared version was fetched with a
+	// robots.txt check skipped (DR-011): the diff then shows text collected that way.
+	RobotsPolicy string `json:"robots_policy,omitempty"`
+	Diff         string `json:"diff"`
 }
 
 func looksBinary(mimeType string, b []byte) bool {
@@ -110,6 +113,11 @@ func DiffVersions(project, name string, fromVersion, toVersion int, relPath stri
 		FromSHA256:     hexSHA(oldBytes),
 		ToSHA256:       hexSHA(newBytes),
 		Changed:        !bytes.Equal(oldBytes, newBytes),
+	}
+	if oldMeta.RobotsPolicy != "" {
+		res.RobotsPolicy = oldMeta.RobotsPolicy
+	} else {
+		res.RobotsPolicy = newMeta.RobotsPolicy
 	}
 	if looksBinary(oldMIME, oldBytes) || looksBinary(newMIME, newBytes) {
 		res.Binary = true

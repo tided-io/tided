@@ -27,6 +27,9 @@ type RemovalRecord struct {
 	DetectedAt string `json:"detected_at"`
 	Kind       string `json:"kind"` // "path" | "link" | "feed_item" | "json_key" | "csv_row"
 	Item       string `json:"item"`
+	// RobotsPolicy is "operator_opt_out" when the version the item was removed from had been
+	// fetched with a robots.txt check skipped (DR-011): the item is text collected that way.
+	RobotsPolicy string `json:"robots_policy,omitempty"`
 }
 
 func removalsFilePath(project, name string) string {
@@ -41,6 +44,7 @@ func recordRemovalsLocked(project, name string, version int, detectedAt time.Tim
 	}
 	var records []RemovalRecord
 	ts := detectedAt.UTC().Format(time.RFC3339)
+	policy := cleanRobotsPolicy(prev.RobotsPolicy)
 
 	// 1. Removed stored paths (pages, folder, package, etc.).
 	var removedPaths []string
@@ -52,13 +56,14 @@ func recordRemovalsLocked(project, name string, version int, detectedAt time.Tim
 	sort.Strings(removedPaths)
 	for _, p := range removedPaths {
 		records = append(records, RemovalRecord{
-			Schema:     RemovalSchema,
-			Project:    project,
-			Module:     name,
-			Version:    version,
-			DetectedAt: ts,
-			Kind:       "path",
-			Item:       p,
+			Schema:       RemovalSchema,
+			Project:      project,
+			Module:       name,
+			Version:      version,
+			DetectedAt:   ts,
+			Kind:         "path",
+			Item:         p,
+			RobotsPolicy: policy,
 		})
 	}
 
@@ -91,13 +96,14 @@ func recordRemovalsLocked(project, name string, version int, detectedAt time.Tim
 						break
 					}
 					records = append(records, RemovalRecord{
-						Schema:     RemovalSchema,
-						Project:    project,
-						Module:     name,
-						Version:    version,
-						DetectedAt: ts,
-						Kind:       kind,
-						Item:       item,
+						Schema:       RemovalSchema,
+						Project:      project,
+						Module:       name,
+						Version:      version,
+						DetectedAt:   ts,
+						Kind:         kind,
+						Item:         item,
+						RobotsPolicy: policy,
 					})
 				}
 			}

@@ -19,6 +19,9 @@ type VersionSummary struct {
 	ContentRootSHA256 string    `json:"content_root_sha256,omitempty"`
 	Paths             []string  `json:"paths"`
 	Bytes             int       `json:"bytes"`
+	// RobotsPolicy is "operator_opt_out" when the fetch that produced or last confirmed this
+	// version skipped a robots.txt check (DR-011), and empty when robots.txt was enforced.
+	RobotsPolicy string `json:"robots_policy,omitempty"`
 }
 
 type retainedVersion struct {
@@ -81,6 +84,7 @@ func loadRetainedVersionsLocked(project, name string) ([]retainedVersion, error)
 				ContentRootSHA256: rootSHA,
 				Paths:             paths,
 				Bytes:             totalBytes,
+				RobotsPolicy:      cleanRobotsPolicy(idx.RobotsPolicy),
 			},
 			dir: fullDir,
 			idx: idx,
