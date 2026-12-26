@@ -5,7 +5,9 @@ package budget
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -157,9 +159,18 @@ func addFetches(harness string, now time.Time, delta, limit int) (int, bool, err
 	}
 	defer unlock()
 
+	// A count that cannot be read is no count of zero: a ceiling on outbound requests that
+	// started again whenever its file was damaged would not be one. Only a file that is not
+	// there yet is the start of a day.
 	var d day
-	if b, rerr := os.ReadFile(p); rerr == nil {
-		_ = json.Unmarshal(b, &d)
+	b, rerr := os.ReadFile(p)
+	switch {
+	case rerr == nil:
+		if jerr := json.Unmarshal(b, &d); jerr != nil {
+			return 0, false, fmt.Errorf("day count %s: %w", filepath.Base(p), jerr)
+		}
+	case !errors.Is(rerr, fs.ErrNotExist):
+		return 0, false, fmt.Errorf("day count %s: %w", filepath.Base(p), rerr)
 	}
 	if delta > 0 && d.Fetches >= limit {
 		return d.Fetches, false, nil
@@ -168,7 +179,7 @@ func addFetches(harness string, now time.Time, delta, limit int) (int, bool, err
 	if d.Fetches < 0 {
 		d.Fetches = 0
 	}
-	b, err := json.Marshal(d)
+	b, err = json.Marshal(d)
 	if err != nil {
 		return d.Fetches, false, err
 	}

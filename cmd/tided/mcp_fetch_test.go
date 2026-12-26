@@ -504,3 +504,29 @@ func TestMCPFetchMakesNoFetchWhenTheReadBudgetIsSpent(t *testing.T) {
 		t.Fatalf("a project with the default budget: %+v", got.Facts)
 	}
 }
+
+// A day count that cannot be read is no count of zero: the ceiling holds and the answer says the
+// count is unavailable.
+func TestMCPFetchRefusesWhenTheDayCountCannotBeRead(t *testing.T) {
+	r := newFetchRig(t, mcpFetchConfig{PerDay: 1})
+	if got := r.call("https://a.example/1"); got.Facts.Outcome != fetch.OutcomeFetched {
+		t.Fatalf("first call: %+v", got.Facts)
+	}
+	matches, _ := filepath.Glob(filepath.Join(store.Root(), "budget", "agent", "*.json"))
+	if len(matches) != 1 {
+		t.Fatalf("day files: %v", matches)
+	}
+	if err := os.WriteFile(matches[0], []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := r.call("https://b.example/2")
+	if got.Facts.Refused != refusedCounter || got.Facts.Next != policy.NextStop || got.Facts.Outcome != "" {
+		t.Fatalf("with a damaged day file: %+v", got.Facts)
+	}
+	if r.fetches() != 1 {
+		t.Fatalf("%d fetches, want 1", r.fetches())
+	}
+	if b, _ := os.ReadFile(matches[0]); string(b) != "{not json" {
+		t.Fatalf("the damaged file was written over: %s", b)
+	}
+}
