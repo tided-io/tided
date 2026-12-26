@@ -398,12 +398,17 @@ func normalizeCT(ct string) string {
 	return strings.ToLower(strings.TrimSpace(strings.SplitN(ct, ";", 2)[0]))
 }
 
+// isHTMLRobotsBody reports whether what a site returned for /robots.txt is an HTML page and not a
+// robots.txt file: a catch-all page or an error page served with status 200. It is decided by the
+// body. A server that labels a real robots.txt text/html is still read for its rules, as the
+// large crawlers do; the Content-Type alone never turns a file with rules into one with none.
 func isHTMLRobotsBody(ct string, body []byte) bool {
-	if strings.Contains(strings.ToLower(ct), "html") {
+	trimmed := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(string(body), "\ufeff")))
+	if strings.HasPrefix(trimmed, "<!doctype html") || strings.HasPrefix(trimmed, "<html") || strings.HasPrefix(trimmed, "<head") || strings.HasPrefix(trimmed, "<body") {
 		return true
 	}
-	trimmed := strings.ToLower(strings.TrimSpace(string(body)))
-	return strings.HasPrefix(trimmed, "<!doctype html") || strings.HasPrefix(trimmed, "<html")
+	// An HTML label on a body that opens with any other tag is a page, too.
+	return strings.Contains(strings.ToLower(ct), "html") && strings.HasPrefix(trimmed, "<")
 }
 
 func (c *Client) ensureRobotsEntry(ctx context.Context, origin string) (robotsEntry, error) {

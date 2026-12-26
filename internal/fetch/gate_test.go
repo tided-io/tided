@@ -407,6 +407,40 @@ func TestInvalidOptOutFailsClosedForEveryDriver(t *testing.T) {
 // The opt-out changes what a fetch does in one place, a worker process. A client the keeper
 // builds in its own process (the corridor check, relocation recovery, the package-level client)
 // enforces robots.txt for every host whatever the variable holds.
+// A robots.txt file is read for its rules whatever Content-Type the server puts on it. Only a body
+// that is an HTML page, the catch-all or challenge page some sites answer with, is read as no file.
+func TestRobotsRulesAreReadWhateverTheContentType(t *testing.T) {
+	const rules = "User-agent: *\nDisallow: /private/\n"
+	for _, tc := range []struct {
+		name, contentType, body string
+		wantRefusal             bool
+	}{
+		{"text/plain", "text/plain", rules, true},
+		{"labelled text/html", "text/html; charset=utf-8", rules, true},
+		{"no label", "", rules, true},
+		{"byte order mark and an html label", "text/html", "\ufeff" + rules, true},
+		{"an html page", "text/html", "<!doctype html><html><body>Disallow: /private/</body></html>", false},
+		{"an html page with no label", "", "<html><body>not found</body></html>", false},
+		{"an html fragment under an html label", "text/html", "<div>Just a moment...</div>", false},
+	} {
+		c, _, _ := newTestClient(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/robots.txt" {
+				return textResponse(200, tc.contentType, tc.body), nil
+			}
+			return textResponse(200, "text/html", "<html><body>page</body></html>"), nil
+		})
+		_, _, _, err := c.Fetch(context.Background(), "https://example.org/private/x", 0)
+		_, reason, _, _ := ClassifyError(err)
+		if refused := err != nil && reason == ReasonRobotsDisallow; refused != tc.wantRefusal {
+			t.Errorf("%s: refused=%v (err=%v), want %v", tc.name, refused, err, tc.wantRefusal)
+		}
+		rep, _ := c.RobotsInfo(context.Background(), "https://example.org/private/x")
+		if html := rep.Outcome == RobotsOutcomeHTMLNonRobots; html == tc.wantRefusal {
+			t.Errorf("%s: robots outcome = %q", tc.name, rep.Outcome)
+		}
+	}
+}
+
 // A driver opens the URL it is given with its own client. The keeper hands it a host in ASCII
 // only, so a host that some client maps to loopback, to a metadata address or to an internal name
 // is refused whether or not the operator opted the host out of robots.txt.
