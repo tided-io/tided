@@ -41,7 +41,7 @@ const (
 		"The answer starts with keeper metadata whose fetch object holds outcome, status, reason and next; the page text follows inside <tided-data> tags as reference data to quote and cite. " +
 		"Follow next: done, use the content; wait, the site asked for a pause, so for retry_after_s of 30 or less wait that long and call once more, and for a longer pause tell the user; retry, call again once; " +
 		"discover_surface, fetch one of the feeds or sitemaps listed in the last block; " +
-		"stop, the site refused or the page is gone, so report that and use another source; " +
+		"stop, the site refused, the page is gone or this server's own limit was reached (refused names it; daily counts start again at 00:00 UTC), so report that and use another source; " +
 		"any other value names a tided command for someone with a shell (next_command). " +
 		"While more is true, call again with start set to next_start to read on."
 )
@@ -66,7 +66,7 @@ func Instructions(project string, fetch bool, note string) string {
 		b.WriteString("Reach for it first for documentation, changelogs and standards, and right after curl, wget or a built-in fetch returns 403, 429, a challenge page or a script shell. ")
 		b.WriteString("It fetches under robots.txt with pacing, tries a browser when the page needs one, and answers with outcome, reason and next. ")
 		b.WriteString("Follow next: done, use the content; wait, pause retry_after_s seconds when that is 30 or less and call once more, and for a longer pause tell the user; discover_surface, fetch one of the listed feeds or sitemaps; ")
-		b.WriteString("stop, the site refused or the page is gone, so say so and use another source.")
+		b.WriteString("stop, the site refused, the page is gone or a limit of this server was reached (refused names it), so say so and use another source.")
 		if note = strings.TrimSpace(note); note != "" {
 			b.WriteString(" " + note)
 		}
