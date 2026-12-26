@@ -216,18 +216,23 @@ interval are enforced in the fetcher and configurable per module. The user agent
 daemon is and how to opt out.
 
 The keeper enforces this for every driver. For an external driver (`driver = "<slug>"`) it checks
-`robots.txt` in a built-in worker child and paces the dispatch per origin before the driver
-process starts, so politeness never depends on code in a driver
-([DR-011](decisions/DR-011-keeper-driver-gate-and-robots-opt-out.md),
-`docs/design/driver-gate-and-robots-opt-out.md`).
+`robots.txt` in a child of its own executable, paces that check and the dispatch per origin before
+the driver process starts, and hands the driver the URL it checked, so politeness never depends on
+code in a driver ([DR-011](decisions/DR-011-keeper-driver-gate-and-robots-opt-out.md),
+`docs/design/driver-gate-and-robots-opt-out.md`). A web source is an absolute `http` or `https`
+URL with a host name and no embedded credentials; its path is normalised before the check and
+before the request, so one path has one verdict however it is spelled.
 
 `robots.txt` is on by default and has one off switch, held by the operator of the machine: the
 environment variable `TIDED_ROBOTS_OPT_OUT`, a list of hosts (`example.org`, `*.example.org`, or
 `*`). No manifest key, flag, MCP argument or worker request field sets it, so a repository, a page
-or a model cannot turn enforcement off. Content fetched under it carries
-`robots_policy = "operator_opt_out"` in `state.json`, `tided status`, the read envelope and the
-discovery report. An invalid value stops fetching with an error that names the entry. Pacing, the
-user agent, byte ceilings and the SSRF guard have no off switch.
+or a model cannot turn enforcement off. Each stored version fetched under it carries
+`robots_policy = "operator_opt_out"`, and every way of reading that version reports it:
+`tided status`, the read envelope, `tided versions`, `tided diff`, `tided removals`, `tided grep`,
+a one-shot `tided fetch` and the discovery report. An invalid value stops fetching with an error
+that names the entry. `host_interval`, `max_concurrent`, the user agent, byte ceilings and the SSRF
+guard have no off switch; a `Crawl-delay` is part of `robots.txt` and is not read for an opted-out
+host.
 
 ### 5.6 launchd
 

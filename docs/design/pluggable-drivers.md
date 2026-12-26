@@ -23,16 +23,21 @@ When the keeper spawns a fetch worker (`internal/fetch/worker.go`):
 
 - **Command:** `<worker-bin> fetch-worker` (defaults to the `tided` binary itself; for an external
   `driver = "<slug>"`, resolved fail-closed via `$TIDED_DRIVER_<UPPER_SLUG>` or
-  `tided-driver-<slug>` on `PATH`; otherwise overridable via `$TIDED_WORKER_BIN` for testing).
+  `tided-driver-<slug>` on `PATH`; otherwise overridable via `$TIDED_WORKER_BIN` for testing, in
+  which case the keeper gates the replacement like an external driver).
 - **Working directory:** fresh empty temporary directory (`os.MkdirTemp`), removed on exit.
 - **Environment:** minimal allowlist (`PATH`, `TMPDIR`, `TEMP`, `TMP`, `SYSTEMROOT`, `WINDIR`,
   `SSL_CERT_FILE`, `SSL_CERT_DIR`, proxy variables, `TIDED_BROWSER`, and the operator's
   `TIDED_ROBOTS_OPT_OUT` host list). `$TIDED_HOME`, `$HOME`, store paths, and other modules'
   configuration are withheld.
-- **Keeper gate (external drivers):** before the driver process starts, the keeper validates the
-  source host, resolves the `robots.txt` verdict in a built-in worker child, and takes the
-  per-origin pacing slot (DR-011). A disallowed source returns `disallowed by robots.txt` and the
-  driver is not started.
+- **Keeper gate (external drivers and replaced workers):** before the process starts, the keeper
+  parses the source, validates its host, resolves the `robots.txt` verdict in a child of its own
+  executable, and takes the per-origin pacing slot (DR-011). A disallowed source returns
+  `disallowed by robots.txt`, a source the keeper cannot parse returns
+  `external driver source refused`, and in both cases the driver is not started.
+- **The source a driver receives:** `source` is the URL the keeper checked, in normalised form:
+  scheme and host in lower case, dot segments removed, escapes of unreserved characters decoded.
+  It is always an absolute `http` or `https` URL with a host name and no embedded credentials.
 - **Resource bounds:** `stdin` carries one JSON request; `stdout` is capped to prevent unbounded
   memory growth (oversized output cancels the child context and closes the pipe before `Wait`);
   `stderr` is capped at 4 KiB.
@@ -100,10 +105,10 @@ single-document HTTP validators):
   driver put in them.
 - `robots_policy` is set by the keeper, never by a driver: `"operator_opt_out"` when the operator's
   `TIDED_ROBOTS_OPT_OUT` list skipped the `robots.txt` check for this fetch, omitted otherwise. It is
-  stored in `state.json` and shown by `tided status` and the read envelope.
-- A request with `"precheck": true` is answered only by the built-in worker: it returns the
-  `robots.txt` verdict for `source` in `robots` and fetches nothing. External drivers never receive
-  one.
+  stored on the version the fetch produced and reported by every read of that version.
+- A request with `"precheck": true` is answered only by the keeper's own executable: it returns
+  the `robots.txt` verdict for `source` in `robots` and fetches nothing. External drivers never
+  receive one, and no setting sends one to another binary.
 - When `error` is non-empty (for example `errored: no browser` or `disallowed by robots.txt`), the
   keeper records the attempt in `state.json`, marks the module `stale: true`, preserves any
   previous good snapshot untouched, and returns the error without crashing sibling modules.

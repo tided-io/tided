@@ -256,7 +256,10 @@ snapshots reliably.
    (`thin_spa_shell`, `feed_count`, `sitemap_count`, `relocation_count`, `js_api_hint_count`,
    `frame_gap_count`) export cleanly as `graphula/v1` JSONL inputs with honest JSON `null` for
    unobserved dimensions so `tided gate` can drive deterministic escalation rules outside model
-   weights.
+   weights. The row also carries the circumstance `robots_policy` (`enforced`, or
+   `operator_opt_out` when any fetch of the run skipped a `robots.txt` check under the operator
+   opt-out, DR-011), and the report carries the same mark in `robots.policy`, so a graph and a
+   reader can tell counts gathered that way from the rest.
 
 ## 6. Acceptance Criteria (`hack/acceptance/discovery.sh`)
 
