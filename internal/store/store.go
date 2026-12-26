@@ -20,6 +20,7 @@ import (
 	"github.com/tided-io/tided/internal/freshness"
 	"github.com/tided-io/tided/internal/news"
 	"github.com/tided-io/tided/internal/pagecomp"
+	"github.com/tided-io/tided/internal/weburl"
 )
 
 const Path = "index" // the path of a single-source module (page, raw, feed)
@@ -257,7 +258,13 @@ func validateModule(m *Module) error {
 		return fmt.Errorf("schedule %q: %w", m.Schedule, err)
 	}
 	switch m.Shape {
-	case "page", "pages", "raw", "feed", "json", "links", "components", "folder", "news":
+	case "page", "pages", "raw", "feed", "json", "links", "components":
+		// A web module is kept only when the keeper can read its source as a web address: it is
+		// the URL the robots.txt check, the host check and every driver are given (DR-011).
+		if err := weburl.Check(m.Source); err != nil {
+			return fmt.Errorf("source: %w", err)
+		}
+	case "folder", "news":
 	default:
 		return fmt.Errorf("shape %q: want page, pages, raw, json, feed, links, components, folder or news", m.Shape)
 	}
