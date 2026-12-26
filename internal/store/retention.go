@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // DefaultKeepVersions is the per-module version retention when the manifest sets no
@@ -87,4 +89,57 @@ func pruneVersions(project, name string, keep int) error {
 		return fmt.Errorf("version retention: %w", err)
 	}
 	return nil
+}
+
+// Remove deletes a module: its manifest, its state and every stored version. The manifest goes
+// first, under the module's state lock, and from that step no reader resolves the module and no
+// listing shows it. The directory is then renamed to a hidden name in the project directory and
+// deleted; a hidden directory left behind by an interrupted removal is deleted by the next one in
+// the project. Blobs the versions held are collected by GCBlobs like any unreferenced blob.
+// Removing a module that is not there is not an error.
+func Remove(project, name string) error {
+	if err := ValidateIdent(project); err != nil {
+		return fmt.Errorf("project: %w", err)
+	}
+	if err := ValidateIdent(name); err != nil {
+		return fmt.Errorf("module: %w", err)
+	}
+	pdir := filepath.Join(Root(), "modules", project)
+	dir := moduleDir(project, name)
+	defer invalidateCatalog(project)
+	defer sweepModuleTrash(pdir)
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		return nil
+	}
+	unlock, err := lockState(project, name)
+	if err != nil {
+		return err
+	}
+	rerr := os.Remove(filepath.Join(dir, "manifest.json"))
+	unlock()
+	if rerr != nil && !os.IsNotExist(rerr) {
+		return fmt.Errorf("remove %s/%s: %w", project, name, rerr)
+	}
+	trash := filepath.Join(pdir, trashPrefix+name+"-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+	if err := os.Rename(dir, trash); err != nil {
+		// A platform that will not rename a directory in use still lets the files go one by one.
+		trash = dir
+	}
+	if err := os.RemoveAll(trash); err != nil {
+		return fmt.Errorf("remove %s/%s: %w", project, name, err)
+	}
+	return nil
+}
+
+// sweepModuleTrash deletes hidden directories a removal left in a project directory.
+func sweepModuleTrash(pdir string) {
+	entries, err := os.ReadDir(pdir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), trashPrefix) {
+			_ = os.RemoveAll(filepath.Join(pdir, e.Name()))
+		}
+	}
 }

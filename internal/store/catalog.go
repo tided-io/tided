@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -163,7 +164,9 @@ func scanProjectModules(project string) ([]Module, error) {
 	}
 	var out []Module
 	for _, d := range entries {
-		if !d.IsDir() {
+		// A module name starts with a letter or digit, so a dot-prefixed directory is one a
+		// removal is deleting.
+		if !d.IsDir() || strings.HasPrefix(d.Name(), ".") {
 			continue
 		}
 		var m Module
