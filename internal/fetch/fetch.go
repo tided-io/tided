@@ -21,6 +21,7 @@ import (
 	"github.com/tided-io/tided/internal/netguard"
 	"github.com/tided-io/tided/internal/pagecomp"
 	"github.com/tided-io/tided/internal/robots"
+	"github.com/tided-io/tided/internal/weburl"
 )
 
 const UserAgent = "TIDED/0.1 (+https://tided.io/bot)"
@@ -258,71 +259,14 @@ func (c *Client) acquireOrigin(ctx context.Context, origin string) (func(), erro
 	}
 }
 
+// parseWebURL reads raw as a web address the keeper fetches (see weburl.Parse) and types the
+// refusal as a configuration failure.
 func parseWebURL(raw string) (*url.URL, error) {
-	u, err := url.Parse(strings.TrimSpace(raw))
+	u, err := weburl.Parse(raw)
 	if err != nil {
-		return nil, err
-	}
-	scheme := strings.ToLower(u.Scheme)
-	if (scheme != "http" && scheme != "https") || u.Host == "" {
-		return nil, failedConfig(ReasonInvalidRequest, fmt.Errorf("%s: unsupported URL scheme or host", raw))
-	}
-	if u.User != nil {
-		return nil, failedConfig(ReasonInvalidRequest, fmt.Errorf("%s: URLs with embedded credentials are not permitted", raw))
-	}
-	u.Scheme = scheme
-	u.Host = strings.ToLower(u.Host)
-	if err := normalizeURLPath(u); err != nil {
-		return nil, failedConfig(ReasonInvalidRequest, fmt.Errorf("%s: %w", raw, err))
+		return nil, failedConfig(ReasonInvalidRequest, err)
 	}
 	return u, nil
-}
-
-// normalizeURLPath rewrites u's path into the spelling a browser requests and a server routes:
-// escapes of unreserved characters are decoded and "." and ".." segments are removed (RFC 3986
-// sections 6.2.2 and 5.2.4). The robots.txt check and the request then see one and the same
-// path, so "/public/../private/x" is checked, and requested, as "/private/x".
-func normalizeURLPath(u *url.URL) error {
-	before := u.EscapedPath()
-	after := removeDotSegments(robots.NormalizePath(before))
-	if after == before {
-		return nil
-	}
-	decoded, err := url.PathUnescape(after)
-	if err != nil {
-		return err
-	}
-	u.Path, u.RawPath = decoded, after
-	return nil
-}
-
-// removeDotSegments applies RFC 3986 section 5.2.4 to an absolute escaped path. Empty segments
-// are kept: "//" can be a different resource from "/".
-func removeDotSegments(p string) string {
-	if !strings.Contains(p, "/.") {
-		return p
-	}
-	segs := strings.Split(p, "/")
-	out := make([]string, 0, len(segs))
-	for i, seg := range segs {
-		last := i == len(segs)-1
-		switch seg {
-		case ".":
-			if last {
-				out = append(out, "")
-			}
-		case "..":
-			if len(out) > 1 {
-				out = out[:len(out)-1]
-			}
-			if last {
-				out = append(out, "")
-			}
-		default:
-			out = append(out, seg)
-		}
-	}
-	return strings.Join(out, "/")
 }
 
 func originOf(u *url.URL) string {
