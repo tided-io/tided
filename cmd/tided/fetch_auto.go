@@ -72,6 +72,53 @@ var availableBrowserDrivers = func() []string {
 	return out
 }
 
+// statusBlindDriver reports whether a driver returns a rendered document without the HTTP status
+// of the page it loaded. The built-in driver reads Chrome's --dump-dom output and nothing else,
+// so an error page and the page itself look the same to it.
+func statusBlindDriver(slug string) bool { return slug == "chrome" }
+
+func failedOutcome(outcome string) bool {
+	return outcome == fetch.OutcomeFailedRetryable || outcome == fetch.OutcomeFailedPermanent || outcome == fetch.OutcomeFailedConfig
+}
+
+// browserDriversFor lists the installed browser drivers worth starting after resp. A shape that
+// is not a rendered document has none. After a failed fetch only a driver that reports the HTTP
+// status of the page it loaded can show that the browser was served the page, so a driver that
+// reports none is left out.
+func browserDriversFor(resp fetch.WorkerResponse, shape string) []string {
+	if !fetch.PageLikeShape(shape) {
+		return nil
+	}
+	all := availableBrowserDrivers()
+	if !failedOutcome(resp.Outcome) {
+		return all
+	}
+	var out []string
+	for _, d := range all {
+		if !statusBlindDriver(d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// browserResultReplaces reports whether a browser fetch replaces the earlier result of the same
+// page. It has to be a fetched page with content. After a failed fetch it also has to carry a
+// 2xx status of its own; after an incomplete one it has to carry more content. note says why a
+// fetched page was set aside.
+func browserResultReplaces(prev, next fetch.WorkerResponse, nextErr error) (replaces bool, note string) {
+	if nextErr != nil || next.Outcome != fetch.OutcomeFetched || indexContentBytes(next) == 0 {
+		return false, ""
+	}
+	if failedOutcome(prev.Outcome) {
+		if next.Status < 200 || next.Status > 299 {
+			return false, "set aside: after a failed fetch a browser result needs a 2xx status of its own"
+		}
+		return true, ""
+	}
+	return indexContentBytes(next) > indexContentBytes(prev), ""
+}
+
 func driverLabel(req fetch.WorkerRequest) string {
 	d := strings.TrimSpace(req.Driver)
 	if d == "" {
@@ -171,7 +218,7 @@ func nextCommand(next, rawURL string) string {
 func resultForSingleFetch(req fetch.WorkerRequest, resp fetch.WorkerResponse, err error) fetchResult {
 	typed := typedResponse(resp, err)
 	driver := driverLabel(req)
-	drivers := availableBrowserDrivers()
+	drivers := browserDriversFor(typed, req.Shape)
 	sit := situationOf(typed, drivers)
 	if driver != "http" {
 		// A browser already produced this result; another browser is not the next step.
@@ -259,7 +306,7 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 		return fetchResult{WorkerResponse: final, Driver: finalDriver, Next: policy.NextDone, Hops: hops}, nil
 	}
 
-	drivers := availableBrowserDrivers()
+	drivers := browserDriversFor(final, base.Shape)
 	sit := situationOf(final, drivers)
 	var candidates []fetchCandidate
 	probed := false
@@ -333,11 +380,14 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 			req.Driver, req.Render = drv, drv == "chrome"
 			req.ETag, req.LastModified = "", ""
 			second, serr := fetchHopFor(req)
-			improved := serr == nil && (finalErr != nil || indexContentBytes(second) > indexContentBytes(final))
-			if improved {
+			replaces, note := browserResultReplaces(final, second, serr)
+			if replaces {
 				final, finalErr, finalDriver = second, nil, drv
-				sit.Outcome, sit.Reason = final.Outcome, final.Reason
 			}
+			if note != "" {
+				hops[len(hops)-1].Note = note
+			}
+			sit.Outcome, sit.Reason = final.Outcome, final.Reason
 			// One browser attempt per run: whatever it returned, the policy now sees it as tried.
 			drivers = nil
 			sit.BrowserTried = true

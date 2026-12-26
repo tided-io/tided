@@ -153,12 +153,14 @@ func TestFetchAutoShellGetsOneBrowserFetch(t *testing.T) {
 	}
 }
 
-func TestFetchAutoForbiddenTriesBrowserOnceThenReportsRefusal(t *testing.T) {
-	fx := installAutoFixture(t, []string{"chrome", "cdp"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+func noRouteProbe() (discover.Report, error) {
+	return discover.Report{Robots: discover.RobotsSummary{Outcome: fetch.RobotsOutcomeExplicitAllow, Allowed: true}}, nil
+}
+
+func TestFetchAutoForbiddenTriesAStatusReportingBrowserOnce(t *testing.T) {
+	fx := installAutoFixture(t, []string{"chrome", "cdp", "playwright"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
 		return refusal(403)
-	}, func() (discover.Report, error) {
-		return discover.Report{Robots: discover.RobotsSummary{Outcome: fetch.RobotsOutcomeExplicitAllow, Allowed: true}}, nil
-	})
+	}, noRouteProbe)
 	res, err, _ := runAutoJSON(t, "https://example.org/x", "-auto", "-json")
 	var fe *fetch.FetchError
 	if !errors.As(err, &fe) || fe.Reason != fetch.ReasonForbidden {
@@ -167,19 +169,102 @@ func TestFetchAutoForbiddenTriesBrowserOnceThenReportsRefusal(t *testing.T) {
 	if res.Outcome != fetch.OutcomeFailedPermanent || res.Reason != fetch.ReasonForbidden || res.Status != 403 || res.Driver != "http" {
 		t.Fatalf("refused: %+v", res.WorkerResponse)
 	}
-	// One browser attempt, with the built-in driver, then the probe; the second installed driver
-	// is not tried.
-	if len(fx.fetches) != 2 || fx.fetches[1].Driver != "chrome" || !fx.fetches[1].Render || fx.probes != 1 {
+	// One browser attempt, with the first driver that reports a status, then the probe. The
+	// built-in driver is passed over and the next installed driver is not tried.
+	if len(fx.fetches) != 2 || fx.fetches[1].Driver != "cdp" || fx.fetches[1].Render || fx.probes != 1 {
 		t.Fatalf("refused: fetches=%+v probes=%d", fx.fetches, fx.probes)
 	}
 	if res.Next != policy.NextStop {
 		t.Fatalf("refused twice with nothing found: next=%q", res.Next)
 	}
-	if got := hopSteps(res.Hops); got != "fetch:http:failed_permanent decide:escalate_browser_driver fetch:chrome:failed_permanent decide:feed_count probe decide:stop_refused" {
+	if got := hopSteps(res.Hops); got != "fetch:http:failed_permanent decide:escalate_browser_driver fetch:cdp:failed_permanent decide:feed_count probe decide:stop_refused" {
 		t.Fatalf("refused hops = %q", got)
 	}
 	if len(res.Files) != 0 {
 		t.Fatalf("a refused fetch returned %d file(s)", len(res.Files))
+	}
+}
+
+// The built-in driver reads the rendered DOM and no status, so a refusal page and the page look
+// the same to it. After a refusal it is not started, and the refusal is the answer.
+func TestFetchAutoForbiddenStartsNoStatusBlindBrowser(t *testing.T) {
+	fx := installAutoFixture(t, []string{"chrome"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		if req.Render || req.Driver != "" {
+			return page("Access denied. You do not have permission to view this page."), nil
+		}
+		return refusal(403)
+	}, noRouteProbe)
+	res, err, _ := runAutoJSON(t, "https://example.org/x", "-auto", "-json")
+	if err == nil || res.Outcome != fetch.OutcomeFailedPermanent || res.Reason != fetch.ReasonForbidden || res.Status != 403 || res.Next != policy.NextStop {
+		t.Fatalf("refused with only the built-in browser: err=%v result=%+v next=%q", err, res.WorkerResponse, res.Next)
+	}
+	if len(fx.fetches) != 1 || fx.probes != 1 || len(res.Files) != 0 {
+		t.Fatalf("fetches=%d probes=%d files=%d, want one fetch, one probe and no content", len(fx.fetches), fx.probes, len(res.Files))
+	}
+	if got := hopSteps(res.Hops); got != "fetch:http:failed_permanent decide:feed_count probe decide:stop_refused" {
+		t.Fatalf("hops = %q", got)
+	}
+
+	// A plain fetch of the same page names the probe as the next step, not a render.
+	plain, _, _ := runAutoJSON(t, "https://example.org/x", "-json")
+	if plain.Next != policy.NextAuto {
+		t.Fatalf("plain 403 with only the built-in browser: next=%q, want %q", plain.Next, policy.NextAuto)
+	}
+}
+
+func TestFetchAutoAdoptsABrowserResultAfterARefusalOnlyWithItsOwn2xx(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		browser func() (fetch.WorkerResponse, error)
+		adopted bool
+	}{
+		{"a page with status 200", func() (fetch.WorkerResponse, error) { return page("The page, served to the browser."), nil }, true},
+		{"a page with no status", func() (fetch.WorkerResponse, error) {
+			r := page("Access denied.")
+			r.Status = 0
+			return r, nil
+		}, false},
+		{"a page with status 403", func() (fetch.WorkerResponse, error) {
+			r := page("Access denied.")
+			r.Status = 403
+			return r, nil
+		}, false},
+		{"an empty success", func() (fetch.WorkerResponse, error) {
+			return fetch.WorkerResponse{Files: []fetch.WorkerFile{{Path: store.Path, Content: nil}}, Status: 200}, nil
+		}, false},
+		{"no files at all", func() (fetch.WorkerResponse, error) { return fetch.WorkerResponse{}, nil }, false},
+	} {
+		fx := installAutoFixture(t, []string{"cdp"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+			if req.Driver == "cdp" {
+				return tc.browser()
+			}
+			return refusal(403)
+		}, noRouteProbe)
+		res, err, _ := runAutoJSON(t, "https://example.org/x", "-auto", "-json")
+		if tc.adopted {
+			if err != nil || res.Outcome != fetch.OutcomeFetched || res.Driver != "cdp" || res.Next != policy.NextDone || len(res.Files) != 1 {
+				t.Errorf("%s: err=%v outcome=%q driver=%q next=%q", tc.name, err, res.Outcome, res.Driver, res.Next)
+			}
+			continue
+		}
+		if err == nil || res.Outcome != fetch.OutcomeFailedPermanent || res.Reason != fetch.ReasonForbidden || res.Status != 403 ||
+			res.Driver != "http" || res.Next != policy.NextStop || len(res.Files) != 0 {
+			t.Errorf("%s: the refusal must stand: err=%v result=%+v driver=%q next=%q", tc.name, err, res.WorkerResponse, res.Driver, res.Next)
+		}
+		if len(fx.fetches) != 2 || fx.probes != 1 {
+			t.Errorf("%s: fetches=%d probes=%d", tc.name, len(fx.fetches), fx.probes)
+		}
+	}
+}
+
+// A browser driver's own refusal is final for a plain fetch: -auto has no step left for it.
+func TestFetchJSONAfterABrowserRefusalSaysStop(t *testing.T) {
+	installAutoFixture(t, []string{"chrome", "cdp"}, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return refusal(403)
+	}, nil)
+	res, err, _ := runAutoJSON(t, "https://example.org/x", "-driver", "cdp", "-json")
+	if err == nil || res.Reason != fetch.ReasonForbidden || res.Driver != "cdp" || res.Next != policy.NextStop || res.NextCommand != "" {
+		t.Fatalf("browser refusal: err=%v reason=%q driver=%q next=%q command=%q", err, res.Reason, res.Driver, res.Next, res.NextCommand)
 	}
 }
 
