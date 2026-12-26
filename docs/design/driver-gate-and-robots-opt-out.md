@@ -194,9 +194,11 @@ Nothing else sets it: no manifest key, no flag, no MCP argument, no request fiel
 
 An entry with a scheme, a path, a port, whitespace, an empty label or a character outside ASCII is
 invalid, and so are an empty entry (a doubled or trailing comma), a dotted number that is not an
-address, and a wildcard over a numeric name such as `*.0.0.1`. `RunWorker` and the worker pool
-return `TIDED_ROBOTS_OPT_OUT: invalid entry "<entry>"` and do not fetch. A worker child that
-receives an invalid value answers every request with the same error and fetches nothing.
+address, and a wildcard over a numeric name such as `*.0.0.1`. Every fetch the list could apply to
+stops: `RunWorker` and the worker pool return `TIDED_ROBOTS_OPT_OUT: invalid entry "<entry>"` and
+do not fetch, and a worker child that receives an invalid value answers every request with the
+same error and fetches nothing. The paths that never apply the list (§3.5) do not read it and keep
+enforcing `robots.txt`.
 
 ### 3.7 Marking
 

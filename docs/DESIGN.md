@@ -229,8 +229,8 @@ environment variable `TIDED_ROBOTS_OPT_OUT`, a list of hosts (`example.org`, `*.
 or a model cannot turn enforcement off. Each stored version fetched under it carries
 `robots_policy = "operator_opt_out"`, and every way of reading that version reports it:
 `tided status`, the read envelope, `tided versions`, `tided diff`, `tided removals`, `tided grep`,
-a one-shot `tided fetch` and the discovery report. An invalid value stops fetching with an error
-that names the entry. `host_interval`, `max_concurrent`, the user agent, byte ceilings and the SSRF
+a one-shot `tided fetch` and the discovery report. An invalid value stops every fetch the list
+could apply to, with an error that names the entry. `host_interval`, `max_concurrent`, the user agent, byte ceilings and the SSRF
 guard have no off switch; a `Crawl-delay` is part of `robots.txt` and is not read for an opted-out
 host.
 

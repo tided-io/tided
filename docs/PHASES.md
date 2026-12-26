@@ -254,7 +254,7 @@ phases:
             desc: "The keeper resolves the `robots.txt` verdict in a child of its own executable (`precheck`) and takes a per-origin pacing slot (`host_interval`, `max_concurrent`, `Crawl-delay`) for that check and for the dispatch before it starts any binary that is not its own worker: an external `tided-driver-<slug>` fetch driver or a worker replaced through `TIDED_WORKER_BIN`; external discovery drivers get the same gate per seed (R-59)"
           - id: M2.9-d2
             done: true
-            desc: "`TIDED_ROBOTS_OPT_OUT` (exact host, `*.domain`, an IP literal, `*`) is the one operator-held off switch for `robots.txt`; each stored version fetched under it carries `robots_policy = \"operator_opt_out\"`, set by the keeper alone and reported by `tided status`, the read envelope, `tided versions`, `tided diff`, `tided removals`, `tided grep`, a one-shot `tided fetch` and the discovery report; an invalid value fails closed (R-60)"
+            desc: "`TIDED_ROBOTS_OPT_OUT` (exact host, `*.domain`, an IP literal, `*`) is the one operator-held off switch for `robots.txt`; each stored version fetched under it carries `robots_policy = \"operator_opt_out\"`, set by the keeper alone and reported by `tided status`, the read envelope, `tided versions`, `tided diff`, `tided removals`, `tided grep`, a one-shot `tided fetch` and the discovery report; an invalid value stops every fetch the list could apply to (R-60)"
           - id: M2.9-d3
             done: true
             desc: "One web address rule (`internal/weburl`) is applied at `tided add`, at manifest load, in the built-in fetch and in the driver gate; the path is normalised before the `robots.txt` check and before the request, and the driver receives the URL the keeper checked (R-63)"

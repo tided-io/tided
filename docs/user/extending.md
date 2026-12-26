@@ -159,7 +159,7 @@ Write host names in ASCII. An internationalised name goes in its punycode form (
   line on stderr without it. A version keeps its mark until a later fetch returns the same content
   with `robots.txt` enforced; a newer version has its own.
 - An entry with a scheme, a path, a port, whitespace or an empty label, and a wildcard over a
-  numeric name such as `*.0.0.1`, stop fetching with
+  numeric name such as `*.0.0.1`, stop every fetch the list could apply to with
   `TIDED_ROBOTS_OPT_OUT: invalid entry "<entry>"`.
 - A daemon that `tided sync` or `tided add` starts inherits the variable from that shell. A daemon
   registered by `tided install` reads only `TIDED_HOME`; add the variable to that launchd or
