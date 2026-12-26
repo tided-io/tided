@@ -333,6 +333,9 @@ type FetchResult struct {
 }
 
 func (c *Client) doOnce(ctx context.Context, u *url.URL, maxBytes int, etag, lastModified string, extraHeaders map[string]string) ([]byte, int, http.Header, error) {
+	if err := checkRedirectHosts(ctx, u.Hostname(), u.String()); err != nil {
+		return nil, 0, nil, err
+	}
 	origin := originOf(u)
 	release, err := c.acquireOrigin(ctx, origin)
 	if err != nil {

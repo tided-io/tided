@@ -1,6 +1,8 @@
 package fetch
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"regexp"
@@ -123,4 +125,41 @@ func (o HostList) Matches(host string) bool {
 		}
 	}
 	return false
+}
+
+type ctxRedirectHostsKey struct{}
+
+// withRedirectHosts makes every request issued under ctx stay on the listed hosts.
+func withRedirectHosts(ctx context.Context, list HostList) context.Context {
+	return context.WithValue(ctx, ctxRedirectHostsKey{}, list)
+}
+
+// checkRedirectHosts refuses a request to a host outside the list the fetch carries, if it
+// carries one. It is called where every built-in request is issued, so it holds for the source,
+// each redirect target and each robots.txt lookup.
+func checkRedirectHosts(ctx context.Context, host, rawURL string) error {
+	list, ok := ctx.Value(ctxRedirectHostsKey{}).(HostList)
+	if !ok || list.Matches(host) {
+		return nil
+	}
+	return failed(OutcomeFailedPermanent, ReasonRedirectRefused, 0, fmt.Errorf("%s: host is outside the hosts this fetch may request", rawURL))
+}
+
+// redirectHostList parses a request's redirect_hosts and refuses the options no built-in HTTP
+// fetch serves: only that fetch issues each request itself and can check each host.
+func redirectHostList(req WorkerRequest) (HostList, error) {
+	list, err := ParseHostList(strings.Join(req.RedirectHosts, ","))
+	if err != nil {
+		return HostList{}, failedConfig(ReasonInvalidRequest, fmt.Errorf("redirect_hosts: %w", err))
+	}
+	capture := strings.TrimSpace(req.Capture)
+	switch {
+	case list.Empty():
+		return HostList{}, failedConfig(ReasonInvalidRequest, errors.New("redirect_hosts: the list names no host"))
+	case req.Render, strings.TrimSpace(req.Driver) != "" && strings.TrimSpace(req.Driver) != "http":
+		return HostList{}, failedConfig(ReasonInvalidRequest, errors.New("redirect_hosts is held by the built-in HTTP fetch: a browser or an external driver cannot be given it"))
+	case capture != "" && capture != CaptureSnapshot, len(req.Tools) > 0, req.Shape == "pages":
+		return HostList{}, failedConfig(ReasonInvalidRequest, errors.New("redirect_hosts applies to a single-resource snapshot fetch without tools"))
+	}
+	return list, nil
 }

@@ -67,6 +67,11 @@ type WorkerRequest struct {
 	// PrecheckSources are further sources of Source's origin to answer in the same precheck, so a
 	// driver started for several of them reads that origin's robots.txt once.
 	PrecheckSources []string `json:"precheck_sources,omitempty"`
+	// RedirectHosts, when set, is the host list (ParseHostList entries) every request of this
+	// fetch must stay on: the source, each redirect target and each robots.txt lookup. Only the
+	// built-in HTTP fetch can hold the rule, so a request that also names a browser, an external
+	// driver or a replaced worker is refused before any process starts (DR-012 item 4).
+	RedirectHosts []string `json:"redirect_hosts,omitempty"`
 }
 
 // WorkerFile is one fetched and shaped file returned from the isolated worker subprocess.
@@ -155,6 +160,13 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 			return failResponse(failedConfig(ReasonInvalidRequest, err))
 		}
 		ctx = withRequestHeaders(ctx, req.Headers)
+	}
+	if len(req.RedirectHosts) > 0 {
+		list, err := redirectHostList(req)
+		if err != nil {
+			return failResponse(err)
+		}
+		ctx = withRedirectHosts(ctx, list)
 	}
 	maxBytes := req.MaxBytes
 	if maxBytes <= 0 {
@@ -464,6 +476,14 @@ func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, pr
 			return WorkerResponse{}, err
 		}
 		req.ReaderBin = rbin
+	}
+	if len(req.RedirectHosts) > 0 {
+		if _, err := redirectHostList(req); err != nil {
+			return WorkerResponse{}, err
+		}
+		if workerBin != "" || strings.TrimSpace(os.Getenv("TIDED_WORKER_BIN")) != "" {
+			return WorkerResponse{}, failedConfig(ReasonInvalidRequest, errors.New("redirect_hosts is held by the built-in fetch worker: a replaced worker cannot be given it"))
+		}
 	}
 	// The gate runs for every binary that is not the keeper's own worker: an external driver,
 	// whoever supplied its path, and a worker put in place of the built-in one through
