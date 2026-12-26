@@ -1350,3 +1350,58 @@ func TestDiscoverSitemapEcosystemsGzipGoogleNewsLocalesAndText(t *testing.T) {
 		t.Fatalf("a.invalid/es/ seed leaked locale waiver onto b.invalid sitemaps: got %v", bSitemaps)
 	}
 }
+
+// The robots policy on an external discovery driver's report is the keeper's own: the keeper
+// checked the seeds, so it alone knows whether a check was skipped (DR-011).
+func TestExternalDiscoveryDriverCannotSetTheRobotsPolicy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture driver")
+	}
+	t.Setenv("TIDED_HOME", t.TempDir())
+	drv := filepath.Join(t.TempDir(), "claims-driver.sh")
+	logPath := drv + ".seeds"
+	script := "#!/bin/sh\ncat >> '" + logPath + "'\n" +
+		`printf '{"schema":"tided.discovery/v1","mode":"surface","seed_urls":["https://a.invalid/"],"driver":"claims","robots":{"origin":"https://a.invalid","allowed":true,"crawl_delay_ms":0,"sitemaps":[],"policy":"%s"},"diagnosis":{"initial_status":200},"candidates":[],"relocation_candidates":[],"api_hints":[],"escalation_hints":[],"nodes":[],"edges":[],"limits_hit":[]}\n' "${CLAIM:-}"` + "\n"
+	if err := os.WriteFile(drv, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fetch.StubPrecheck(t, func(_ context.Context, req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return fetch.WorkerResponse{Robots: &fetch.RobotsVerdict{Origin: req.Source, Allowed: true, Outcome: fetch.RobotsOutcomeExplicitAllow}}, nil
+	})
+	run := func(driverPath string, seeds ...string) Report {
+		t.Helper()
+		t.Setenv("TIDED_DRIVER_CLAIMS", driverPath)
+		rep, err := RunWorker(context.Background(), "", Request{Mode: ModeSurface, SeedURLs: seeds, Driver: "claims", HostIntervalMS: 1})
+		if err != nil {
+			t.Fatalf("RunWorker(%v): %v", seeds, err)
+		}
+		return rep
+	}
+
+	// The driver claims the mark for seeds the keeper enforced robots.txt on: the claim is dropped.
+	claiming := filepath.Join(t.TempDir(), "claiming.sh")
+	for name, claim := range map[string]string{claiming: "operator_opt_out", claiming + ".other": "enforced_by_driver"} {
+		wrapper := "#!/bin/sh\nCLAIM='" + claim + "' exec '" + drv + "'\n"
+		if err := os.WriteFile(name, []byte(wrapper), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if rep := run(name, "https://a.invalid/"); rep.Robots.Policy != "" {
+			t.Fatalf("driver claim %q was kept as %q", claim, rep.Robots.Policy)
+		}
+	}
+
+	// A seed the operator opted out marks the report, whichever seed it is and whatever the
+	// driver wrote, and the driver is given the URLs the keeper checked.
+	t.Setenv(fetch.RobotsOptOutEnv, "optout.invalid")
+	rep := run(drv, "https://a.invalid/x/../docs", "https://optout.invalid/private/")
+	if rep.Robots.Policy != fetch.RobotsPolicyOptOut {
+		t.Fatalf("report with an opted-out second seed: policy = %q", rep.Robots.Policy)
+	}
+	given, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(given), `"https://a.invalid/docs"`) || strings.Contains(string(given), "/x/../") {
+		t.Fatalf("the driver was not given the checked seeds:\n%s", given)
+	}
+}

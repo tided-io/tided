@@ -193,14 +193,20 @@ func RunWorker(ctx context.Context, workerBin string, req Request) (Report, erro
 	if err := json.Unmarshal(outBytes, &rep); err != nil {
 		return Report{}, fmt.Errorf("discover worker returned malformed JSON: %w", err)
 	}
+	switch {
+	case external:
+		// The robots policy belongs to the keeper: whatever a driver wrote there is replaced.
+		rep.Robots.Policy = gatePolicy
+	case replaced && (gatePolicy != "" || rep.Robots.Policy != fetch.RobotsPolicyOptOut):
+		// A replaced worker speaks the built-in worker's contract and may report a check it
+		// skipped itself. Its mark is kept, the keeper's is added, any other value is dropped.
+		rep.Robots.Policy = gatePolicy
+	}
 	if rep.Error != "" {
 		return rep, errors.New(rep.Error)
 	}
 	if rep.Schema != SchemaVersion {
 		return Report{}, fmt.Errorf("discover worker returned unexpected schema %q (want %q)", rep.Schema, SchemaVersion)
-	}
-	if gatePolicy != "" {
-		rep.Robots.Policy = gatePolicy
 	}
 	return rep, nil
 }
