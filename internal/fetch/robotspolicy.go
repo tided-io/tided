@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/tided-io/tided/internal/store"
 )
 
 // RobotsOptOutEnv names the operator-only environment variable listing hosts whose robots.txt
@@ -17,7 +19,7 @@ import (
 const RobotsOptOutEnv = "TIDED_ROBOTS_OPT_OUT"
 
 // RobotsPolicyOptOut marks content fetched while the operator opt-out skipped a robots.txt check.
-const RobotsPolicyOptOut = "operator_opt_out"
+const RobotsPolicyOptOut = store.RobotsPolicyOptOut
 
 var robotsOptOutHostRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
 
