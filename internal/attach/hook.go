@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -83,7 +84,7 @@ func hookContext(ev hookEvent, deps HookDeps) string {
 		return ""
 	}
 	u, err := weburl.Parse(get.url)
-	if err != nil || len(u.String()) > maxHookURL || !publicHost(u.Hostname()) {
+	if err != nil || len(u.String()) > maxHookURL || !publicHost(u.Hostname()) || queryCredential(u.RawQuery) {
 		return ""
 	}
 	stdout, stderr, interrupted := responseText(ev.Response)
@@ -100,6 +101,39 @@ func hookContext(ev hookEvent, deps HookDeps) string {
 	call := joinCommand([]string{bin, "fetch", u.String(), "-auto"})
 	return "TIDED reads this page with a typed result: it checks robots.txt, paces the request and answers with an outcome and one next step. " +
 		"Run `" + call + "`, or call the tided_fetch tool with the same url when this session has it, then follow the `next` value of the answer."
+}
+
+// credentialNames are the fragments by which a query parameter's name says that its value is a
+// credential, as header names do in plainHeaders: api_key, access_token, client_secret,
+// X-Amz-Signature, sig, auth, password, sessionid.
+var credentialNames = []string{"key", "token", "secret", "sig", "auth", "pass", "cred", "session"}
+
+// maxPlainValue is the longest query value the hook reads as a plain one. A longer value has the
+// size of a token whatever its name is.
+const maxPlainValue = 31
+
+// queryCredential reports whether a URL's query looks like it carries a credential: a parameter
+// named as one, or a value of token size. Such a request is the caller's own business with that
+// service. The hook stays silent for it, so the address is not repeated and not handed to the
+// keeper, which stores the address of every page it reads.
+func queryCredential(rawQuery string) bool {
+	for _, pair := range strings.FieldsFunc(rawQuery, func(r rune) bool { return r == '&' || r == ';' }) {
+		name, value, _ := strings.Cut(pair, "=")
+		if len(value) > maxPlainValue {
+			return true
+		}
+		plain, err := url.QueryUnescape(name)
+		if err != nil {
+			return true
+		}
+		plain = strings.ToLower(plain)
+		for _, fragment := range credentialNames {
+			if strings.Contains(plain, fragment) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // publicHost reports whether host is a name of several labels or an address literal the keeper

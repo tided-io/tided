@@ -185,3 +185,39 @@ func TestPlainGetRefusesControlCharactersAndAssignments(t *testing.T) {
 		t.Errorf("a tab between words: %+v %v", got, ok)
 	}
 }
+
+// A request whose address carries a credential is the caller's own business with that service:
+// the hook says nothing, so the address is not repeated and not handed to the keeper.
+func TestHookStaysSilentForACredentialInTheAddress(t *testing.T) {
+	for _, address := range []string{
+		"https://api.example.org/v1?access_token=s3cret",
+		"https://api.example.org/v1?page=2&API_KEY=abc",
+		"https://api.example.org/v1?apikey=abc",
+		"https://api.example.org/v1?X-Amz-Signature=abc&X-Amz-Expires=60",
+		"https://api.example.org/v1?sig=abc",
+		"https://api.example.org/v1?client_secret=abc",
+		"https://api.example.org/v1?auth=abc",
+		"https://api.example.org/v1?password=abc",
+		"https://api.example.org/v1?sessionid=abc",
+		"https://api.example.org/v1?%74oken=abc",
+		"https://api.example.org/v1?%zz=abc",
+		"https://api.example.org/v1?t=0123456789abcdef0123456789abcdef",
+		"https://api.example.org/v1?page=2;jwt=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghij",
+		"https://user:pw@example.org/a",
+	} {
+		if out := hookRun(t, bash("PostToolUseFailure", "curl -s '"+address+"'", nil)); out != "" {
+			t.Errorf("%s: the hook spoke:\n%s", address, out)
+		}
+	}
+	for _, address := range []string{
+		"https://example.org/search?q=tide+tables&page=2",
+		"https://example.org/item?id=4411",
+		"https://example.org/dl/?mode=json",
+		"https://example.org/watch?v=dQw4w9WgXcQ&t=42s",
+		"https://example.org/a?flag",
+	} {
+		if out := hookRun(t, bash("PostToolUseFailure", "curl -s '"+address+"'", nil)); !strings.Contains(out, address) {
+			t.Errorf("%s: the hook said %q", address, out)
+		}
+	}
+}
