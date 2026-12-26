@@ -42,6 +42,8 @@ const usage = `tided — TIDED keeper CLI and MCP server
   tided sync [-once]                                                         apply the tided.toml found from here and fetch its modules once
   tided mcp [-project P] [-default-project P]                                serve the project over MCP on stdio (read-only)
   tided mcp -fetch [-fetch-allow HOSTS] [-fetch-per-day N] [-fetch-ttl D] [-fetch-keep N] [-fetch-graph FILE]  also offer tided_fetch: one bounded, typed GET per call
+  tided agent install|uninstall claude|codex|antigravity|all [-scope user|project] [-fetch] [-hook] [-dry-run]  register the server, skills and hook with an agent harness
+  tided agent status | rules [-file PATH] | hook                              show what is registered, print the instruction-file block, answer a Claude Code hook
   tided parse [-url URL] [-representation R] [-content-type CT] [-only LIST] [-jsonl] [FILE...]  extract tided.page-components/v1 offline
   tided discover [-mode probe|surface|relocate|dig] [-query Q -search brave|google|searxng|SLUG] [-emit-toml] [-features] [flags] [url...]  bounded source discovery, BYOK seed search, relocation recovery, and digging
   tided features [-project P] [-module M] [-graph PATH]                       export deterministic policy feature JSONL rows (null for unobserved)
@@ -240,6 +242,9 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+	if cmd == "agent" {
+		os.Exit(runAgent(args, os.Stdin, os.Stdout, os.Stderr))
 	}
 	if cmd == "discover-worker" {
 		if err := discoverWorkerCommand(); err != nil {
