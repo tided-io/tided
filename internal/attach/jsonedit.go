@@ -265,6 +265,14 @@ func removeChild(doc []byte, open, idx int) ([]byte, error) {
 	switch {
 	case len(kids) == 1:
 		return splice(doc, open+1, closeAt, nil), nil
+	case idx == 0 && bytes.Contains(doc[open+1:kids[0].start], []byte("\n")):
+		// The inverse of insertFirst for a container laid out on lines: the child goes with the
+		// line start in front of it and the comma after it, and the next child keeps its own.
+		comma := skipSpace(doc, kids[0].end)
+		if comma >= len(doc) || doc[comma] != ',' {
+			return nil, leftAlone("no comma after the entry")
+		}
+		return splice(doc, open+1, comma+1, nil), nil
 	case idx < len(kids)-1:
 		return splice(doc, kids[idx].start, kids[idx+1].start, nil), nil
 	default:

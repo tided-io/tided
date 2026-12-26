@@ -330,6 +330,43 @@ func TestWriteKeepsABackupAndFollowsALink(t *testing.T) {
 	}
 }
 
+// An entry that was put first and is taken out again leaves the next entry with the white space
+// it had, whatever indentation the file's other lines use.
+func TestFirstEntryComesOutWithItsOwnLineStart(t *testing.T) {
+	for name, was := range map[string]string{
+		"a neighbour indented further": "{\n  \"mcpServers\": {\n      \"github\": {}\n  }\n}\n",
+		"a neighbour on a tab":         "{\n  \"mcpServers\": {\n\t\"github\": {},\n\t\"z\": 1\n  }\n}\n",
+		"CR LF":                        "{\r\n  \"mcpServers\": {\r\n        \"github\": {}\r\n  }\r\n}\r\n",
+		"one line":                     `{"mcpServers": {"github": {}, "z": 1}}`,
+		"one line, compact":            `{"mcpServers":{"github":{}}}`,
+	} {
+		out, changed, err := SetMember([]byte(was), serverPath, tidedServer)
+		if err != nil || !changed {
+			t.Errorf("%s: set changed=%v err=%v", name, changed, err)
+			continue
+		}
+		back, changed, err := DeleteMember(out, serverPath)
+		if err != nil || !changed || string(back) != was {
+			t.Errorf("%s: delete changed=%v err=%v\nwant %q\n got %q", name, changed, err, was, back)
+		}
+	}
+	// The same holds for an entry the user put first by hand.
+	hand := "{\n  \"mcpServers\": {\n    \"tided\": {\"command\": \"t\"},\n        \"github\": {}\n  }\n}\n"
+	back, _, err := DeleteMember([]byte(hand), serverPath)
+	if err != nil || string(back) != "{\n  \"mcpServers\": {\n        \"github\": {}\n  }\n}\n" {
+		t.Errorf("an entry first by hand: %v\n%q", err, back)
+	}
+	// A hook group put first in an array comes out the same way.
+	settings := "{\n  \"hooks\": {\n    \"PostToolUse\": [\n            {\"matcher\": \"Edit\", \"hooks\": []}\n    ]\n  }\n}\n"
+	with, steps, err := SetHooks([]byte(settings), []string{"PostToolUse"}, "/opt/bin/tided")
+	if err != nil || len(steps) == 0 {
+		t.Fatalf("set hooks: %v", err)
+	}
+	if back, _, err := DeleteHooks(with, []string{"PostToolUse"}); err != nil || string(back) != settings {
+		t.Errorf("hook group: %v\n%q", err, back)
+	}
+}
+
 // A handler whose first word assigns a variable runs the program named by its second word, so it
 // is not TIDED's, and uninstall leaves it.
 func TestAHandlerBehindAnAssignmentIsNotTideds(t *testing.T) {
