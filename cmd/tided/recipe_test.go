@@ -168,6 +168,7 @@ func TestRecipeDoesNotEscalateOn404OrRobots(t *testing.T) {
 		{"typed 404", fetch.WorkerResponse{Error: "https://example.com/gone: status 404", Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonNotFound, Status: 404}, 1},
 		{"status only 410", fetch.WorkerResponse{Error: "gone", Status: 410}, 1},
 		{"robots disallow", fetch.WorkerResponse{Error: "https://example.com/gone: disallowed by robots.txt", Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonRobotsDisallow}, 1},
+		{"robots.txt unreadable for now", fetch.WorkerResponse{Error: "robots check: https://example.com/robots.txt returned status 503", Outcome: fetch.OutcomeFailedRetryable, Reason: fetch.ReasonRobotsUnreach, Status: 503}, 1},
 		{"blocked host", fetch.WorkerResponse{Error: "netguard: private address is blocked", Outcome: fetch.OutcomeFailedConfig, Reason: fetch.ReasonBlockedHost}, 1},
 		{"typed 403 tries the fallback", fetch.WorkerResponse{Error: "https://example.com/gone: status 403", Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonForbidden, Status: 403}, 2},
 		{"typed 503 tries the fallback", fetch.WorkerResponse{Error: "https://example.com/gone: status 503", Outcome: fetch.OutcomeFailedRetryable, Reason: fetch.ReasonServerError, Status: 503}, 2},

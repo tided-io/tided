@@ -38,9 +38,10 @@ func clientPrecheck(t *testing.T, c *Client) *atomic.Int64 {
 	var calls atomic.Int64
 	stubPrecheck(t, func(ctx context.Context, req WorkerRequest) (WorkerResponse, error) {
 		calls.Add(1)
-		resp := ExecuteWorkerWithClient(ctx, c, WorkerRequest{Source: req.Source, Precheck: true})
+		// What the keeper does with a precheck child's answer: a failure comes back typed.
+		resp := normalizeResponse(ExecuteWorkerWithClient(ctx, c, WorkerRequest{Source: req.Source, Precheck: true}))
 		if resp.Error != "" {
-			return resp, errors.New(resp.Error)
+			return resp, ErrorFromResponse(resp)
 		}
 		return resp, nil
 	})
@@ -301,6 +302,48 @@ func TestGateFailsClosedWhenRobotsUnreachable(t *testing.T) {
 	}
 	if n := driverStarts(t, logPath); n != 0 {
 		t.Fatalf("driver started %d time(s) with robots.txt unreachable", n)
+	}
+}
+
+// A robots.txt the keeper could not read for an external driver is the same typed failure the
+// built-in fetch reports, so no caller takes it for an unknown error and tries another driver.
+func TestGateTypesARobotsFailureLikeTheBuiltInFetch(t *testing.T) {
+	drv, logPath := recordingDriver(t)
+	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	for _, tc := range []struct {
+		name   string
+		robots func() (*http.Response, error)
+	}{
+		{"403", func() (*http.Response, error) { return textResponse(403, "text/html", "<html>challenge</html>"), nil }},
+		{"401", func() (*http.Response, error) { return textResponse(401, "text/plain", "sign in"), nil }},
+		{"503", func() (*http.Response, error) { return textResponse(503, "text/plain", "unavailable"), nil }},
+		{"crawl-delay over the limit", func() (*http.Response, error) {
+			return textResponse(200, "text/plain", "User-agent: *\nCrawl-delay: 120\n"), nil
+		}},
+		{"network failure", func() (*http.Response, error) { return nil, errors.New("connection reset by peer") }},
+	} {
+		freshPacer(t)
+		c, _, _ := newTestClient(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/robots.txt" {
+				return tc.robots()
+			}
+			return textResponse(200, "text/html", "<html><body>page</body></html>"), nil
+		})
+		clientPrecheck(t, c)
+		_, _, _, builtInErr := c.Fetch(context.Background(), "https://example.org/open", 0)
+		wantClass, wantReason, wantStatus, _ := ClassifyError(builtInErr)
+		if builtInErr == nil || wantReason == ReasonUnclassified {
+			t.Fatalf("%s: the built-in fetch must fail with a typed robots failure, got %v (%s)", tc.name, builtInErr, wantReason)
+		}
+		_, err := RunWorker(context.Background(), "", WorkerRequest{Source: "https://example.org/open", Shape: "page", Driver: "gatedemo"})
+		class, reason, status, _ := ClassifyError(err)
+		if err == nil || class != wantClass || reason != wantReason || status != wantStatus {
+			t.Errorf("%s: external driver gate: class=%q reason=%q status=%d err=%v; built-in fetch: class=%q reason=%q status=%d",
+				tc.name, class, reason, status, err, wantClass, wantReason, wantStatus)
+		}
+	}
+	if n := driverStarts(t, logPath); n != 0 {
+		t.Fatalf("driver started %d time(s) with robots.txt unreadable", n)
 	}
 }
 

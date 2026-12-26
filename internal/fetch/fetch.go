@@ -477,7 +477,9 @@ func (c *Client) RobotsInfo(ctx context.Context, rawURL string) (RobotsReport, e
 			markRobotsSkipped(ctx)
 			return rep, nil
 		}
-		return rep, err
+		// The same typed failure checkRobots returns, so a caller that asks for the report reads
+		// an unreadable robots.txt exactly as a fetch would.
+		return rep, robotsFailure(entry.status, err)
 	}
 	var allowed bool
 	var delay time.Duration
@@ -495,7 +497,7 @@ func (c *Client) RobotsInfo(ctx context.Context, rawURL string) (RobotsReport, e
 			StatusCode:  entry.status,
 			ContentType: entry.contentType,
 			Outcome:     RobotsOutcomeExplicitDisallow,
-		}, fmt.Errorf("%s: robots crawl-delay (%s) exceeds limit (%s)", u.String(), delay, c.maxCrawlDelay())
+		}, failedConfig(ReasonCrawlDelay, fmt.Errorf("%s: robots crawl-delay (%s) exceeds limit (%s)", u.String(), delay, c.maxCrawlDelay()))
 	}
 	c.mu.Lock()
 	c.initMapsLocked()

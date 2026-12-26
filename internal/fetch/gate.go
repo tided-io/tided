@@ -134,7 +134,10 @@ func executePrecheck(ctx context.Context, c *Client, req WorkerRequest) WorkerRe
 			resp.RobotsAll = append(resp.RobotsAll, verdict)
 		}
 		if err != nil {
-			resp.Error = err.Error()
+			// The failure travels as data, like any other worker failure, so the keeper reads a
+			// robots.txt that could not be read as what it is and not as an unknown error.
+			f := failResponse(err)
+			resp.Error, resp.Outcome, resp.Reason, resp.Status, resp.RetryAfterS = f.Error, f.Outcome, f.Reason, f.Status, f.RetryAfterS
 			return resp
 		}
 	}
