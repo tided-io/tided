@@ -2,6 +2,11 @@
 
 **Date:** 2026-12-25. **Status:** decided. **Maintainer:** veronaimars.
 
+Revised 2026-12-25 after an independent review of the first implementation. The review showed that
+the gate let a source it could not parse through to the driver, that the verdict was taken on a
+different spelling of the path than the one requested, and that the mark was kept per module
+where content is read per version. Items 1, 2, 3 and 5 are tightened and item 7 is new.
+
 ## Question
 
 Where are `robots.txt` and per-origin pacing enforced when a module selects an external
@@ -31,37 +36,60 @@ that happened not to check.
 
 ## Decision
 
-1. **The keeper gates every external driver.** Before `RunWorker` starts an external driver it
-   asks a built-in `fetch-worker` child for a `robots.txt` verdict on the source (a `precheck`
-   request, same isolation as any fetch), refuses a disallowed source with the same error text
-   the built-in paths use, and then paces the dispatch per origin in the keeper (`host_interval`
-   or the default interval, raised to any `Crawl-delay`; `max_concurrent` or the default limit).
-   External discovery drivers get the same check on each seed URL.
-2. **A driver cannot skip the gate.** Enforcement no longer depends on driver code. Drivers may
-   still enforce their own limits; the contract wording moves from "must" to "may also".
+1. **The keeper gates every binary that is not its own worker.** That is an external driver, and
+   a worker put in place of the built-in one through `TIDED_WORKER_BIN`. Before `RunWorker` starts
+   one, the keeper asks a `fetch-worker` child of its own executable for a `robots.txt` verdict on
+   the source (a `precheck` request, same isolation as any fetch), refuses a disallowed source
+   with the same error text the built-in paths use, and paces both the precheck and the dispatch
+   per origin (`host_interval` or the default interval, raised to any `Crawl-delay`;
+   `max_concurrent` or the default limit). External discovery drivers get the same gate on every
+   seed URL. No setting chooses the binary that answers the precheck.
+2. **A driver cannot skip the gate.** Enforcement no longer depends on driver code. The driver is
+   given the URL the keeper checked, and a source the keeper cannot parse is refused before any
+   process starts. Drivers may still enforce their own limits; the contract wording moves from
+   "must" to "may also".
 3. **The opt-out is an operator setting.** `TIDED_ROBOTS_OPT_OUT` holds a comma-separated host
-   list (`example.org`, `*.example.org`, or `*` for every host). For a matching host the keeper and
-   the built-in worker skip the `robots.txt` check. Pacing, byte ceilings, SSRF checks and the user
-   agent are unchanged.
+   list (`example.org`, `*.example.org`, an IP literal, or `*` for every host). For a matching host
+   the built-in worker and the keeper's gate skip the `robots.txt` check. The keeper's in-process
+   clients, `news-worker` and `upkeep-worker` enforce `robots.txt` whatever the list holds.
+   `host_interval`, `max_concurrent`, byte ceilings, SSRF checks and the user agent are unchanged.
+   A `Crawl-delay` is part of `robots.txt` and is not read for an opted-out host.
 4. **The opt-out is never set by content or by a model.** No `tided.toml` key, no CLI flag, no MCP
    tool argument and no worker request field can enable it. It is read from the environment of the
    process the operator starts. An agent that owns a shell can set environment variables, so the
    guard against quiet use is the mark in item 5, not secrecy.
-5. **An opted-out fetch is marked.** The worker response, `state.json`, `tided status`, the read
-   envelope and the discovery report carry `robots_policy = "operator_opt_out"` when a
-   `robots.txt` check was skipped for the stored content.
+5. **An opted-out fetch is marked, per version.** The store records
+   `robots_policy = "operator_opt_out"` on each version fetched with a `robots.txt` check skipped,
+   and takes that value from the keeper alone: a driver cannot set it. Every way of reading that
+   version reports it: `tided status`, the read envelope (latest, `version` and `as_of`),
+   `tided versions`, `tided diff`, `tided removals`, `tided grep`, their MCP tools, a one-shot
+   `tided fetch`, and the discovery report and feature row. The full table is in
+   `docs/design/driver-gate-and-robots-opt-out.md` §3.7.
 6. **An invalid value fails closed.** A value that does not parse stops the fetch with an error
    naming the entry; it never widens to every host.
+7. **One reading of a URL.** A web source is an absolute `http` or `https` URL with a host name
+   and no embedded credentials, defined once (`internal/weburl`) and applied at `tided add`, at
+   manifest load, in the built-in fetch and in the gate. Its path is normalised (dot segments
+   removed, escapes of unreserved characters decoded) before the `robots.txt` check and before the
+   request, and the `robots.txt` matcher compares normalised paths (RFC 9309 §2.2.2), so one path
+   has one verdict however it is spelled.
 
 ## Consequences
 
 - §5.5 becomes true for every driver that ships in the open repositories.
-- An external driver pays one extra `robots.txt` request per dispatch outside the warm pool. The
-  check covers the source URL; hops a driver follows inside a browser are the driver's own, the
-  same limit the built-in `--dump-dom` path already documents (§5.2).
+- An external driver pays one extra `robots.txt` request per dispatch outside the warm pool, and
+  every external dispatch waits its interval after that request: 250 ms by default, or the
+  origin's `Crawl-delay`. The check covers the source URL; hops a driver follows inside a browser
+  are the driver's own, the same limit the built-in `--dump-dom` path already documents (§5.2).
+- The keeper's per-origin clock covers the prechecks and dispatches it makes through the gate. A
+  built-in fetch paces inside its own worker. The two clocks are separate, so a built-in fetch
+  does not wait on an external driver's dispatch to the same origin.
+- A web module whose source the keeper cannot parse is refused at `tided add` and at manifest
+  load. Before this it was stored and failed at fetch time.
 - A source behind a challenge on `/robots.txt` fails closed for external drivers as it already does
   for the built-in paths, unless the operator opts that host out.
-- Consumers that must not use opted-out content can filter on `robots_policy`.
+- Consumers that must not use opted-out content can filter on `robots_policy`, version by
+  version.
 
 ## Alternatives considered
 
