@@ -50,7 +50,29 @@ See [docs/user/grounded-small-models.md](grounded-small-models.md) for the measu
 showing how TIDED's bounded envelopes lift a local CPU model from stale memory bluffing (`21/24`
 stale) to grounded, stamp-cited answers (`21/24` correct at `1,932` average tokens).
 
-## 4. Composable Escalation: Agent-Driven vs. Graphula Formulaic
+## 4. Reading One Page, With the Next Step Named
+
+To read a web page, an agent runs:
+
+```sh
+tided fetch https://example.org/some/page -auto -json
+```
+
+The answer is one JSON object. `outcome` says what happened (`fetched`, `unchanged`, `incomplete`,
+`failed_retryable`, `failed_permanent`, `failed_config`), `reason` and `status` say why, and `next`
+names the one step to take: `done`, `wait` (with `retry_after_s`), `retry`, `relocate`,
+`discover_surface`, `reader:pdf`, `reshape:raw`, `fix_config` or `stop`. `next_command` spells the
+step as a `tided` command when there is one. A failed fetch prints the same object and exits
+non-zero, so the agent reads the reason in place of guessing from an error line.
+
+`-auto` makes the HTTP fetch and, when the page is a script shell, empty or refused with a `403`,
+one fetch with an installed browser driver. Each step it took is listed in `hops`. It stops on a
+`404`, a rate limit, a `robots.txt` refusal and a second refusal, and says so. The page content is
+in `files[0].content` (base64); without `-json` the text goes to stdout and the hops to stderr.
+
+A plain `tided fetch <url> -json` makes the single fetch and reports `next` without taking it.
+
+## 5. Composable Escalation: Agent-Driven vs. Graphula Formulaic
 
 Your agent does not have to rely on TIDED's built-in maneuvers (`surface`, `relocate`, `dig`):
 

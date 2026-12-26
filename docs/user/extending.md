@@ -97,6 +97,10 @@ open-source projects into TIDED's open contracts:
   creating a `tided.toml` store:
   `tided fetch https://example.com -driver cdp -render-wait 2500ms -wait-selector "main" -full-page -screenshot-out page.png`
   (or `-driver chrome` for built-in Chrome, `-driver playwright`, or `-capture package -tools screenshot -out ./bundle/`).
+- **One-shot reads that choose their own driver:** `tided fetch <url> -auto -json` fetches over
+  HTTP and uses an installed browser driver only when the typed result calls for it (a script
+  shell, an empty page, a `403`), once. The result names the `outcome`, the `reason` and the `next`
+  step. See [local-models-and-agents.md](local-models-and-agents.md) §4.
 - **BYOK seed search providers (`tided discover -query ... -search ...`):** built-in support for
   Brave Search API (`brave`), Google Programmable Search JSON API (`google`), and self-hosted
   SearXNG (`searxng`), plus custom adapters (`tided-search-<slug>` speaking `tided.search/v1`)
