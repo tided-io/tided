@@ -127,9 +127,57 @@ func TestParseRobotsOptOut(t *testing.T) {
 	for _, bad := range []string{
 		"https://example.org", "example.org/path", "example.org:8443", "exa mple.org",
 		"example..org", "*.", "*example.org", "example.org,,other.org", "-example.org", "*.*.example.org",
+		"example.org,", ",example.org",
+		// A wildcard or a dotted number that would read as a range of addresses.
+		"*.0.0.1", "*.2.7", "*.168.192", "1.2.3", "999.1.1.1", "example.123",
+		// A name outside ASCII is written in its punycode form.
+		"bücher.example", "*.müller.example",
 	} {
 		if got, err := ParseRobotsOptOut(bad); err == nil || !got.Empty() {
 			t.Errorf("ParseRobotsOptOut(%q) = %+v, %v; want an error and an empty list", bad, got, err)
+		}
+	}
+}
+
+// Addresses are compared as addresses, names in ASCII, and a wildcard never covers an IP literal.
+// Every case here errs toward enforcing robots.txt when two spellings disagree.
+func TestRobotsOptOutMatchesOneSpellingOfAHost(t *testing.T) {
+	opt, err := ParseRobotsOptOut("[2001:DB8::1], ::ffff:192.0.2.9, xn--bcher-kva.example, *.XN--mller-kva.example, example.org., *.example.net.")
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	for host, want := range map[string]bool{
+		"2001:db8::1":                true,
+		"[2001:db8::1]":              true,
+		"2001:0db8:0:0:0:0:0:1":      true,
+		"2001:db8::2":                false,
+		"192.0.2.9":                  true, // the IPv4 address its mapped form names
+		"::ffff:192.0.2.9":           true,
+		"192.0.2.10":                 false,
+		"xn--bcher-kva.example":      true,
+		"XN--BCHER-KVA.example":      true,
+		"bücher.example":             false, // a Unicode spelling matches no entry: robots.txt stays enforced
+		"bucher.example":             false,
+		"shop.xn--mller-kva.example": true,
+		"xn--mller-kva.example":      false,
+		"example.org":                true,
+		"example.org.":               true,
+		"a.example.net":              true,
+		"a.example.net.":             true,
+		"example.net":                false,
+	} {
+		if got := opt.Matches(host); got != want {
+			t.Errorf("Matches(%q) = %v, want %v", host, got, want)
+		}
+	}
+	// A wildcard list holds no address, so no IP literal matches it, in any spelling.
+	wild, err := ParseRobotsOptOut("*.example.org, *.internal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"127.0.0.1", "10.0.0.1", "::1", "[::1]", "169.254.169.254", "1.example.org.0.0.1"} {
+		if wild.Matches(host) {
+			t.Errorf("a wildcard list matched the address %q", host)
 		}
 	}
 }
