@@ -260,6 +260,22 @@ phases:
             met: true
             method: e2e
             check: verified 2026-12-25 via `sh hack/ci.sh` (`hack/acceptance/driver_gate.sh` PASS on a loopback site that disallows `/private/` with a recording fixture driver: the driver starts only for the allowed source; under the opt-out both drivers store the disallowed path with no `robots.txt` request and the mark shows in status and read; an invalid value fetches nothing; a manifest `robots` key is refused by name)
+      - id: M2.10
+        title: Typed fetch results and policy-gated one-shot escalation
+        design: ["docs/design/typed-fetch-results.md", "docs/design/fetch-outcomes-source-health.md", "docs/design/pluggable-drivers.md"]
+        status: done
+        deliverables:
+          - id: M2.10-d1
+            done: true
+            desc: "Every worker response carries `outcome`, `status`, `reason`, `retry_after_s` and `signals`; the keeper reads failures as a typed `*fetch.FetchError`; adaptive recipe escalation decides from the typed reason and the counted thin-shell signal in place of text and phrase matching; `tided fetch <url> -json` prints the typed result with `next` and `next_command` for failures too (R-61)"
+          - id: M2.10-d2
+            done: true
+            desc: "`tided fetch <url> -auto` decides the next step with `examples/policy-gate/fetch-escalation.graphula.json` (through an installed `graphula` binary, a Go table held equal to the graph, or a `-graph` file), makes at most one browser fetch and one probe, paces its hops per origin, and records each hop (R-62)"
+        acceptance:
+          - id: M2.10-a1
+            met: true
+            method: e2e
+            check: verified 2026-12-25 via `sh hack/ci.sh` (`hack/acceptance/fetch_outcomes.sh` PASS on a loopback site with a recording fixture browser driver: a page, a `403`, a `429` with `Retry-After`, a `404`, a `503`, a script-only shell, a PDF and a robots refusal each carry the expected outcome, reason, status and next step; under `-auto` the shell is rendered by one driver start, a clean page, a `404`, a `429` and a robots refusal cost one request and no driver start, a `403` gets one browser attempt and is then reported as refused with the sitemap the probe found, and with no browser the probe runs once)
   - id: M3
     title: Install and packaging
     design: ["§5.3", "§5.4", "§5.6"]
@@ -319,6 +335,9 @@ All network fetches (`page`, `pages`, `raw`, `feed`, `json`, `links`, `component
 
 ### M2.9 — Keeper-side driver gate and operator robots opt-out ✅
 The keeper checks `robots.txt` and paces dispatches per origin before any external driver starts, so politeness holds for every driver (R-59). `TIDED_ROBOTS_OPT_OUT` is the one operator-held off switch for `robots.txt`; it is an environment variable only, and content fetched under it is marked `robots_policy = "operator_opt_out"` wherever it is read (R-60). Proved by `hack/acceptance/driver_gate.sh`.
+
+### M2.10 — Typed fetch results and policy-gated escalation ✅
+A fetch now answers as data: `outcome`, `status`, `reason`, `retry_after_s`, `signals`, and for `tided fetch <url> -json` one `next` step, on failures as well as successes (R-61). `tided fetch <url> -auto` fetches over HTTP and lets the escalation policy choose the single next step (one browser fetch, one probe, or stop) from the shipped `graphula/v1` graph, a Go table held equal to it, or an operator graph (R-62). Proved by `hack/acceptance/fetch_outcomes.sh`.
 
 ### M3 — Install and packaging 🟡
 `tided install` / `tided uninstall` (per-user macOS `launchd` and Linux `systemd --user`), verified `install.sh`, `packaging/homebrew/Casks/tided.rb`, and `hack/release.sh` are shipped. Remaining gate before marking M3 done: Apple Developer ID signing/notarization, publishing `v0.1.0` to the Homebrew tap, and running the manual fresh-macOS-VM Gatekeeper check (`docs/findings-m3.md`).
