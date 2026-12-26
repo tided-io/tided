@@ -530,3 +530,19 @@ func TestMCPFetchRefusesWhenTheDayCountCannotBeRead(t *testing.T) {
 		t.Fatalf("the damaged file was written over: %s", b)
 	}
 }
+
+// A host list that is given and empty is a mistake to report, such as a variable that was not
+// set: the server does not start with the tool held to no host.
+func TestMCPFetchRefusesAnEmptyHostList(t *testing.T) {
+	for _, allow := range []string{"", " ", " , "} {
+		if f, err := newMCPFetcher(mcpFetchConfig{Allow: allow, AllowSet: true, PerDay: 1, Keep: 1}); err == nil {
+			t.Errorf("-fetch-allow %q was accepted, hasAllow=%v", allow, f.hasAllow)
+		}
+	}
+	if f, err := newMCPFetcher(mcpFetchConfig{PerDay: 1, Keep: 1}); err != nil || f.hasAllow {
+		t.Errorf("no -fetch-allow: %v", err)
+	}
+	if f, err := newMCPFetcher(mcpFetchConfig{Allow: "example.org", AllowSet: true, PerDay: 1, Keep: 1}); err != nil || !f.hasAllow {
+		t.Errorf("-fetch-allow example.org: %v", err)
+	}
+}

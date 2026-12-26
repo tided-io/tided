@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -43,11 +44,12 @@ const (
 
 // mcpFetchConfig is what the operator set on `tided mcp -fetch`.
 type mcpFetchConfig struct {
-	Allow  string        // -fetch-allow: a host list, "" for none
-	PerDay int           // -fetch-per-day
-	TTL    time.Duration // -fetch-ttl
-	Keep   int           // -fetch-keep
-	Graph  string        // -fetch-graph
+	Allow    string        // -fetch-allow: a host list, "" for none
+	AllowSet bool          // -fetch-allow was given on the command line, with whatever value
+	PerDay   int           // -fetch-per-day
+	TTL      time.Duration // -fetch-ttl
+	Keep     int           // -fetch-keep
+	Graph    string        // -fetch-graph
 }
 
 // mcpFetcher answers tided_fetch calls for one server process.
@@ -90,6 +92,9 @@ func newMCPFetcher(cfg mcpFetchConfig) (*mcpFetcher, error) {
 		},
 		maxWait: maxFetchOriginWait,
 		origins: map[string]*originTurn{},
+	}
+	if cfg.AllowSet && strings.TrimSpace(cfg.Allow) == "" {
+		return nil, errors.New("-fetch-allow: the host list is empty; name the hosts, or leave the flag out to run without a list")
 	}
 	if strings.TrimSpace(cfg.Allow) != "" {
 		list, err := fetch.ParseHostList(cfg.Allow)

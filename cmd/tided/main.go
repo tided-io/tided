@@ -753,11 +753,14 @@ func main() {
 		fetchKeep := fs.Int("fetch-keep", defaultFetchKeep, "with -fetch: fetched pages kept in the scratch project")
 		fetchGraph := fs.String("fetch-graph", "", "with -fetch: graphula/v1 escalation graph (default: the graph compiled into tided)")
 		_ = fs.Parse(args)
-		explicitProject := false
+		explicitProject, allowSet := false, false
 		var fetchFlags []string
 		fs.Visit(func(f *flag.Flag) {
 			if f.Name == "project" {
 				explicitProject = true
+			}
+			if f.Name == "fetch-allow" {
+				allowSet = true
 			}
 			if strings.HasPrefix(f.Name, "fetch-") {
 				fetchFlags = append(fetchFlags, "-"+f.Name)
@@ -776,7 +779,7 @@ func main() {
 		}
 		opts := mcpserver.Options{Framing: *framing}
 		if *fetchOn {
-			fetcher, ferr := newMCPFetcher(mcpFetchConfig{Allow: *fetchAllow, PerDay: *fetchPerDay, TTL: *fetchTTL, Keep: *fetchKeep, Graph: strings.TrimSpace(*fetchGraph)})
+			fetcher, ferr := newMCPFetcher(mcpFetchConfig{Allow: *fetchAllow, AllowSet: allowSet, PerDay: *fetchPerDay, TTL: *fetchTTL, Keep: *fetchKeep, Graph: strings.TrimSpace(*fetchGraph)})
 			if ferr != nil {
 				fmt.Fprintln(os.Stderr, "mcp:", ferr)
 				os.Exit(2)
