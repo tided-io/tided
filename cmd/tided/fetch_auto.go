@@ -1,0 +1,424 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	policygate "github.com/tided-io/tided/examples/policy-gate"
+	"github.com/tided-io/tided/internal/discover"
+	"github.com/tided-io/tided/internal/fetch"
+	"github.com/tided-io/tided/internal/policy"
+)
+
+// fetchResult is what `tided fetch <url> -json` prints: the worker response, the driver that
+// produced it, the one next step and, under -auto, every hop taken
+// (docs/design/typed-fetch-results.md §3.5, §3.6).
+type fetchResult struct {
+	fetch.WorkerResponse
+	Driver      string           `json:"driver"`
+	Next        string           `json:"next"`
+	NextCommand string           `json:"next_command,omitempty"`
+	Hops        []fetchHop       `json:"hops,omitempty"`
+	Candidates  []fetchCandidate `json:"candidates,omitempty"`
+}
+
+// fetchHop records one step of an -auto run.
+type fetchHop struct {
+	Step          string `json:"step"` // fetch | decide | probe
+	Driver        string `json:"driver,omitempty"`
+	Outcome       string `json:"outcome,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	Status        int    `json:"status,omitempty"`
+	ContentBytes  *int   `json:"content_bytes,omitempty"`
+	By            string `json:"by,omitempty"`
+	Action        string `json:"action,omitempty"`
+	Missing       string `json:"missing,omitempty"`
+	RobotsOutcome string `json:"robots_outcome,omitempty"`
+	FeedCount     *int   `json:"feed_count,omitempty"`
+	SitemapCount  *int   `json:"sitemap_count,omitempty"`
+	Note          string `json:"note,omitempty"`
+	ElapsedMS     int64  `json:"elapsed_ms"`
+}
+
+// fetchCandidate is a feed or sitemap the probe found for the page.
+type fetchCandidate struct {
+	URL              string `json:"url"`
+	Kind             string `json:"kind"`
+	RecommendedShape string `json:"recommended_shape,omitempty"`
+}
+
+const maxFetchCandidates = 5
+
+// externalBrowserDrivers are the external driver slugs -auto treats as browsers, in the order it
+// tries them after the built-in one.
+var externalBrowserDrivers = []string{"cdp", "playwright", "browser"}
+
+// availableBrowserDrivers lists the browser drivers installed on this machine: the built-in
+// "chrome" when a browser is found, then each installed external driver. Tests may substitute it.
+var availableBrowserDrivers = func() []string {
+	var out []string
+	if _, err := fetch.FindBrowser(""); err == nil {
+		out = append(out, "chrome")
+	}
+	for _, slug := range externalBrowserDrivers {
+		if _, err := fetch.ResolveExternalDriver(slug); err == nil {
+			out = append(out, slug)
+		}
+	}
+	return out
+}
+
+func driverLabel(req fetch.WorkerRequest) string {
+	d := strings.TrimSpace(req.Driver)
+	if d == "" {
+		if req.Render {
+			return "chrome"
+		}
+		return "http"
+	}
+	return d
+}
+
+// typedResponse returns the response as typed data whether the fetch succeeded or failed. A
+// runner that reports no outcome (an older driver) is read from what it returned.
+func typedResponse(resp fetch.WorkerResponse, err error) fetch.WorkerResponse {
+	if err != nil {
+		class, reason, status, retryAfter := fetch.ClassifyError(err)
+		return fetch.WorkerResponse{
+			Error:        err.Error(),
+			Outcome:      class,
+			Reason:       reason,
+			Status:       status,
+			RetryAfterS:  retryAfter,
+			FinalURL:     resp.FinalURL,
+			RobotsPolicy: resp.RobotsPolicy,
+			CrawlDelayMS: resp.CrawlDelayMS,
+		}
+	}
+	if resp.Outcome == "" {
+		switch {
+		case resp.NotModified:
+			resp.Outcome = fetch.OutcomeUnchanged
+		case indexContentBytes(resp) == 0:
+			resp.Outcome, resp.Reason = fetch.OutcomeIncomplete, fetch.ReasonEmptyBody
+		default:
+			resp.Outcome = fetch.OutcomeFetched
+		}
+	}
+	return resp
+}
+
+// robotsOutcomeFromReason maps a robots failure reason onto the probe's robots_outcome vocabulary,
+// so the policy sees what the fetch already learned.
+func robotsOutcomeFromReason(reason string) string {
+	switch reason {
+	case fetch.ReasonRobotsDisallow:
+		return fetch.RobotsOutcomeExplicitDisallow
+	case fetch.ReasonRobotsUnreach:
+		return fetch.RobotsOutcomeHTTPError
+	}
+	return ""
+}
+
+func situationOf(resp fetch.WorkerResponse, drivers []string) policy.FetchSituation {
+	return policy.FetchSituation{
+		Outcome:          resp.Outcome,
+		Reason:           resp.Reason,
+		RobotsOutcome:    robotsOutcomeFromReason(resp.Reason),
+		BrowserAvailable: len(drivers) > 0,
+	}
+}
+
+func sourceContentType(resp fetch.WorkerResponse) string {
+	if resp.Signals != nil {
+		return resp.Signals.SourceContentType
+	}
+	return ""
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// nextCommand spells the next step as a tided command when one exists.
+func nextCommand(next, rawURL string) string {
+	q := shellQuote(rawURL)
+	switch {
+	case next == policy.NextRender:
+		return "tided fetch " + q + " -driver chrome -json"
+	case strings.HasPrefix(next, policy.NextDriverPrefix):
+		return "tided fetch " + q + " -driver " + strings.TrimPrefix(next, policy.NextDriverPrefix) + " -json"
+	case next == policy.NextAuto:
+		return "tided fetch " + q + " -auto -json"
+	case next == policy.NextDiscoverSurface:
+		return "tided discover -mode surface " + q
+	case next == policy.NextRelocate:
+		return "tided discover -mode relocate " + q
+	case next == policy.NextReaderPDF:
+		return "tided fetch " + q + " -reader pdf"
+	case next == policy.NextReshapeRaw:
+		return "tided fetch " + q + " -shape raw -out <file>"
+	}
+	return ""
+}
+
+// resultForSingleFetch builds the typed result for one fetch without -auto. The next step comes
+// from the Go table alone, so a plain fetch starts no extra process.
+func resultForSingleFetch(req fetch.WorkerRequest, resp fetch.WorkerResponse, err error) fetchResult {
+	typed := typedResponse(resp, err)
+	driver := driverLabel(req)
+	drivers := availableBrowserDrivers()
+	sit := situationOf(typed, drivers)
+	if driver != "http" {
+		// A browser already produced this result; another browser is not the next step.
+		drivers, sit.BrowserTried = nil, true
+	}
+	next := policy.NextStep(policy.DecideFetchEscalation(sit), sit, sourceContentType(typed), drivers, false)
+	return fetchResult{
+		WorkerResponse: typed,
+		Driver:         driver,
+		Next:           next,
+		NextCommand:    nextCommand(next, req.Source),
+	}
+}
+
+// decideFetchEscalation asks the graph when a graphula binary is installed and the Go table
+// otherwise. A graph the operator named is never replaced by the table: its failure is returned.
+func decideFetchEscalation(ctx context.Context, graphPath string, s policy.FetchSituation) (policy.Decision, string, error) {
+	d, err := policy.GateFetchEscalation(ctx, graphPath, policygate.FetchEscalationGraph, s)
+	if err == nil {
+		return d, "", nil
+	}
+	if graphPath != "" {
+		return policy.Decision{}, "", err
+	}
+	if errors.Is(err, policy.ErrGraphulaNotInstalled) {
+		return policy.DecideFetchEscalation(s), "", nil
+	}
+	return policy.DecideFetchEscalation(s), "graph not evaluated: " + err.Error(), nil
+}
+
+func intRef(v int) *int { return &v }
+
+// runFetchAuto fetches once over HTTP and, when the result is not clean, lets the escalation
+// policy choose the one next step: at most one probe and one browser fetch, each through the
+// existing workers, the keeper gate and per-origin pacing.
+func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath string) (fetchResult, error) {
+	var hops []fetchHop
+	// Each hop runs in its own child, so the gap between requests to the origin is kept here:
+	// the default host interval, or the robots.txt Crawl-delay the last fetch reported.
+	var lastNet time.Time
+	gap := fetch.DefaultMinInterval
+	pace := func() error {
+		if lastNet.IsZero() {
+			return nil
+		}
+		wait := gap - autoSince(lastNet)
+		if wait <= 0 {
+			return nil
+		}
+		return autoSleep(ctx, wait)
+	}
+	fetchHopFor := func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		if perr := pace(); perr != nil {
+			return typedResponse(fetch.WorkerResponse{}, perr), perr
+		}
+		start := time.Now()
+		resp, err := runFetchWorker(ctx, req)
+		lastNet = time.Now()
+		typed := typedResponse(resp, err)
+		if d := time.Duration(typed.CrawlDelayMS) * time.Millisecond; d > gap {
+			gap = d
+		}
+		hop := fetchHop{
+			Step:      "fetch",
+			Driver:    driverLabel(req),
+			Outcome:   typed.Outcome,
+			Reason:    typed.Reason,
+			Status:    typed.Status,
+			ElapsedMS: time.Since(start).Milliseconds(),
+		}
+		if err == nil {
+			hop.ContentBytes = intRef(indexContentBytes(typed))
+		}
+		hops = append(hops, hop)
+		return typed, err
+	}
+
+	httpReq := base
+	httpReq.Driver, httpReq.Render = "", false
+	final, finalErr := fetchHopFor(httpReq)
+	finalDriver := "http"
+
+	if final.Outcome == fetch.OutcomeFetched || final.Outcome == fetch.OutcomeUnchanged {
+		// The common case ends here: one robots.txt lookup, one request, no policy process.
+		return fetchResult{WorkerResponse: final, Driver: finalDriver, Next: policy.NextDone, Hops: hops}, nil
+	}
+
+	drivers := availableBrowserDrivers()
+	sit := situationOf(final, drivers)
+	var candidates []fetchCandidate
+	probed := false
+	var decision policy.Decision
+
+	for round := 0; round < 4; round++ {
+		start := time.Now()
+		d, note, err := decideFetchEscalation(ctx, graphPath, sit)
+		if err != nil {
+			return fetchResult{}, err
+		}
+		decision = d
+		hops = append(hops, fetchHop{
+			Step: "decide", By: d.By, Action: d.Action, Missing: d.Missing, Note: note,
+			ElapsedMS: time.Since(start).Milliseconds(),
+		})
+
+		if !d.Resolved() && !probed {
+			probed = true
+			if perr := pace(); perr != nil {
+				hops = append(hops, fetchHop{Step: "probe", Note: "probe not run: " + perr.Error()})
+				break
+			}
+			start := time.Now()
+			rep, perr := runDiscoverWorker(ctx, discover.Request{Mode: discover.ModeProbe, SeedURLs: []string{base.Source}})
+			lastNet = time.Now()
+			hop := fetchHop{Step: "probe", ElapsedMS: time.Since(start).Milliseconds()}
+			if perr != nil {
+				hop.Note = "probe failed: " + perr.Error()
+				hops = append(hops, hop)
+				break
+			}
+			feeds := 0
+			for _, c := range rep.Candidates {
+				if c.Kind == "feed" {
+					feeds++
+				}
+				if (c.Kind == "feed" || c.Kind == "sitemap") && len(candidates) < maxFetchCandidates {
+					candidates = append(candidates, fetchCandidate{URL: c.URL, Kind: c.Kind, RecommendedShape: c.RecommendedShape})
+				}
+			}
+			// A probe reads the sitemap list from robots.txt without fetching the sitemaps, so
+			// they are reported from there.
+			for _, sm := range rep.Robots.Sitemaps {
+				known := false
+				for _, c := range candidates {
+					known = known || c.URL == sm
+				}
+				if !known && len(candidates) < maxFetchCandidates {
+					candidates = append(candidates, fetchCandidate{URL: sm, Kind: "sitemap", RecommendedShape: "raw"})
+				}
+			}
+			sitemaps := len(rep.Robots.Sitemaps)
+			sit.FeedCount, sit.SitemapCount = intRef(feeds), intRef(sitemaps)
+			sit.RobotsOutcome = rep.Robots.Outcome
+			if rep.Robots.Policy == fetch.RobotsPolicyOptOut {
+				// The operator opted this host out (DR-011): the effective answer is allow.
+				sit.RobotsOutcome = fetch.RobotsOutcomeExplicitAllow
+				hop.Note = "robots_policy=" + fetch.RobotsPolicyOptOut
+			}
+			hop.RobotsOutcome, hop.FeedCount, hop.SitemapCount = rep.Robots.Outcome, sit.FeedCount, sit.SitemapCount
+			hop.Status = rep.Diagnosis.InitialStatus
+			hops = append(hops, hop)
+			continue
+		}
+
+		if d.Action == policy.ActionEscalateBrowser && len(drivers) > 0 {
+			drv := drivers[0]
+			drivers = drivers[1:]
+			req := base
+			req.Driver, req.Render = drv, drv == "chrome"
+			req.ETag, req.LastModified = "", ""
+			second, serr := fetchHopFor(req)
+			improved := serr == nil && (finalErr != nil || indexContentBytes(second) > indexContentBytes(final))
+			if improved {
+				final, finalErr, finalDriver = second, nil, drv
+				sit.Outcome, sit.Reason = final.Outcome, final.Reason
+			}
+			// One browser attempt per run: whatever it returned, the policy now sees it as tried.
+			drivers = nil
+			sit.BrowserTried = true
+			continue
+		}
+		break
+	}
+
+	next := policy.NextStep(decision, sit, sourceContentType(final), drivers, probed)
+	return fetchResult{
+		WorkerResponse: final,
+		Driver:         finalDriver,
+		Next:           next,
+		NextCommand:    nextCommand(next, base.Source),
+		Hops:           hops,
+		Candidates:     candidates,
+	}, finalErr
+}
+
+// autoSleep and autoSince are the clock -auto paces its hops with. Tests may substitute them.
+var (
+	autoSince = time.Since
+	autoSleep = func(ctx context.Context, d time.Duration) error {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+			return nil
+		}
+	}
+)
+
+// printHops writes one line per -auto hop for a person or an agent reading stderr.
+func printHops(w io.Writer, hops []fetchHop) {
+	for _, h := range hops {
+		switch h.Step {
+		case "fetch":
+			line := fmt.Sprintf("auto: fetch %s -> %s", h.Driver, h.Outcome)
+			if h.Reason != "" {
+				line += " (" + h.Reason + ")"
+			}
+			if h.Status > 0 {
+				line += fmt.Sprintf(" status=%d", h.Status)
+			}
+			if h.ContentBytes != nil {
+				line += fmt.Sprintf(" content_bytes=%d", *h.ContentBytes)
+			}
+			fmt.Fprintln(w, line)
+		case "decide":
+			if h.Action != "" {
+				fmt.Fprintf(w, "auto: decide (%s) -> %s\n", h.By, h.Action)
+			} else {
+				fmt.Fprintf(w, "auto: decide (%s) -> needs %s\n", h.By, h.Missing)
+			}
+		case "probe":
+			if h.FeedCount != nil && h.SitemapCount != nil {
+				fmt.Fprintf(w, "auto: probe -> robots=%s feeds=%d sitemaps=%d\n", h.RobotsOutcome, *h.FeedCount, *h.SitemapCount)
+			} else {
+				fmt.Fprintf(w, "auto: probe -> %s\n", h.Note)
+			}
+		}
+	}
+}
+
+// typedLine is the one-line typed summary printed on stderr when a fetch does not end cleanly.
+func typedLine(r fetchResult) string {
+	line := "outcome=" + r.Outcome
+	if r.Reason != "" {
+		line += " reason=" + r.Reason
+	}
+	if r.Status > 0 {
+		line += fmt.Sprintf(" status=%d", r.Status)
+	}
+	if r.RetryAfterS > 0 {
+		line += fmt.Sprintf(" retry_after_s=%d", r.RetryAfterS)
+	}
+	line += " next=" + r.Next
+	if r.NextCommand != "" {
+		line += " (" + r.NextCommand + ")"
+	}
+	return line
+}
