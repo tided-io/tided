@@ -253,7 +253,10 @@ the hook's JSON on stdin (at most 4 MiB) and writes at most one JSON object on s
 It answers for one kind of command and stays silent for every other:
 
 - The command line is one simple command: its words with quotes resolved, and nothing a shell
-  acts on beyond that (a pipe, a list, a redirection, a substitution, a variable, a glob).
+  acts on beyond that (a pipe, a list, a redirection, a substitution, a variable, a glob). A
+  control character anywhere, inside quotes too, or a first word that assigns a variable
+  (`NAME=value`) makes it something else: a quoted line break in a header value is a second
+  header to `curl`, and an assignment makes the next word the program.
 - The program is `curl` or `wget`, and every option is from a fixed list of options that change
   how the answer is shown, saved or timed. The request stays one GET of one URL with no
   credential: a header outside a short list of client headers (`Accept`, `User-Agent`, ...), a
@@ -262,6 +265,12 @@ It answers for one kind of command and stays silent for every other:
 - The URL parses under R-63, is at most 2048 bytes, and its host is a name of several labels or an
   address the keeper would request. A single-label name and a loopback, private or metadata
   address are local to the machine, where the command's own result is the answer.
+- The URL's query carries no credential, as far as its form shows: a parameter whose name holds
+  `key`, `token`, `secret`, `sig`, `auth`, `pass`, `cred` or `session`, or a value of 32 bytes or
+  more, leaves the hook silent. The keeper stores the address of every page it reads, so an
+  address that holds a key is one the hook neither repeats nor routes there. The list is a guard
+  over parameter names, like the header list above; a credential under another name, or in the
+  path, is not seen.
 
 For such a command it writes the object when one of these holds:
 
@@ -292,7 +301,7 @@ What is written, per harness:
 |---|---|---|---|---|
 | Claude Code | user | `claude mcp add --scope user tided -- <bin> mcp ...` | `~/.claude/skills/<name>/SKILL.md` | `~/.claude/settings.json` |
 | Claude Code | project | `<dir>/.mcp.json`, member `mcpServers.tided` | `<dir>/.claude/skills/<name>/SKILL.md` | `<dir>/.claude/settings.json` |
-| Codex | user | `~/.codex/config.toml`, table `[mcp_servers.tided]` between `# tided:begin` and `# tided:end` | `~/.codex/skills/<name>/SKILL.md` | |
+| Codex | user | `~/.codex/config.toml`, table `[mcp_servers.tided]` | `~/.codex/skills/<name>/SKILL.md` | |
 | Antigravity | user | `~/.gemini/config/mcp_config.json`, member `mcpServers.tided` | `~/.gemini/config/skills/<name>/SKILL.md` | |
 | Antigravity | project | `<dir>/.agents/mcp_config.json`, member `mcpServers.tided` | `<dir>/.agents/skills/<name>/SKILL.md` | |
 
@@ -307,14 +316,25 @@ Rules for every file write (`internal/attach`):
    byte range of the one member or array element it owns and replaces, inserts or deletes that
    range. A new member goes first in its object, and a new hook group first in its array, so no
    existing line gains or loses a comma. Every other byte, including key order, indentation, line
-   endings and other servers' entries, is left as it was. A TOML or Markdown file is edited
-   between its markers. After a JSON edit the installer decodes the file before and after,
-   takes TIDED's entry out of both, and writes only when the two are equal.
+   endings and other servers' entries, is left as it was. Removing the entry is the inverse:
+   it goes with the line start in front of it and the comma after it, so the entry below keeps
+   its own indentation. Codex's `config.toml` is edited by its structure too, because
+   `codex mcp add` rewrites that file and puts a new server's tables after the last one: the
+   installer finds the `[mcp_servers.tided]` header, takes the lines from it through the last
+   line of that table and of the tables under it, and replaces or deletes those. A file without
+   the table gets it at its end after one blank line; a table that already holds the command
+   and arguments asked for stays as it is written. An instruction file is edited between its
+   markers. After a JSON or TOML edit the installer decodes the file before and after, takes
+   TIDED's entry out of both, and writes only when the two are equal and the entry reads back
+   as written.
 2. **A file that cannot be understood is left alone.** JSON that does not parse (a comment or a
    trailing comma included), a byte order mark, a root that is not an object, a key on the path
-   that occurs twice, a TOML file that already holds a `mcp_servers.tided` table outside the
-   markers, a marker with no partner, or a result that would not parse, ends that step with a
-   message and no write. So does a file that changed between the read and the write.
+   that occurs twice, a TOML file that does not parse, one whose `mcp_servers.tided` is written
+   without a table header (a dotted key or an inline table), one whose `mcp_servers` gets its
+   value before the first table header (an inline table is closed, and a header added after it
+   makes a file Codex refuses to load), a marker with no partner, or a result that would not
+   parse, ends that step with a message and no write. So does a file that changed between the
+   read and the write.
 3. **The diff is printed first.** It shows the text removed and added with the line of the
    original file each part starts on, and nothing around it: unchanged text on a changed line is
    an ellipsis, so a neighbouring entry's secret is not echoed even from a file kept on one line.
@@ -335,8 +355,8 @@ Objects and arrays the entries sat in stay, empty when TIDED's entry was all the
 the installer cannot know who created them. `status` prints, per harness and scope, whether the
 registration, skills and hook are present.
 
-A hook handler is TIDED's when its command is the three words `<program> agent hook` and the
-program's file name is `tided`. `install -hook` therefore adds a hook only for such a `-bin`.
+A hook handler is TIDED's when its command is the three words `<program> agent hook`, the
+program's file name is `tided`, and the first word is no variable assignment. `install -hook` therefore adds a hook only for such a `-bin`.
 
 The Claude Code user-level registration is decided by reading `mcpServers.tided` in Claude Code's
 state file and is changed only through `claude mcp remove` and `claude mcp add`. For Antigravity
