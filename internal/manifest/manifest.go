@@ -115,6 +115,9 @@ func Load(path string) (*Manifest, error) {
 	if err := store.ValidateIdent(m.Project.Name); err != nil {
 		return nil, fmt.Errorf("%s: project name: %w", path, err)
 	}
+	if err := store.DeclarableProject(m.Project.Name); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	if m.Budget.BytesPerFetch == "" {
 		m.Budget.BytesPerFetch = "8MB"
 	}

@@ -358,6 +358,10 @@ func main() {
 			fmt.Fprintln(os.Stderr, "add needs a url")
 			os.Exit(2)
 		}
+		if err := store.DeclarableProject(*project); err != nil {
+			fmt.Fprintln(os.Stderr, "add:", err)
+			os.Exit(2)
+		}
 		if *name == "" {
 			*name = nameFromURL(url)
 		}

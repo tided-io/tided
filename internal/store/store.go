@@ -454,13 +454,28 @@ func validateModule(m *Module) error {
 	return nil
 }
 
-// List returns the modules of a project, or of every project when project is empty.
+// ScratchProject is the per-user project holding pages read through `tided mcp -fetch` (DR-012
+// item 6). It is a cache of what callers asked for, not a set of kept sources: List leaves it out
+// of "every project", so a sweep, the daemon and a status listing never refresh or show it unasked,
+// and its name cannot be declared by a manifest or `tided add`.
+const ScratchProject = "tided-scratch"
+
+// DeclarableProject reports whether a manifest or `tided add` may declare modules in project.
+func DeclarableProject(project string) error {
+	if project == ScratchProject {
+		return fmt.Errorf("project %q is reserved for pages read through `tided mcp -fetch`", project)
+	}
+	return nil
+}
+
+// List returns the modules of a project, or of every kept project when project is empty: the
+// scratch project is listed by name only.
 // Uses per-project catalog.json caches when fresh to avoid O(N) manifest file opens at scale.
 func List(project string) ([]Module, error) {
 	var out []Module
 	projects, _ := os.ReadDir(filepath.Join(Root(), "modules"))
 	for _, p := range projects {
-		if !p.IsDir() || (project != "" && p.Name() != project) {
+		if !p.IsDir() || (project != "" && p.Name() != project) || (project == "" && p.Name() == ScratchProject) {
 			continue
 		}
 		if cached, ok := readProjectCatalog(p.Name()); ok {

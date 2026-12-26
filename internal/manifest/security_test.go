@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/tided-io/tided/internal/store"
 )
 
 func TestManifestRejectsUnknownKeysTraversalBadBudgetAndEscapingFolder(t *testing.T) {
@@ -135,5 +137,35 @@ source = "./symdocs"
 		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "escapes manifest directory") {
 			t.Fatalf("symlinked folder outside manifest dir: err = %v, want escape error", err)
 		}
+	}
+}
+
+// The scratch project holds pages read through `tided mcp -fetch` and is pruned by that tool
+// (DR-012 item 6). A manifest cannot declare modules in it, by name or by directory name.
+func TestManifestRefusesTheScratchProject(t *testing.T) {
+	t.Setenv("TIDED_HOME", t.TempDir())
+	body := "[[module]]\nname = \"docs\"\nsource = \"https://example.org/docs\"\n"
+
+	named := filepath.Join(t.TempDir(), "tided.toml")
+	if err := os.WriteFile(named, []byte("[project]\nname = \""+store.ScratchProject+"\"\n\n"+body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(named); err == nil || !strings.Contains(err.Error(), "reserved") {
+		t.Fatalf("a manifest naming the scratch project loaded: %v", err)
+	}
+
+	dir := filepath.Join(t.TempDir(), store.ScratchProject)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	byDir := filepath.Join(dir, "tided.toml")
+	if err := os.WriteFile(byDir, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(byDir); err == nil || !strings.Contains(err.Error(), "reserved") {
+		t.Fatalf("a manifest in a directory named like the scratch project loaded: %v", err)
+	}
+	if mods, _ := store.List(store.ScratchProject); len(mods) != 0 {
+		t.Fatalf("a refused manifest stored %d modules", len(mods))
 	}
 }
