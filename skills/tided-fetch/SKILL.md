@@ -47,7 +47,7 @@ Add `-json` to get the whole result as one JSON object on stdout, for a failure 
 | `auto` | Run `next_command`: the same fetch with `-auto`. |
 | `discover_surface` | Fetch a URL from `candidates`, or run `next_command` to list the feeds and sitemaps that serve this content. |
 | `relocate` | Run `next_command`: the page moved or is gone, and the command lists where the content lives now. |
-| `wait` | Tell the user the source asked for a pause of `retry_after_s` seconds, and continue with other work. |
+| `wait` | The source asked for a pause. When `retry_after_s` is 30 or less, wait that long and make the same call once more. For a longer pause, tell the user and continue with other work. |
 | `retry` | Fetch once more later in the task. |
 | `reader:pdf` | Run `next_command`: the URL is a PDF. |
 | `reshape:raw` | Run `next_command`: the URL is a file, saved as it is. |
