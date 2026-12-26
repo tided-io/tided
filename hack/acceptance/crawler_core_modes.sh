@@ -32,11 +32,12 @@ trap cleanup EXIT
 CGO_ENABLED=0 go build -o "$work/tided" ./cmd/tided
 T="$work/tided"
 
-# Fixture browser recording args and emitting valid PNG bytes for --screenshot=<path>
+# Fixture browser recording args and emitting valid PNG bytes for --screenshot=<path>. Modules are
+# fetched concurrently, so each start records its args in a file of its own.
 cat > "$work/fake-browser.sh" <<EOF
 #!/bin/sh
 set -eu
-printf '%s\n' "\$@" > "$work/browser-args.txt"
+printf '%s\n' "\$@" > "$work/browser-args.\$\$.txt"
 shot=""
 for arg in "\$@"; do
   case "\$arg" in
@@ -227,8 +228,8 @@ PY
 "$T" read shot-only -project core-gate -max-bytes 65536 > "$work/shot_index.json"
 "$T" read ext-custom -project core-gate -max-bytes 65536 > "$work/ext_index.json"
 
-python3 - "$work/pkg_index.json" "$work/pkg_redir.json" "$work/pkg_comp.json" "$work/pkg_shot.json" "$work/shot_index.json" "$work/ext_index.json" "$work/browser-args.txt" <<'PY'
-import json, sys
+python3 - "$work/pkg_index.json" "$work/pkg_redir.json" "$work/pkg_comp.json" "$work/pkg_shot.json" "$work/shot_index.json" "$work/ext_index.json" "$work" <<'PY'
+import glob, json, os, sys
 
 pkg_env = json.load(open(sys.argv[1], "r", encoding="utf-8"))
 assert pkg_env["content_type"] == "application/json" and pkg_env.get("binary", False) is False
@@ -265,9 +266,13 @@ assert shot_only["schema"] == "tided.capture-screenshot/v1" and shot_only["rende
 ext_doc = json.loads(json.load(open(sys.argv[6], "r", encoding="utf-8"))["content"])
 assert ext_doc["driver_echo"] == "custom" and ext_doc["render_wait_ms"] == 1800
 
-bargs = open(sys.argv[7], "r", encoding="utf-8").read()
-assert "--virtual-time-budget=900" in bargs or "--virtual-time-budget=1250" in bargs, bargs
-assert "--window-size=1440,900" in bargs, bargs
+starts = [open(p, "r", encoding="utf-8").read() for p in sorted(glob.glob(os.path.join(sys.argv[7], "browser-args.*.txt")))]
+assert starts, "the fixture browser was never started"
+budgets = set()
+for bargs in starts:
+    assert "--window-size=1440,900" in bargs, bargs
+    budgets.update(l for l in bargs.split("\n") if l.startswith("--virtual-time-budget="))
+assert budgets == {"--virtual-time-budget=900", "--virtual-time-budget=1250"}, budgets
 PY
 
 # 3. Bounded MCP read of package index and sibling redirects.json
