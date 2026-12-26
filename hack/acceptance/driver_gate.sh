@@ -277,7 +277,7 @@ grep -q 'needs an http(s) source' "$work/sync.out" || { echo "FAIL: manifest sou
 #    it, and an allowed spelling is fetched as the normalised path.
 : > "$work/requests.log"
 : > "$work/driver-starts.log"
-for spelled in "open/../private/x" "./private/x" "%70rivate/x" "open/%2e%2e/private/x"; do
+for spelled in "open/../private/x" "./private/x" "%70rivate/x" "open/%2e%2e/private/x" "/private/x" "open/..//private//x"; do
   if TIDED_DRIVER_CUSTOM="$work/fake-driver.sh" "$T" fetch "http://127.0.0.1:$port/$spelled" -driver custom >"$work/fetch.out" 2>&1; then
     echo "FAIL: an external driver fetched the disallowed path spelled $spelled" >&2; exit 1
   fi
