@@ -52,6 +52,11 @@ unreserved characters are decoded, other escapes are written in upper-case hex, 
 are escaped. `/%70rivate/x`, `/open/../private/x` and `/private/x` are one path to the check and
 one path in the request.
 
+A path with doubled slashes is requested as written, and it is allowed only when its merged
+spelling is allowed too, because many servers serve `//private/x` as `/private/x`. An escaped
+slash (`%2F`) is a different path by RFC 3986 and is compared as written. Rewrites a client cannot
+know, such as path parameters or case-insensitive routing, are outside the check.
+
 ### 3.2 The precheck request
 
 `WorkerRequest` gains `precheck` (bool). The built-in worker answers a precheck without fetching
