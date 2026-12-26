@@ -79,8 +79,9 @@ Each tool description gains the situation it is for:
 | `tided_fetch` | a page is not kept, or another fetch of it returned `403`, `429`, a challenge or a script shell |
 
 All of this text says what to do and when. It is checked by a test that every description and the
-instructions name a situation, and that the text holds none of the words `never`, `don't`,
-`do not`, `avoid` or `instead of`.
+instructions name a situation, and that the text holds none of the forbidding words `never`,
+`don't`, `do not`, `must not`, `avoid`, `won't`, `shouldn't`, `cannot` or `can't`. The same check
+runs over the `tided-fetch` skill and the rules block of §3.6.
 
 ### 3.3 `tided mcp -fetch` (R-65)
 
@@ -140,7 +141,10 @@ list travels to the worker as `redirect_hosts` on the request, and the built-in 
 host of the URL and of every redirect target against it before requesting it; a target outside
 the list ends the fetch with `reason = redirect_refused`. A request that carries `redirect_hosts`
 and names a browser or an external driver is refused before any process starts, because neither
-can hold the rule. An invalid list stops the server at start.
+can hold the rule. An invalid list stops the server at start. So does `-fetch-graph` together
+with `-fetch-allow`, since the listed fetch takes no escalation step, and a `-fetch-graph` file
+that fails the check `tided fetch -auto -graph` makes before any request (the file is read, the
+`graphula` binary is found and one sample evaluation runs).
 
 **Answer.** Always DR-008 delimited framing, whatever `-framing` says for the read tools:
 
@@ -155,13 +159,16 @@ can hold the rule. An invalid list stops the server at start.
   | `driver` | what produced the content: `http`, `chrome`, or a driver slug |
   | `cached` | answered from the scratch project without a fetch |
   | `redirected` | the content came from a URL other than the one requested |
-  | `refused` | `fetch_host_not_allowed`, `fetches_per_day`, `origin_busy` |
+  | `refused` | `fetch_host_not_allowed`, `fetches_per_day`, `origin_busy`, or `fetch_count_unavailable` when the day counter could not be read or written |
   | `fetches_today`, `fetches_per_day` | the harness's count and ceiling |
+  | `more`, `next_start` | text follows the slice returned, and the offset to pass as `start` to read it |
+  | `stored` | `unreadable` when the stored copy was removed between the fetch and the read; the caller fetches again |
   | `hops` | under the `-auto` flow, each step with its `driver`, `outcome`, `reason`, `status` |
 
   Without a stored copy Block 1 is the `fetch` object alone, with `schema` and `framing`.
 - Block 2, the page text inside `<tided-data id="...">`, sliced by `start` and `max_bytes` and
-  charged to the harness's read budget like any `tided_read`.
+  charged to the harness's read budget like any `tided_read`. The envelope's `truncated` is true
+  for any slice that is not the whole text; `fetch.more` says whether text follows this slice.
 - Block 3, when there is something to report: the final URL after a redirect and the feeds and
   sitemaps a probe found, one per line, inside a fence of their own. Their nonce is
   `fetch.locations_delimiter_id` in Block 1. These strings are written by the page and its server,
@@ -230,7 +237,9 @@ call to make with and without the MCP tool, what each `next` value means, and wh
 `tided agent rules` prints a short block for an instruction file (`AGENTS.md`, `CLAUDE.md`,
 `GEMINI.md`). `tided agent rules -file PATH` writes it into that file between the markers
 `<!-- tided:begin -->` and `<!-- tided:end -->`, replacing an earlier copy, with the diff and backup
-of §3.8.
+of §3.8; `-remove` takes the block out and `-dry-run` prints the diff alone. The installer leaves
+instruction files to this command: they are the user's own prose, and the server instructions and
+the skill already reach the model without them.
 
 ### 3.7 `tided agent hook` (R-67)
 
@@ -241,16 +250,31 @@ the hook's JSON on stdin (at most 4 MiB) and writes at most one JSON object on s
 {"hookSpecificOutput": {"hookEventName": "PostToolUseFailure", "additionalContext": "..."}}
 ```
 
-It writes that object when the command's program is `curl` or `wget` and one of these holds:
+It answers for one kind of command and stays silent for every other:
 
-- the event is `PostToolUseFailure` and the error begins `Exit code N` with `N` above 0;
-- the output holds an HTTP status line with a status of 400 or above;
-- the output is an HTML document on which the thin-shell signal of M2.10 fires (script and
-  visible-text counts, no phrase list).
+- The command line is one simple command: its words with quotes resolved, and nothing a shell
+  acts on beyond that (a pipe, a list, a redirection, a substitution, a variable, a glob).
+- The program is `curl` or `wget`, and every option is from a fixed list of options that change
+  how the answer is shown, saved or timed. The request stays one GET of one URL with no
+  credential: a header outside a short list of client headers (`Accept`, `User-Agent`, ...), a
+  cookie, a user, a body, a method other than GET, a proxy, a config file, or any option the list
+  does not hold, leaves the hook silent.
+- The URL parses under R-63, is at most 2048 bytes, and its host is a name of several labels or an
+  address the keeper would request. A single-label name and a loopback, private or metadata
+  address are local to the machine, where the command's own result is the answer.
 
-The context names the URL from the command when it parses under R-63, shell-quoted, and gives the
-one call to make. In every other case the hook prints nothing. It always exits 0, so it cannot
-block a tool call, and it makes no network request.
+For such a command it writes the object when one of these holds:
+
+- the event is `PostToolUseFailure` and the user did not interrupt the call;
+- the output holds an HTTP status line, and the last one has a status of 400 or above;
+- the command asked for the status code as its whole `-w` format, and the code printed is 400 or
+  above;
+- the output is a whole HTML document (its end tag is present, so the harness did not cut it
+  short) on which the thin-shell signal of M2.10 fires (script, link and visible-text counts, no
+  phrase list).
+
+The context names the URL as the keeper normalises it, shell-quoted, and gives the one call to
+make. The hook always exits 0, so it cannot block a tool call, and it makes no network request.
 
 ### 3.8 `tided agent install` and `uninstall` (R-67)
 
@@ -277,31 +301,56 @@ row goes through its own command; `claude` has to be on `PATH`, and the installe
 is not. Codex has a user-level file only, and `-scope project` with `codex` is refused. `CODEX_HOME`
 and `CLAUDE_CONFIG_DIR` relocate the respective directories when set.
 
-Rules for every file write:
+Rules for every file write (`internal/attach`):
 
 1. **Only TIDED's entry changes.** A JSON file is edited by position: the installer finds the
    byte range of the one member or array element it owns and replaces, inserts or deletes that
-   range. Every other byte, including key order, comments in strings, indentation and other
-   servers' entries, is left as it was. A TOML or Markdown file is edited between its markers.
-2. **A file that cannot be understood is left alone.** JSON that does not parse, a TOML file that
-   already holds a `mcp_servers.tided` table outside the markers, or a result that would not parse,
-   ends that step with a message and no write.
-3. **The diff is printed first.** It shows the lines removed and added with their line numbers
-   and no surrounding lines, so a neighbouring entry's secrets are not echoed.
+   range. A new member goes first in its object, and a new hook group first in its array, so no
+   existing line gains or loses a comma. Every other byte, including key order, indentation, line
+   endings and other servers' entries, is left as it was. A TOML or Markdown file is edited
+   between its markers. After a JSON edit the installer decodes the file before and after,
+   takes TIDED's entry out of both, and writes only when the two are equal.
+2. **A file that cannot be understood is left alone.** JSON that does not parse (a comment or a
+   trailing comma included), a byte order mark, a root that is not an object, a key on the path
+   that occurs twice, a TOML file that already holds a `mcp_servers.tided` table outside the
+   markers, a marker with no partner, or a result that would not parse, ends that step with a
+   message and no write. So does a file that changed between the read and the write.
+3. **The diff is printed first.** It shows the text removed and added with the line of the
+   original file each part starts on, and nothing around it: unchanged text on a changed line is
+   an ellipsis, so a neighbouring entry's secret is not echoed even from a file kept on one line.
+   An edit made in several places prints each place alone. A skill file that did not exist is
+   reported by its line count.
 4. **A backup is kept.** The file as it was is copied to `<file>.tided-bak-<UTC time>` with the same
-   mode before the new content is renamed into place. A file that did not exist has no backup.
+   mode before the new content is renamed into place. A backup that is already there is never
+   written over; a second one in the same second gets a numbered name. A file that did not exist
+   has no backup, and is created private (`0600`) at user scope and `0644` in a project.
 5. **A symlink is followed.** The file the link points at is the one edited, and the link stays.
    A skill directory that is itself a link is left alone and reported.
 6. **`-dry-run` writes nothing** and prints the same diffs and commands.
 7. **A second run prints `unchanged`** for every step and writes nothing.
 
-`uninstall` removes the registration, the hook entries whose command is `<bin> agent hook`, and
-each skill file whose bytes equal the one TIDED ships; a skill the user edited stays and is named.
-`status` prints, per harness and scope, whether the registration, skills and hook are present.
+`uninstall` removes the registration, the hook handlers that run `tided agent hook`, and each
+skill file whose bytes equal the one TIDED ships; a skill the user edited stays and is named.
+Objects and arrays the entries sat in stay, empty when TIDED's entry was all they held, because
+the installer cannot know who created them. `status` prints, per harness and scope, whether the
+registration, skills and hook are present.
 
-`-bin` is the command the harness will run. By default it is the `tided` found on `PATH` when that
-is the running binary, so a package manager's stable link is registered; otherwise the running
-binary's absolute path.
+A hook handler is TIDED's when its command is the three words `<program> agent hook` and the
+program's file name is `tided`. `install -hook` therefore adds a hook only for such a `-bin`.
+
+The Claude Code user-level registration is decided by reading `mcpServers.tided` in Claude Code's
+state file and is changed only through `claude mcp remove` and `claude mcp add`. For Antigravity
+at user scope a skill that already exists under `~/.agents/skills`, which that harness also reads,
+is not written a second time.
+
+`-bin` is the command the harness will run. By default a project registration names `tided` when
+`PATH` resolves that to the running binary, so the checked-in file works on another machine; a
+user registration names the path `PATH` resolves, which is a package manager's stable link;
+otherwise it is the running binary's absolute path.
+
+`install all -scope project` skips Codex with a line saying so. The exit status is 0 when every
+step was done or already in place, 1 when a step was left alone or failed, and 2 for a command
+line the installer does not accept.
 
 ### 3.9 Budget counter (R-65)
 
@@ -336,10 +385,12 @@ Go tests:
 - `internal/budget`: `TakeFetch` at and below the limit, concurrent takers, `GiveBackFetch`.
 - `cmd/tided`: the handler's seven steps with the worker stubbed (cache hit, continuation, TTL
   expiry and `304`, the daily ceiling, origin spacing and `origin_busy`, the host list, retention);
-  project resolution order; the installer against temporary home directories (each harness and
-  scope, dry run, second run, uninstall restoring the earlier bytes, a file that does not parse,
-  an entry it did not write, symlinked files, the diff holding no neighbouring line); the hook on
-  recorded inputs.
+  project resolution order; the `tided agent` command line and its exit statuses.
+- `internal/attach`: the position editor on every layout of a JSON file (indent, tabs, CR LF, one
+  line, empty containers) and on files it has to leave alone; the installer against temporary
+  home directories (each harness and scope, dry run, second run, uninstall restoring the earlier
+  bytes, an entry it did not write, symlinked files and skill directories, backups never written
+  over, the diff holding no neighbouring text); the hook on recorded inputs.
 
 `hack/acceptance/agent_attach.sh` (gate M2.11) runs the built binary against a loopback site and a
 temporary home: the `initialize` result and tool list in both modes; `tided_fetch` on an allowed
