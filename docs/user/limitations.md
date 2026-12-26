@@ -36,11 +36,16 @@ unfinished phase item so readers can judge what works today versus what remains 
 - **`robots.txt` and pacing are enforced by the keeper for every driver (DR-011).** An external
   `tided-driver-<slug>` is started only after the keeper has checked `robots.txt` for the
   dispatched URL and taken the per-origin pacing slot. The check covers that URL; requests a browser
-  makes after its first navigation stay the driver's responsibility. The operator of the machine
+  makes after its first navigation stay the driver's responsibility. The keeper's per-origin clock
+  covers the checks and dispatches it makes for external drivers; a built-in fetch paces inside its
+  own worker, so the two do not wait on each other. The operator of the machine
   can opt named hosts out with `TIDED_ROBOTS_OPT_OUT` (see
   [extending.md](extending.md#operator-robotstxt-opt-out)); a daemon started by `tided install`
   reads only `TIDED_HOME`, so the variable must be added to that unit by hand. The user agent,
-  pacing, byte ceilings and the SSRF guard have no off switch.
+  `host_interval`, `max_concurrent`, byte ceilings and the SSRF guard have no off switch.
+- **A web source is an absolute `http` or `https` URL with a host name and no embedded
+  credentials (R-63).** `tided add` and manifest load refuse anything else. Send credentials with
+  `headers_env`, never in the URL.
 - **Built-in headless render (`driver = "chrome"`) uses `--dump-dom`; use `tided-driver-cdp` or
   `tided-driver-playwright` from `tided-io/tided-plugins` for real HTTP status checks, CSS selector
   waiting, and full-page PNG snapshots.** Built-in `chrome` fails closed with `errored: no browser`

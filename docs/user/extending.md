@@ -127,6 +127,9 @@ open-source projects into TIDED's open contracts:
 4. The keeper checks `robots.txt` for the module's source and paces dispatches per origin before
    your driver starts, so a driver is never started for a URL `robots.txt` disallows. Your driver
    applies `host_interval_ms`, `max_concurrent` and `max_bytes` to the requests it makes itself.
+5. `source` arrives as the URL the keeper checked: an absolute `http` or `https` URL, scheme and
+   host in lower case, dot segments removed, escapes of unreserved characters decoded. Fetch that
+   string as given.
 
 ### Operator `robots.txt` opt-out
 
@@ -142,20 +145,29 @@ TIDED_ROBOTS_OPT_OUT="docs.example.org,*.example.net" tided sync
 | :--- | :--- |
 | `example.org` | that host exactly |
 | `*.example.org` | any subdomain of `example.org`; list `example.org` too to include the apex |
+| `192.0.2.7`, `[2001:db8::1]` | that address; a wildcard entry never covers an address |
 | `*` | every host |
+
+Write host names in ASCII. An internationalised name goes in its punycode form (`xn--...`).
 
 - It is an environment variable only. A `tided.toml` key, a flag, an MCP argument or a driver
   request cannot set it, so a cloned repository or a model cannot turn enforcement off.
-- Content fetched under it is marked: `robots_policy = "operator_opt_out"` in `tided status -json`
-  and in every read envelope, and `[robots:opt-out]` in the `tided status` table. The mark stays on
-  the stored version until a later fetch of that module runs with `robots.txt` enforced.
-- An entry with a scheme, a path, a port or whitespace stops fetching with
+- Content fetched under it is marked per stored version: `robots_policy = "operator_opt_out"` in
+  `tided status -json`, in the read envelope of that version, in `tided versions`, `tided diff`,
+  `tided removals` and `tided grep`, and `[robots:opt-out]` in the `tided status` table. A one-shot
+  `tided fetch <url>` carries it in `-json` and prints one `fetch: robots_policy=operator_opt_out`
+  line on stderr without it. A version keeps its mark until a later fetch returns the same content
+  with `robots.txt` enforced; a newer version has its own.
+- An entry with a scheme, a path, a port, whitespace or an empty label, and a wildcard over a
+  numeric name such as `*.0.0.1`, stop fetching with
   `TIDED_ROBOTS_OPT_OUT: invalid entry "<entry>"`.
 - A daemon that `tided sync` or `tided add` starts inherits the variable from that shell. A daemon
   registered by `tided install` reads only `TIDED_HOME`; add the variable to that launchd or
   systemd unit to apply it there.
-- Per-origin pacing, the `TIDED/0.1 (+https://tided.io/bot)` user agent, byte ceilings and the
-  SSRF guard stay on. `shape = "news"` and `tided upkeep` always enforce `robots.txt`.
+- `host_interval`, `max_concurrent`, the `TIDED/0.1 (+https://tided.io/bot)` user agent, byte
+  ceilings and the SSRF guard stay on. A `Crawl-delay` is part of `robots.txt`, so it is not read
+  for an opted-out host. `shape = "news"`, `tided upkeep`, auto-relocation and the corridor watcher
+  always enforce `robots.txt`.
 
 ## 5. Adding Agent Skills (`tided mcp`)
 
