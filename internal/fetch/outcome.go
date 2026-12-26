@@ -446,6 +446,12 @@ func looksLikeHTML(body []byte) bool {
 	return strings.HasPrefix(http.DetectContentType(head), "text/html")
 }
 
+// IsThinShellDocument reports whether body is an HTML document that reads as an unrendered script
+// shell. It is the check `tided agent hook` makes on the output of another program's fetch.
+func IsThinShellDocument(body []byte) bool {
+	return looksLikeHTML(body) && CountHTML(body).IsThinShell()
+}
+
 // PageLikeShape reports whether a shape reads its source as a document a browser could render:
 // the default, "page", "components" and "links".
 func PageLikeShape(shape string) bool {
