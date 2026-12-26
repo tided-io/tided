@@ -217,6 +217,11 @@ func runFetchOneShot(args []string, stdout, stderr io.Writer) error {
 	if !*asJSON && result.Next != "done" {
 		fmt.Fprintln(stderr, "fetch:", typedLine(result))
 	}
+	if !*asJSON && resp.RobotsPolicy != "" {
+		// The text about to be written was fetched with a robots.txt check skipped (DR-011). With
+		// -json the same mark is the robots_policy field of the result.
+		fmt.Fprintln(stderr, "fetch: robots_policy="+resp.RobotsPolicy)
+	}
 
 	// Write PNG file if requested via -screenshot-out.
 	if shotPath := strings.TrimSpace(*screenshotOut); shotPath != "" {

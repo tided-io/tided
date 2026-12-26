@@ -373,3 +373,41 @@ func TestFetchJSONSuggestsTheNextStepForAShell(t *testing.T) {
 		t.Fatalf("legacy driver: err=%v outcome=%q next=%q driver=%q", err, res.Outcome, res.Next, res.Driver)
 	}
 }
+
+// A one-shot fetch made with a robots.txt check skipped says so: the robots_policy field with
+// -json, one line on stderr without it. The text on stdout stays the page.
+func TestOneShotFetchMarksOptedOutContent(t *testing.T) {
+	marked := true
+	installAutoFixture(t, nil, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		resp := fetch.WorkerResponse{
+			Files:   []fetch.WorkerFile{{Path: store.Path, Content: []byte(strings.Repeat("kept page text ", 40)), MIMEType: "text/plain"}},
+			Outcome: fetch.OutcomeFetched,
+		}
+		if marked {
+			resp.RobotsPolicy = fetch.RobotsPolicyOptOut
+		}
+		return resp, nil
+	}, nil)
+
+	res, err, _ := runAutoJSON(t, "https://example.org/x", "-json")
+	if err != nil || res.RobotsPolicy != fetch.RobotsPolicyOptOut {
+		t.Fatalf("-json: err=%v robots_policy=%q", err, res.RobotsPolicy)
+	}
+	var stdout, stderr bytes.Buffer
+	if err := runFetchOneShot([]string{"https://example.org/x"}, &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stderr.String(), "fetch: robots_policy=operator_opt_out") || strings.Contains(stdout.String(), "robots_policy") || !strings.Contains(stdout.String(), "kept page text") {
+		t.Fatalf("stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+
+	marked = false
+	stdout.Reset()
+	stderr.Reset()
+	if err := runFetchOneShot([]string{"https://example.org/x"}, &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stderr.String(), "robots_policy") {
+		t.Fatalf("an enforced fetch was marked: stderr=%q", stderr.String())
+	}
+}
