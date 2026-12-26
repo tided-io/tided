@@ -268,7 +268,7 @@ func Install(harness string, o Options) Report {
 			// Uninstall knows TIDED's handlers by their program name, so only such a one is added.
 			r.leftAlone("hook", leftAlone("the hook is known by its program name: -bin has to name a file called tided"))
 		} else {
-			r.editFile("hook", l.settings, 0o644, false, func(was []byte) ([]byte, [][]byte, error) {
+			r.editFile("hook", l.settings, l.mode, false, func(was []byte) ([]byte, [][]byte, error) {
 				return SetHooks(was, HookEvents, r.o.Bin)
 			})
 		}
@@ -304,7 +304,7 @@ func Uninstall(harness string, o Options) Report {
 		r.uninstallSkill(l, s)
 	}
 	if l.settings != "" {
-		r.editFile("hook", l.settings, 0o644, false, func(was []byte) ([]byte, [][]byte, error) {
+		r.editFile("hook", l.settings, l.mode, false, func(was []byte) ([]byte, [][]byte, error) {
 			return DeleteHooks(was, HookEvents)
 		})
 	}

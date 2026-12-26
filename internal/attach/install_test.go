@@ -435,3 +435,28 @@ func TestRulesTextSaysWhatToDo(t *testing.T) {
 		t.Fatalf("rules text:\n%s", Rules)
 	}
 }
+
+// A file the installer creates at user scope can come to hold another program's secret, so it is
+// private from the start; a project file is one to check in.
+func TestNewFilesTakeTheModeOfTheirScope(t *testing.T) {
+	for scope, want := range map[string]os.FileMode{"user": 0o600, "project": 0o644} {
+		o, out := options(t, scope)
+		o.Hook, o.Claude = true, &fakeClaude{available: true}
+		if rep := Install("claude", o); rep.Failed+rep.LeftAlone != 0 {
+			t.Fatalf("%s: %+v\n%s", scope, rep, out)
+		}
+		settings := filepath.Join(o.Home, ".claude", "settings.json")
+		if scope == "project" {
+			settings = filepath.Join(o.Dir, ".claude", "settings.json")
+		}
+		fi, err := os.Stat(settings)
+		if err != nil || fi.Mode().Perm() != want {
+			t.Errorf("%s: settings.json mode %v err=%v, want %v", scope, fi.Mode().Perm(), err, want)
+		}
+	}
+	o, _ := options(t, "user")
+	Install("codex", o)
+	if fi, err := os.Stat(filepath.Join(o.Home, ".codex", "config.toml")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("config.toml mode: %v %v", fi.Mode().Perm(), err)
+	}
+}
