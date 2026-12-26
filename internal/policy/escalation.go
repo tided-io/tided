@@ -57,7 +57,7 @@ type FetchSituation struct {
 	Outcome          string
 	Reason           string
 	RobotsOutcome    string
-	BrowserAvailable bool
+	BrowserAvailable bool // a browser driver that can take the next step is installed
 	BrowserTried     bool // a browser fetch of this page already ran in this attempt
 	FeedCount        *int
 	SitemapCount     *int
@@ -156,7 +156,8 @@ func DecideFetchEscalation(s FetchSituation) Decision {
 		return Decision{Missing: "sitemap_count", By: DecidedByTable}
 	case needsScripts && *s.SitemapCount >= 1:
 		return act(ActionRunSurface)
-	case s.Reason == fetch.ReasonForbidden && s.BrowserTried:
+	case s.Reason == fetch.ReasonForbidden:
+		// No browser that could answer is left and the probe found no other route.
 		return act(ActionStopRefused)
 	case needsScripts && s.BrowserTried:
 		return act(ActionKeepResult)

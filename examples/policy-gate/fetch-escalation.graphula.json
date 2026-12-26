@@ -2,7 +2,7 @@
   "schema": "graphula/v1",
   "id": "tided-fetch-escalation-v1",
   "title": "TIDED Fetch Escalation Policy (v1)",
-  "description": "Deterministic 3-valued routing for `tided fetch -auto`: given the typed result of one HTTP fetch (outcome, reason) and, only when the decision needs them, the counts from one `tided discover -mode probe`, choose the single next step. A refusal the source or the operator stated ends the attempt; a missing resource routes to relocation; a transient failure waits; a script shell or a 403 gets one browser attempt when a browser is installed, then the feed or sitemap the probe found; a second refusal from the browser is final.",
+  "description": "Deterministic 3-valued routing for `tided fetch -auto`: given the typed result of one HTTP fetch (outcome, reason) and, only when the decision needs them, the counts from one `tided discover -mode probe`, choose the single next step. A refusal the source or the operator stated ends the attempt; a missing resource routes to relocation; a transient failure waits; a script shell or a 403 gets one browser attempt when a browser driver that can take the step is installed (after a 403, one that reports the HTTP status of the page it loaded), then the feed or sitemap the probe found; a 403 with no route left is final.",
   "domain": "tided-fetch-escalation",
   "params": [
     {
@@ -516,21 +516,11 @@
             }
           },
           {
-            "name": "refused_again_by_browser",
+            "name": "refused_with_no_other_route",
             "cond": {
-              "op": "and",
-              "args": [
-                {
-                  "op": "circumstance_eq",
-                  "name": "fetch_reason",
-                  "value": "forbidden"
-                },
-                {
-                  "op": "circumstance_eq",
-                  "name": "browser_tried",
-                  "value": "true"
-                }
-              ]
+              "op": "circumstance_eq",
+              "name": "fetch_reason",
+              "value": "forbidden"
             },
             "then": {
               "op": "sym",
