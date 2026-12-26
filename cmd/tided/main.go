@@ -446,18 +446,24 @@ func main() {
 			fmt.Printf("daemon: running (pid %d, store %s)\n", pid, store.Root())
 		}
 	case "fetch":
-		if hasURLArg(args) {
+		force := fs.Bool("force", false, "fetch even when not due")
+		conc := fs.Int("concurrency", envConcurrency(), "max concurrent fetches across distinct origins")
+		shardSpec := fs.String("shard", envShard(), "optional origin-hash shard i/N (for example 1/4)")
+		quiet := fs.Bool("quiet", false, "emit one summary line instead of per-module status lines")
+		// An argument that is not a flag is an address: the fetch of that one address, however it
+		// is spelled. The scheduled fetch of the store takes flags only.
+		if fetchIsOneShot(args, fs) {
 			if err := runFetchOneShot(args, os.Stdout, os.Stderr); err != nil {
 				fmt.Fprintln(os.Stderr, "fetch:", err)
 				os.Exit(1)
 			}
 			return
 		}
-		force := fs.Bool("force", false, "fetch even when not due")
-		conc := fs.Int("concurrency", envConcurrency(), "max concurrent fetches across distinct origins")
-		shardSpec := fs.String("shard", envShard(), "optional origin-hash shard i/N (for example 1/4)")
-		quiet := fs.Bool("quiet", false, "emit one summary line instead of per-module status lines")
 		_ = fs.Parse(args)
+		if fs.NArg() > 0 {
+			fmt.Fprintf(os.Stderr, "fetch: unexpected argument %q\n", fs.Arg(0))
+			os.Exit(2)
+		}
 		sh, serr := store.ParseShard(*shardSpec)
 		if serr != nil {
 			fmt.Fprintln(os.Stderr, "fetch:", serr)

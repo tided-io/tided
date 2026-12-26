@@ -353,7 +353,13 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 		start := time.Now()
 		d, note, err := decideFetchEscalation(ctx, graphPath, sit)
 		if err != nil {
-			return fetchResult{}, err
+			// The operator's graph could not decide. The built-in table never stands in for a
+			// graph the operator named, so its failure is the result: something to correct on
+			// this machine. The hops keep what the fetch returned.
+			gerr := &fetch.FetchError{Class: fetch.OutcomeFailedConfig, Reason: fetch.ReasonInvalidRequest, Err: fmt.Errorf("graph %s could not decide: %w", graphPath, err)}
+			hops = append(hops, fetchHop{Step: "decide", By: policy.DecidedByGraph, Note: "graph not evaluated", ElapsedMS: time.Since(start).Milliseconds()})
+			failed := typedResponse(fetch.WorkerResponse{FinalURL: final.FinalURL, RobotsPolicy: final.RobotsPolicy, CrawlDelayMS: final.CrawlDelayMS}, gerr)
+			return fetchResult{WorkerResponse: failed, Driver: finalDriver, Next: policy.NextFixConfig, Hops: hops, Candidates: candidates}, gerr
 		}
 		decision = d
 		hops = append(hops, fetchHop{

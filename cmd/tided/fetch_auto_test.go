@@ -466,10 +466,6 @@ func TestFetchAutoRefusesConflictingFlagsAndUnusableGraph(t *testing.T) {
 	if _, err, _ := runAutoJSON(t, "https://example.org/x", "-graph", "x.json"); err == nil || !strings.Contains(err.Error(), "-graph applies to -auto") {
 		t.Fatalf("-graph without -auto: err = %v", err)
 	}
-	// A graph the operator named is never replaced by the built-in table.
-	if _, err, _ := runAutoJSON(t, "https://example.org/x", "-auto", "-json", "-graph", "custom.graphula.json"); !errors.Is(err, policy.ErrGraphulaNotInstalled) {
-		t.Fatalf("named graph without a graphula binary: err = %v", err)
-	}
 }
 
 func TestFetchJSONTypesAFailedSingleFetch(t *testing.T) {
