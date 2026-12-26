@@ -132,3 +132,35 @@ func TestMatchChecksTheMergedSpellingOfDoubledSlashes(t *testing.T) {
 		t.Error("the merged spelling of the path was not checked with its query")
 	}
 }
+
+// A robots.txt file holds the same rules however an editor or a server wrote it down: with a
+// byte order mark, with CR or CR LF line ends, or with the product token spelled the way a
+// User-Agent header spells it.
+func TestCompileReadsTheSameRulesInEveryEncodingOfAFile(t *testing.T) {
+	const want = "User-agent: *\nDisallow: /private/\nCrawl-delay: 2\nSitemap: https://example.org/sitemap.xml\n"
+	for name, text := range map[string]string{
+		"plain":                      want,
+		"byte order mark first":      "\ufeff" + want,
+		"CR LF line ends":            strings.ReplaceAll(want, "\n", "\r\n"),
+		"CR line ends":               strings.ReplaceAll(want, "\n", "\r"),
+		"byte order mark and CR":     "\ufeff" + strings.ReplaceAll(want, "\n", "\r"),
+		"token as the header spells": strings.Replace(want, "User-agent: *", "User-agent: TIDED/0.1", 1),
+		"token with a comment":       strings.Replace(want, "User-agent: *", "User-agent: tided # our crawler", 1),
+	} {
+		allowed, delay := Policy(text, "/private/x", "")
+		if allowed || delay != 2*time.Second {
+			t.Errorf("%s: /private/x allowed=%v delay=%s, want a refusal and 2s", name, allowed, delay)
+		}
+		if allowed, _ := Policy(text, "/open/x", ""); !allowed {
+			t.Errorf("%s: /open/x was refused", name)
+		}
+		if got := Sitemaps(text); len(got) != 1 || got[0] != "https://example.org/sitemap.xml" {
+			t.Errorf("%s: sitemaps = %q", name, got)
+		}
+	}
+	// A group for another crawler is still another crawler's.
+	other := "User-agent: otherbot/2.0\nDisallow: /\n"
+	if allowed, _ := Policy(other, "/x", ""); !allowed {
+		t.Error("a group for another product token was applied")
+	}
+}

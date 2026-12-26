@@ -35,12 +35,41 @@ type Compiled struct {
 	delay time.Duration
 }
 
+// lines splits a robots.txt file into its lines. A line ends at CR LF, LF or a lone CR (RFC 9309
+// section 2.2), and a byte order mark before the first line is not part of it: a file saved by an
+// editor that writes one, or with classic Mac line ends, holds the same rules as any other.
+func lines(text string) []string {
+	text = strings.TrimPrefix(text, "\ufeff")
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	return strings.Split(text, "\n")
+}
+
+// productToken reads the value of a User-agent line as the product token it names, in lower case:
+// "*", or the letters, hyphens and underscores it starts with (RFC 9309 section 2.2.1). A site that
+// writes the token the way a User-Agent header spells it, "TIDED/0.1", names "tided".
+func productToken(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "*" {
+		return value
+	}
+	end := 0
+	for end < len(value) {
+		c := value[end]
+		if !(c >= 'a' && c <= 'z') && c != '-' && c != '_' {
+			break
+		}
+		end++
+	}
+	return value[:end]
+}
+
 // Compile parses text once and compiles the matching Allow/Disallow rules and Crawl-delay for TIDED.
 func Compile(text string) *Compiled {
 	var groups []robotGroup
 	var group robotGroup
 	directives := false
-	for _, line := range strings.Split(text, "\n") {
+	for _, line := range lines(text) {
 		line = strings.TrimSpace(strings.SplitN(line, "#", 2)[0])
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
@@ -54,7 +83,7 @@ func Compile(text string) *Compiled {
 				group = robotGroup{}
 				directives = false
 			}
-			group.agents = append(group.agents, strings.ToLower(value))
+			group.agents = append(group.agents, productToken(value))
 			continue
 		}
 		if len(group.agents) == 0 {
@@ -283,7 +312,7 @@ func Policy(text, path, query string) (bool, time.Duration) {
 func Sitemaps(text string) []string {
 	seen := map[string]bool{}
 	var out []string
-	for _, line := range strings.Split(text, "\n") {
+	for _, line := range lines(text) {
 		line = strings.TrimSpace(strings.SplitN(line, "#", 2)[0])
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
