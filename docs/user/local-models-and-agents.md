@@ -26,7 +26,7 @@ tided agent uninstall all            # take TIDED's entries out again
 | Harness | MCP registration | Skills |
 |---|---|---|
 | **Claude Code** | `claude mcp add --scope user tided -- <tided> mcp` (run for you) | `~/.claude/skills/` |
-| **Codex** | `[mcp_servers.tided]` in `~/.codex/config.toml`, between `# tided:begin` and `# tided:end` | `~/.codex/skills/` |
+| **Codex** | the table `[mcp_servers.tided]` in `~/.codex/config.toml` | `~/.codex/skills/` |
 | **Antigravity** | `mcpServers.tided` in `~/.gemini/config/mcp_config.json` | `~/.gemini/config/skills/` |
 
 `-scope project -dir .` writes files to check in beside the code instead: `.mcp.json` and
@@ -36,8 +36,10 @@ Codex reads one user-level file.
 These files belong to other programs, so the installer holds itself to a few rules. It prints the
 diff before it writes. It changes TIDED's own entry and no other byte. It keeps the file as it was
 beside it as `<file>.tided-bak-<time>`. A file it does not fully understand (a comment in JSON, a
-`[mcp_servers.tided]` table you wrote yourself) is left alone with a message, and the exit status is
-then 1. A second run changes nothing.
+Codex `mcp_servers` written as an inline table) is left alone with a message, and the exit status is
+then 1. A second run changes nothing. The entry named `tided` is the installer's: one you wrote
+under that name is replaced, with the diff shown first. Servers you add later with
+`codex mcp add` or by hand stay as they are, wherever that program puts them.
 
 **How the agent knows to use it.** Once registered, the server tells the agent in its MCP
 `instructions` what the tools are for and what to do for a page that is not kept. The `tided-fetch`
