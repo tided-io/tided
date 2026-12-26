@@ -1,0 +1,612 @@
+{
+  "schema": "graphula/v1",
+  "id": "tided-fetch-escalation-v1",
+  "title": "TIDED Fetch Escalation Policy (v1)",
+  "description": "Deterministic 3-valued routing for `tided fetch -auto`: given the typed result of one HTTP fetch (outcome, reason) and, only when the decision needs them, the counts from one `tided discover -mode probe`, choose the single next step. A refusal the source or the operator stated ends the attempt; a missing resource routes to relocation; a transient failure waits; a script shell or a 403 gets one browser attempt when a browser is installed, then the feed or sitemap the probe found; a second refusal from the browser is final.",
+  "domain": "tided-fetch-escalation",
+  "params": [
+    {
+      "name": "feed_count",
+      "unit": "feeds",
+      "min": "0",
+      "max": "1000",
+      "default": "0"
+    },
+    {
+      "name": "sitemap_count",
+      "unit": "sitemaps",
+      "min": "0",
+      "max": "1000",
+      "default": "0"
+    }
+  ],
+  "circumstances": [
+    {
+      "name": "fetch_outcome",
+      "values": [
+        "fetched",
+        "unchanged",
+        "incomplete",
+        "failed_retryable",
+        "failed_permanent",
+        "failed_config",
+        "unknown"
+      ],
+      "default": "unknown"
+    },
+    {
+      "name": "fetch_reason",
+      "values": [
+        "none",
+        "auth_required",
+        "forbidden",
+        "not_found",
+        "gone",
+        "legal_block",
+        "http_client_error",
+        "timeout",
+        "too_early",
+        "rate_limited",
+        "server_error",
+        "dns_failure",
+        "connection_failed",
+        "tls_failure",
+        "robots_disallow",
+        "robots_unreachable",
+        "crawl_delay_over_limit",
+        "redirect_refused",
+        "blocked_host",
+        "too_large",
+        "no_browser",
+        "driver_unavailable",
+        "invalid_request",
+        "render_failed",
+        "thin_spa_shell",
+        "empty_body",
+        "content_type_mismatch",
+        "below_min_bytes",
+        "unclassified",
+        "unknown"
+      ],
+      "default": "unknown"
+    },
+    {
+      "name": "robots_outcome",
+      "values": [
+        "explicit_allow",
+        "explicit_disallow",
+        "absent",
+        "html_non_robots",
+        "http_error",
+        "network_error",
+        "unknown"
+      ],
+      "default": "unknown"
+    },
+    {
+      "name": "browser_available",
+      "values": [
+        "false",
+        "true",
+        "unknown"
+      ],
+      "default": "unknown"
+    },
+    {
+      "name": "browser_tried",
+      "values": [
+        "false",
+        "true"
+      ],
+      "default": "false"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "action",
+      "description": "Ordered next-step selection for one page read; probe counts are consulted only by the cases that follow the browser case",
+      "citations": [
+        "docs/design/typed-fetch-results.md#36-tided-fetch--auto"
+      ],
+      "expr": {
+        "op": "first_match",
+        "label": "fetch_escalation_chain",
+        "cases": [
+          {
+            "name": "content_in_hand",
+            "cond": {
+              "op": "or",
+              "args": [
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_outcome",
+                  "value": "fetched"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_outcome",
+                  "value": "unchanged"
+                }
+              ]
+            },
+            "then": {
+              "op": "sym",
+              "value": "adopt_page"
+            }
+          },
+          {
+            "name": "robots_explicit_disallow",
+            "cond": {
+              "op": "or",
+              "args": [
+                {
+                  "op": "circumstance_eq",
+                  "name": "robots_outcome",
+                  "value": "explicit_disallow"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "robots_disallow"
+                }
+              ]
+            },
+            "then": {
+              "op": "sym",
+              "value": "stop_robots_disallow"
+            }
+          },
+          {
+            "name": "robots_unreadable",
+            "cond": {
+              "op": "or",
+              "args": [
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "robots_unreachable"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "robots_outcome",
+                  "value": "html_non_robots"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "robots_outcome",
+                  "value": "http_error"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "robots_outcome",
+                  "value": "network_error"
+                }
+              ]
+            },
+            "then": {
+              "op": "sym",
+              "value": "inspect_robots_block"
+            }
+          },
+          {
+            "name": "relocate_missing_resource",
+            "cond": {
+              "op": "or",
+              "args": [
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "not_found"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "gone"
+                }
+              ]
+            },
+            "then": {
+              "op": "sym",
+              "value": "run_relocate"
+            }
+          },
+          {
+            "name": "backoff_transient",
+            "cond": {
+              "op": "or",
+              "args": [
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "rate_limited"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "too_early"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "server_error"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "timeout"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "dns_failure"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "connection_failed"
+                }
+              ]
+            },
+            "then": {
+              "op": "sym",
+              "value": "backoff_retry"
+            }
+          },
+          {
+            "name": "refusal_stated_by_source",
+            "cond": {
+              "op": "or",
+              "args": [
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "auth_required"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "legal_block"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "tls_failure"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "redirect_refused"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "http_client_error"
+                }
+              ]
+            },
+            "then": {
+              "op": "sym",
+              "value": "stop_refused"
+            }
+          },
+          {
+            "name": "wrong_reader_for_bytes",
+            "cond": {
+              "op": "circumstance_eq",
+              "name": "fetch_reason",
+              "value": "content_type_mismatch"
+            },
+            "then": {
+              "op": "sym",
+              "value": "adopt_non_html"
+            }
+          },
+          {
+            "name": "local_cause",
+            "cond": {
+              "op": "circumstance_eq",
+              "name": "fetch_outcome",
+              "value": "failed_config"
+            },
+            "then": {
+              "op": "sym",
+              "value": "fix_config"
+            }
+          },
+          {
+            "name": "needs_scripts_browser_installed",
+            "cond": {
+              "op": "and",
+              "args": [
+                {
+                  "op": "or",
+                  "args": [
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "thin_spa_shell"
+                    },
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "empty_body"
+                    },
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "forbidden"
+                    }
+                  ]
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "browser_available",
+                  "value": "true"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "browser_tried",
+                  "value": "false"
+                }
+              ]
+            },
+            "then": {
+              "op": "sym",
+              "value": "escalate_browser_driver"
+            }
+          },
+          {
+            "name": "feed_count_unobserved",
+            "cond": {
+              "op": "and",
+              "args": [
+                {
+                  "op": "or",
+                  "args": [
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "thin_spa_shell"
+                    },
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "empty_body"
+                    },
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "forbidden"
+                    }
+                  ]
+                },
+                {
+                  "op": "param_missing",
+                  "name": "feed_count"
+                }
+              ]
+            },
+            "then": {
+              "op": "unresolved",
+              "missing": "feed_count"
+            }
+          },
+          {
+            "name": "adopt_discovered_feed",
+            "cond": {
+              "op": "and",
+              "args": [
+                {
+                  "op": "or",
+                  "args": [
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "thin_spa_shell"
+                    },
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "empty_body"
+                    },
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "forbidden"
+                    }
+                  ]
+                },
+                {
+                  "op": "cmp",
+                  "cmp": ">=",
+                  "lhs": {
+                    "op": "param",
+                    "name": "feed_count"
+                  },
+                  "rhs": {
+                    "op": "const",
+                    "value": "1"
+                  }
+                }
+              ]
+            },
+            "then": {
+              "op": "sym",
+              "value": "adopt_feed"
+            }
+          },
+          {
+            "name": "sitemap_count_unobserved",
+            "cond": {
+              "op": "and",
+              "args": [
+                {
+                  "op": "or",
+                  "args": [
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "thin_spa_shell"
+                    },
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "empty_body"
+                    },
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "forbidden"
+                    }
+                  ]
+                },
+                {
+                  "op": "param_missing",
+                  "name": "sitemap_count"
+                }
+              ]
+            },
+            "then": {
+              "op": "unresolved",
+              "missing": "sitemap_count"
+            }
+          },
+          {
+            "name": "surface_from_sitemap",
+            "cond": {
+              "op": "and",
+              "args": [
+                {
+                  "op": "or",
+                  "args": [
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "thin_spa_shell"
+                    },
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "empty_body"
+                    },
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "forbidden"
+                    }
+                  ]
+                },
+                {
+                  "op": "cmp",
+                  "cmp": ">=",
+                  "lhs": {
+                    "op": "param",
+                    "name": "sitemap_count"
+                  },
+                  "rhs": {
+                    "op": "const",
+                    "value": "1"
+                  }
+                }
+              ]
+            },
+            "then": {
+              "op": "sym",
+              "value": "run_surface"
+            }
+          },
+          {
+            "name": "refused_again_by_browser",
+            "cond": {
+              "op": "and",
+              "args": [
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "forbidden"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "browser_tried",
+                  "value": "true"
+                }
+              ]
+            },
+            "then": {
+              "op": "sym",
+              "value": "stop_refused"
+            }
+          },
+          {
+            "name": "browser_added_nothing",
+            "cond": {
+              "op": "and",
+              "args": [
+                {
+                  "op": "or",
+                  "args": [
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "thin_spa_shell"
+                    },
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "empty_body"
+                    },
+                    {
+                      "op": "circumstance_eq",
+                      "name": "fetch_reason",
+                      "value": "forbidden"
+                    }
+                  ]
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "browser_tried",
+                  "value": "true"
+                }
+              ]
+            },
+            "then": {
+              "op": "sym",
+              "value": "keep_result"
+            }
+          },
+          {
+            "name": "needs_scripts_no_browser",
+            "cond": {
+              "op": "or",
+              "args": [
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "thin_spa_shell"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "empty_body"
+                },
+                {
+                  "op": "circumstance_eq",
+                  "name": "fetch_reason",
+                  "value": "forbidden"
+                }
+              ]
+            },
+            "then": {
+              "op": "sym",
+              "value": "install_browser_driver"
+            }
+          }
+        ],
+        "default": {
+          "op": "sym",
+          "value": "keep_result"
+        }
+      }
+    }
+  ]
+}
