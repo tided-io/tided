@@ -143,6 +143,10 @@ s.close()
 PY
 
 echo "agent_attach: 2. tided mcp -fetch"
+# A host list that is given and empty is a mistake, such as a variable that was not set: the
+# server stops at start and never runs with the tool held to no host.
+if "$T" mcp -fetch -fetch-allow "" < /dev/null > "$work/blank-allow.out" 2>&1; then echo "agent_attach: a blank -fetch-allow started the server"; exit 1; fi
+grep -q "host list is empty" "$work/blank-allow.out" || { echo "agent_attach: a blank -fetch-allow was refused without saying why"; cat "$work/blank-allow.out"; exit 1; }
 python3 - "$T" "$work" "$base" "$port" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[2])
