@@ -51,8 +51,18 @@ func versionsCommand(args []string, stdout io.Writer) error {
 		_, err = stdout.Write(buf.Bytes())
 		return err
 	}
+	// The ROBOTS column appears only when a listed version was fetched with a robots.txt check
+	// skipped by operator opt-out (DR-011).
+	marked := false
+	for _, v := range vers {
+		marked = marked || v.RobotsPolicy != ""
+	}
 	w := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(w, "VERSION\tCAPTURED AT\tBYTES\tPATHS\tCONTENT ROOT SHA256")
+	header := "VERSION\tCAPTURED AT\tBYTES\tPATHS\tCONTENT ROOT SHA256"
+	if marked {
+		header += "\tROBOTS"
+	}
+	fmt.Fprintln(w, header)
 	for _, v := range vers {
 		ts := "-"
 		if !v.CapturedAt.IsZero() {
@@ -62,7 +72,11 @@ func versionsCommand(args []string, stdout io.Writer) error {
 		if len(sha) > 16 {
 			sha = sha[:16]
 		}
-		fmt.Fprintf(w, "%d\t%s\t%d\t%d\t%s\n", v.Version, ts, v.Bytes, len(v.Paths), sha)
+		line := fmt.Sprintf("%d\t%s\t%d\t%d\t%s", v.Version, ts, v.Bytes, len(v.Paths), sha)
+		if marked {
+			line += "\t" + robotsColumn(v.RobotsPolicy)
+		}
+		fmt.Fprintln(w, line)
 	}
 	return w.Flush()
 }
@@ -127,6 +141,9 @@ func diffCommand(args []string, stdout io.Writer) error {
 		_, err = stdout.Write(buf.Bytes())
 		return err
 	}
+	if res.RobotsPolicy != "" {
+		fmt.Fprintf(stdout, "(robots_policy=%s: a compared version was fetched with a robots.txt check skipped)\n", res.RobotsPolicy)
+	}
 	if res.Binary {
 		fmt.Fprintf(stdout, "(binary %s: v%d sha256=%s -> v%d sha256=%s, changed=%v)\n",
 			res.Path, res.FromVersion, res.FromSHA256, res.ToVersion, res.ToSHA256, res.Changed)
@@ -183,10 +200,30 @@ func removalsCommand(args []string, stdout io.Writer) error {
 		fmt.Fprintln(stdout, "(no removals recorded)")
 		return nil
 	}
-	w := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(w, "VERSION\tDETECTED AT\tKIND\tITEM")
+	marked := false
 	for _, r := range rems {
+		marked = marked || r.RobotsPolicy != ""
+	}
+	w := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', 0)
+	header := "VERSION\tDETECTED AT\tKIND\tITEM"
+	if marked {
+		header = "VERSION\tDETECTED AT\tKIND\tROBOTS\tITEM"
+	}
+	fmt.Fprintln(w, header)
+	for _, r := range rems {
+		if marked {
+			fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n", r.Version, r.DetectedAt, r.Kind, robotsColumn(r.RobotsPolicy), r.Item)
+			continue
+		}
 		fmt.Fprintf(w, "%d\t%s\t%s\t%s\n", r.Version, r.DetectedAt, r.Kind, r.Item)
 	}
 	return w.Flush()
+}
+
+// robotsColumn renders a robots policy for a table: the mark when set, "enforced" otherwise.
+func robotsColumn(policy string) string {
+	if policy == "" {
+		return "enforced"
+	}
+	return policy
 }

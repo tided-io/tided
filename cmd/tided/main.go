@@ -603,8 +603,8 @@ func main() {
 		if *path != "" {
 			uri = "tided://" + m.Project + "/" + m.Name + "/" + *path
 		}
+		var vmeta store.VersionSummary
 		if ver > 0 {
-			var vmeta store.VersionSummary
 			content, mime, vmeta, err = store.ReadVersion(m.Project, m.Name, ver, *path)
 			if err == nil {
 				uri = fmt.Sprintf("%s?version=%d", uri, vmeta.Version)
@@ -619,6 +619,9 @@ func main() {
 			os.Exit(1)
 		}
 		env := envelope.ReadWithMeta(uri, m, content, mime, *start, *maxBytes, *harness)
+		if ver > 0 {
+			env = env.ForVersion(vmeta)
+		}
 		switch strings.ToLower(strings.TrimSpace(*framing)) {
 		case "", envelope.FramingNone:
 			fmt.Println(env.JSON())
