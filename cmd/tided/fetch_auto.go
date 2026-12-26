@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"github.com/tided-io/tided/internal/discover"
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/policy"
+	"github.com/tided-io/tided/internal/store"
 )
 
 // fetchResult is what `tided fetch <url> -json` prints: the worker response, the driver that
@@ -117,6 +119,27 @@ func browserResultReplaces(prev, next fetch.WorkerResponse, nextErr error) (repl
 		return true, ""
 	}
 	return indexContentBytes(next) > indexContentBytes(prev), ""
+}
+
+// indexContent returns the response's page content, and whether it has any file for it.
+func indexContent(resp fetch.WorkerResponse) ([]byte, bool) {
+	for _, f := range resp.Files {
+		if f.Path == store.Path {
+			return f.Content, true
+		}
+	}
+	return nil, false
+}
+
+// renderedTheSame reports whether a browser fetch read the same page content as the plain fetch
+// before it: the page is short, not unrendered.
+func renderedTheSame(plain, rendered fetch.WorkerResponse, renderedErr error) bool {
+	if renderedErr != nil || rendered.Outcome != fetch.OutcomeFetched {
+		return false
+	}
+	a, okA := indexContent(plain)
+	b, okB := indexContent(rendered)
+	return okA && okB && len(bytes.TrimSpace(a)) > 0 && bytes.Equal(bytes.TrimSpace(a), bytes.TrimSpace(b))
 }
 
 func driverLabel(req fetch.WorkerRequest) string {
@@ -381,7 +404,12 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 			req.ETag, req.LastModified = "", ""
 			second, serr := fetchHopFor(req)
 			replaces, note := browserResultReplaces(final, second, serr)
-			if replaces {
+			switch {
+			case final.Reason == fetch.ReasonThinShell && renderedTheSame(final, second, serr):
+				// The browser read the same page: it is short, not unrendered.
+				final.Outcome, final.Reason = fetch.OutcomeFetched, ""
+				note = "the rendered page reads the same as the plain fetch: complete as fetched"
+			case replaces:
 				final, finalErr, finalDriver = second, nil, drv
 			}
 			if note != "" {

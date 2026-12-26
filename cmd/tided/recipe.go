@@ -88,6 +88,11 @@ func detectEscalationReason(m store.Module, effectiveDriver string, resp fetch.W
 	return "", false, false
 }
 
+// originRenderChecked marks a recipe whose plain fetch looked like a script shell and whose
+// rendered page read the same: the page is short, and later fetches of the same size start no
+// browser for it.
+const originRenderChecked = "render_checked"
+
 // overCeiling reports whether a response is larger than the keeper's byte ceiling.
 func overCeiling(resp fetch.WorkerResponse, maxBytes int) bool {
 	if maxBytes <= 0 {
@@ -112,6 +117,14 @@ func overCeilingError(source string, maxBytes int) error {
 		Reason: fetch.ReasonTooLarge,
 		Err:    fmt.Errorf("%s: body exceeds bytes_per_fetch limit (%d bytes)", source, maxBytes),
 	}
+}
+
+// renderAlreadyChecked reports whether a browser read this page before and found the text the
+// plain fetch returns now.
+func renderAlreadyChecked(st store.State, driver string, resp fetch.WorkerResponse) bool {
+	r := st.Recipe
+	return r != nil && r.Criteria.Origin == originRenderChecked && r.Driver == driver &&
+		resp.Reason == fetch.ReasonThinShell && r.Criteria.ContentBytes == indexContentBytes(resp)
 }
 
 // shouldEscalateFetchError decides from the typed failure whether the next fallback driver is
@@ -219,11 +232,14 @@ func runFetchWithRecipeEscalation(
 	}
 
 	var reason string
-	var hardFail, needEscalate bool
+	var hardFail, needEscalate, renderChecked bool
 	if err != nil {
 		reason, needEscalate = shouldEscalateFetchError(err)
 	} else {
 		reason, hardFail, needEscalate = detectEscalationReason(m, primaryDriver, resp)
+		if needEscalate && !hardFail && renderAlreadyChecked(st, primaryDriver, resp) {
+			needEscalate, renderChecked = false, true
+		}
 	}
 
 	if !needEscalate {
@@ -236,6 +252,9 @@ func runFetchWithRecipeEscalation(
 			origin = st.Recipe.Criteria.Origin
 			escalatedFrom = st.Recipe.EscalatedFrom
 		}
+		if renderChecked {
+			origin = originRenderChecked
+		}
 		return resp, buildRecipeForAttempt(eff, resp, origin, escalatedFrom, st.Recipe), nil
 	}
 
@@ -244,6 +263,7 @@ func runFetchWithRecipeEscalation(
 	// status is not started. A primary driver that could not run at all says nothing about the
 	// source, so any fallback may take its place.
 	needStatus := err != nil && reason != fetch.ReasonNoBrowser && reason != fetch.ReasonDriverMissing && reason != fetch.ReasonRenderFailed
+	sameRender := false
 
 	cands := escalationCandidates(m, primaryDriver, fromSticky)
 	for _, cand := range cands {
@@ -279,8 +299,15 @@ func runFetchWithRecipeEscalation(
 		if indexContentBytes(candResp) == 0 {
 			continue
 		}
-		if err == nil && indexContentBytes(candResp) <= indexContentBytes(resp) && reason == fetch.ReasonThinShell {
-			continue
+		if err == nil && reason == fetch.ReasonThinShell {
+			if renderedTheSame(resp, typedResponse(candResp, nil), nil) {
+				// The browser read the same page: it is short, not unrendered.
+				sameRender = true
+				continue
+			}
+			if indexContentBytes(candResp) <= indexContentBytes(resp) {
+				continue
+			}
 		}
 		recipe := buildRecipeForAttempt(candMod, candResp, "escalated_retry", primaryDriver+":"+reason, nil)
 		return candResp, recipe, nil
@@ -293,10 +320,14 @@ func runFetchWithRecipeEscalation(
 	if hardFail {
 		return resp, nil, fmt.Errorf("%s: fetched %d bytes below min_content_bytes (%d) and no fallback driver succeeded", m.Source, indexContentBytes(resp), m.MinContentBytes)
 	}
-	// Heuristic-only thin-SPA warning with no working fallback: keep primary response cleanly.
+	// A thin page with no fallback that added to it: keep the primary response. When a browser
+	// read the same text, remember that, so the next fetch of this page starts none.
 	origin := "configured"
 	if fromSticky && st.Recipe != nil {
 		origin = st.Recipe.Criteria.Origin
+	}
+	if sameRender {
+		origin = originRenderChecked
 	}
 	return resp, buildRecipeForAttempt(eff, resp, origin, "", st.Recipe), nil
 }

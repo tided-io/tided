@@ -257,6 +257,48 @@ func TestFetchAutoAdoptsABrowserResultAfterARefusalOnlyWithItsOwn2xx(t *testing.
 	}
 }
 
+func shortPage(text string) fetch.WorkerResponse {
+	r := shell()
+	r.Files = []fetch.WorkerFile{{Path: store.Path, Content: []byte(text), MIMEType: "text/plain"}}
+	r.Signals.HTML.VisibleTextBytes = len(text)
+	return r
+}
+
+// A short page that carries a script is marked incomplete by the plain fetch. When a browser
+// reads the same text, the page is complete as it was fetched.
+func TestFetchAutoShortPageThatRendersTheSameIsComplete(t *testing.T) {
+	fx := installAutoFixture(t, []string{"chrome"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		if req.Render {
+			r := page("Opening hours: nine to five.\n")
+			r.Status = 0
+			return r, nil
+		}
+		return shortPage("Opening hours: nine to five."), nil
+	}, nil)
+	res, err, _ := runAutoJSON(t, "https://example.org/hours", "-auto", "-json")
+	if err != nil || res.Outcome != fetch.OutcomeFetched || res.Reason != "" || res.Driver != "http" || res.Next != policy.NextDone {
+		t.Fatalf("short page: err=%v outcome=%q reason=%q driver=%q next=%q", err, res.Outcome, res.Reason, res.Driver, res.Next)
+	}
+	if got := hopSteps(res.Hops); got != "fetch:http:incomplete decide:escalate_browser_driver fetch:chrome:fetched decide:adopt_page" {
+		t.Fatalf("short page hops = %q", got)
+	}
+	if len(fx.fetches) != 2 || fx.probes != 0 {
+		t.Fatalf("short page: fetches=%d probes=%d", len(fx.fetches), fx.probes)
+	}
+
+	// A render that reads differently and no longer is not that evidence: the page stays incomplete.
+	installAutoFixture(t, []string{"chrome"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		if req.Render {
+			return page("Loading"), nil
+		}
+		return shortPage("Enable scripts to view this application."), nil
+	}, noRouteProbe)
+	res, err, _ = runAutoJSON(t, "https://example.org/app", "-auto", "-json")
+	if err != nil || res.Outcome != fetch.OutcomeIncomplete || res.Reason != fetch.ReasonThinShell || res.Next != policy.NextStop {
+		t.Fatalf("unsettled render: err=%v outcome=%q reason=%q next=%q", err, res.Outcome, res.Reason, res.Next)
+	}
+}
+
 // A browser driver's own refusal is final for a plain fetch: -auto has no step left for it.
 func TestFetchJSONAfterABrowserRefusalSaysStop(t *testing.T) {
 	installAutoFixture(t, []string{"chrome", "cdp"}, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {

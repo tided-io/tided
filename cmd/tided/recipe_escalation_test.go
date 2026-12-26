@@ -104,3 +104,45 @@ func TestRecipeEscalationLeavesALocalLimitAlone(t *testing.T) {
 		t.Fatalf("over the ceiling: err = %v", err)
 	}
 }
+
+// A short page that carries a script looks like a shell to the plain fetch. Once a browser has
+// read the same text, later fetches of that page start no browser.
+func TestRecipeRemembersAPageThatRendersTheSame(t *testing.T) {
+	plain := func() (fetch.WorkerResponse, error) { return shortPage("Opening hours: nine to five."), nil }
+	same := func(string) (fetch.WorkerResponse, error) {
+		r := page("Opening hours: nine to five.\n")
+		r.Status = 0
+		return r, nil
+	}
+	resp, recipe, err, run := runEscalation(t, keptPage("chrome"), store.State{}, 0, plain, same)
+	if err != nil || recipe == nil || recipe.Driver != "http" || recipe.Criteria.Origin != originRenderChecked || len(run.started) != 1 {
+		t.Fatalf("first fetch: err=%v recipe=%+v started=%v", err, recipe, run.started)
+	}
+	if got, _ := indexContent(resp); string(got) != "Opening hours: nine to five." {
+		t.Fatalf("first fetch kept %q, want the plain fetch's page", got)
+	}
+
+	// The next fetch reads the same page: no browser.
+	st := store.State{Recipe: recipe}
+	_, again, err, run := runEscalation(t, keptPage("chrome"), st, 0, plain, same)
+	if err != nil || len(run.started) != 0 || again == nil || again.Criteria.Origin != originRenderChecked {
+		t.Fatalf("second fetch: err=%v recipe=%+v started=%v, want no browser start", err, again, run.started)
+	}
+
+	// The page changed size: it is checked once more.
+	changed := func() (fetch.WorkerResponse, error) { return shortPage("Closed today."), nil }
+	_, _, err, run = runEscalation(t, keptPage("chrome"), st, 0, changed, func(string) (fetch.WorkerResponse, error) {
+		return page(strings.Repeat("Rendered timetable row. ", 30)), nil
+	})
+	if err != nil || len(run.started) != 1 {
+		t.Fatalf("changed page: err=%v started=%v, want one browser start", err, run.started)
+	}
+
+	// A render that reads differently and no longer is not that evidence.
+	_, recipe, err, _ = runEscalation(t, keptPage("chrome"), store.State{}, 0, plain, func(string) (fetch.WorkerResponse, error) {
+		return page("Loading"), nil
+	})
+	if err != nil || recipe == nil || recipe.Criteria.Origin == originRenderChecked {
+		t.Fatalf("unsettled render: err=%v recipe=%+v", err, recipe)
+	}
+}
