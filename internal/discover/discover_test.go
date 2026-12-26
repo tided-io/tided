@@ -355,13 +355,15 @@ printf '{"schema":"tided.discovery/v1","mode":"surface","seed_urls":["https://a.
 	t.Setenv("TIDED_DRIVER_CUSTOM_DISC", drv)
 	// DR-011: the keeper prechecks robots.txt for every seed before an external discovery driver
 	// starts. Answer in process here; internal/fetch tests cover the gate itself.
-	prevPrecheck := fetch.PrecheckFunc
 	prechecked := 0
-	fetch.PrecheckFunc = func(_ context.Context, req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+	allowSeeds := true
+	fetch.StubPrecheck(t, func(_ context.Context, req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
 		prechecked++
+		if !allowSeeds {
+			return fetch.WorkerResponse{Robots: &fetch.RobotsVerdict{Origin: req.Source, Allowed: false, Outcome: fetch.RobotsOutcomeExplicitDisallow}}, nil
+		}
 		return fetch.WorkerResponse{Robots: &fetch.RobotsVerdict{Origin: req.Source, Allowed: true, Outcome: fetch.RobotsOutcomeExplicitAllow}}, nil
-	}
-	defer func() { fetch.PrecheckFunc = prevPrecheck }()
+	})
 	rep, err := RunWorker(context.Background(), "", Request{
 		Mode:     ModeSurface,
 		SeedURLs: []string{"https://a.invalid/"},
@@ -376,9 +378,7 @@ printf '{"schema":"tided.discovery/v1","mode":"surface","seed_urls":["https://a.
 	if prechecked != 1 {
 		t.Fatalf("external discovery driver prechecks = %d, want 1 per seed", prechecked)
 	}
-	fetch.PrecheckFunc = func(_ context.Context, req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
-		return fetch.WorkerResponse{Robots: &fetch.RobotsVerdict{Origin: req.Source, Allowed: false, Outcome: fetch.RobotsOutcomeExplicitDisallow}}, nil
-	}
+	allowSeeds = false
 	if _, err := RunWorker(context.Background(), "", Request{
 		Mode:     ModeSurface,
 		SeedURLs: []string{"https://a.invalid/"},

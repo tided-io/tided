@@ -18,9 +18,7 @@ import (
 // stubPrecheck replaces the built-in precheck child with an in-process runner for one test.
 func stubPrecheck(t *testing.T, fn func(ctx context.Context, req WorkerRequest) (WorkerResponse, error)) {
 	t.Helper()
-	prev := PrecheckFunc
-	PrecheckFunc = fn
-	t.Cleanup(func() { PrecheckFunc = prev })
+	StubPrecheck(t, fn)
 }
 
 // allowAllPrecheck answers every precheck with an explicit allow and counts the calls.

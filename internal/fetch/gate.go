@@ -26,14 +26,43 @@ type RobotsVerdict struct {
 // inside a built-in fetch-worker child, so the keeper process itself opens no socket (R-17).
 type Precheck func(ctx context.Context, req WorkerRequest) (WorkerResponse, error)
 
-// PrecheckFunc, when set, replaces every built-in precheck runner. It exists so tests can answer
-// prechecks in process; production code leaves it nil.
-var PrecheckFunc Precheck
+// precheckStub, when set, answers every precheck in place of a worker child. Only StubPrecheck
+// sets it.
+var (
+	precheckStubMu sync.RWMutex
+	precheckStub   Precheck
+)
 
-// precheckOr returns the test override when one is set, otherwise fallback.
+// TestingT is the part of *testing.T that StubPrecheck needs.
+type TestingT interface {
+	Helper()
+	Cleanup(func())
+}
+
+// StubPrecheck answers every robots precheck with fn for the rest of one test and restores the
+// worker child afterwards. It exists for tests that dispatch a fixture driver at a host that does
+// not exist. Nothing outside a test calls it: the keeper's precheck is always a child of its own
+// executable.
+func StubPrecheck(t TestingT, fn Precheck) {
+	t.Helper()
+	precheckStubMu.Lock()
+	prev := precheckStub
+	precheckStub = fn
+	precheckStubMu.Unlock()
+	t.Cleanup(func() {
+		precheckStubMu.Lock()
+		precheckStub = prev
+		precheckStubMu.Unlock()
+	})
+}
+
+// precheckOr returns the test stub when one is set, otherwise fallback.
 func precheckOr(fallback Precheck) Precheck {
-	if PrecheckFunc != nil {
-		return PrecheckFunc
+	precheckStubMu.RLock()
+	stub := precheckStub
+	precheckStubMu.RUnlock()
+	if stub != nil {
+		return stub
 	}
 	return fallback
 }
