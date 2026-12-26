@@ -108,7 +108,7 @@ without the flag.
 |---|---|
 | `url` | one absolute `http` or `https` URL, at most 2048 bytes, under the web address rule (R-63) |
 | `start` | byte offset to continue from after a truncated answer; default 0 |
-| `max_bytes` | most bytes to return; the project's `bytes_per_read` is the ceiling |
+| `max_bytes` | most bytes of text to return in this call; the read ceilings of the project the server serves bound it (`bytes_per_read` and `tokens_per_read`, the same as for `tided_read`) |
 
 There is no argument for a method, a header, a body, a driver, a render setting or a framing mode.
 
@@ -118,20 +118,27 @@ There is no argument for a method, a header, a body, a driver, a render setting 
    `outcome = failed_config`, `reason = invalid_request`, `next = fix_config`, and is not echoed.
 2. With `-fetch-allow`, check the host against the list. A host outside it is answered
    `refused = fetch_host_not_allowed` and nothing is requested.
-3. Look for the page in the scratch project (§3.4). A stored copy answers when the call continues
+3. Check the read budget of the project the server serves. The scratch project has no budget
+   of its own: a fetched page is read for the served project, under its `[budget]`. When the
+   harness has spent that project's `tokens_per_day`, no text could be returned, so the answer
+   is `refused = tokens_per_day` and nothing is fetched or counted. The same check ends a
+   continued read.
+4. Look for the page in the scratch project (§3.4). A stored copy answers when the call continues
    it (`start > 0`), or when it was fetched within `-fetch-ttl`. Such an answer has `cached = true`
    and costs no fetch.
-4. Take one fetch from the harness's daily count (`-fetch-per-day`, default 200). At the ceiling
-   the answer is `refused = fetches_per_day`.
-5. Wait for the origin's turn. Calls to one origin run one at a time and are spaced by the larger
+5. Take one fetch from the harness's daily count (`-fetch-per-day`, default 200). At the ceiling
+   the answer is `refused = fetches_per_day`. A day count that is there and cannot be read is
+   answered `refused = fetch_count_unavailable`, and its file is left as it is: a ceiling that
+   started again whenever its file was damaged would not be one.
+6. Wait for the origin's turn. Calls to one origin run one at a time and are spaced by the larger
    of 250 ms and the `Crawl-delay` the origin's `robots.txt` last gave. A wait above 10 s is
-   answered `refused = origin_busy` with `retry_after_s`, and the count from step 4 is given back.
-6. Fetch. Without a host list this is the `-auto` flow of M2.10: the HTTP fetch and, when the
+   answered `refused = origin_busy` with `retry_after_s`, and the count from step 5 is given back.
+7. Fetch. Without a host list this is the `-auto` flow of M2.10: the HTTP fetch and, when the
    escalation policy says so, one browser fetch and one probe, each in an isolated worker behind
    the `robots.txt` gate. `-fetch-graph FILE` supplies the `graphula/v1` graph, as `-graph` does
    for `tided fetch -auto`. With a host list it is one built-in HTTP fetch carrying the list
    (below).
-7. A `fetched` result is stored in the scratch project, with its `robots_policy` when a
+8. A `fetched` result is stored in the scratch project, with its `robots_policy` when a
    `robots.txt` check was skipped (DR-011). A `304` confirms the stored copy. Every other outcome
    stores nothing.
 
@@ -144,7 +151,9 @@ and names a browser or an external driver is refused before any process starts, 
 can hold the rule. An invalid list stops the server at start. So does `-fetch-graph` together
 with `-fetch-allow`, since the listed fetch takes no escalation step, and a `-fetch-graph` file
 that fails the check `tided fetch -auto -graph` makes before any request (the file is read, the
-`graphula` binary is found and one sample evaluation runs).
+`graphula` binary is found and one sample evaluation runs). A `-fetch-allow` that is given with
+an empty value (a variable that was not set) also stops the server at start, with exit status 2:
+a server asked to contain the tool never starts with no list.
 
 **Answer.** Always DR-008 delimited framing, whatever `-framing` says for the read tools:
 
@@ -159,7 +168,7 @@ that fails the check `tided fetch -auto -graph` makes before any request (the fi
   | `driver` | what produced the content: `http`, `chrome`, or a driver slug |
   | `cached` | answered from the scratch project without a fetch |
   | `redirected` | the content came from a URL other than the one requested |
-  | `refused` | `fetch_host_not_allowed`, `fetches_per_day`, `origin_busy`, or `fetch_count_unavailable` when the day counter could not be read or written |
+  | `refused` | `fetch_host_not_allowed`, `tokens_per_day`, `fetches_per_day`, `origin_busy`, or `fetch_count_unavailable` when the day counter could not be read or written; every refusal but `origin_busy` has `next = stop` |
   | `fetches_today`, `fetches_per_day` | the harness's count and ceiling |
   | `more`, `next_start` | text follows the slice returned, and the offset to pass as `start` to read it |
   | `stored` | `unreadable` when the stored copy was removed between the fetch and the read; the caller fetches again |
@@ -376,7 +385,8 @@ line the installer does not accept.
 
 `internal/budget` adds a `fetches` field to the per-harness day file and one function,
 `TakeFetch(harness, now, limit)`, which increments the count under the existing lock when it is
-below the limit and reports the count either way, and `GiveBackFetch` for step 5 of §3.3. The
+below the limit and reports the count either way, and `GiveBackFetch` for step 6 of §3.3. A day file that is there and does not read or parse is an
+error to both, so the count is never taken as zero. The
 harness name is the MCP client's declared name, the identity the read budget already uses.
 
 ## 4. Compatibility
