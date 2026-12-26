@@ -115,9 +115,10 @@ func NewClient() *Client {
 }
 
 // NewWorkerClient is NewClient for an isolated worker process: it applies the operator's
-// TIDED_ROBOTS_OPT_OUT list, the one place that list changes what a fetch does. Only worker
-// entry points call it, because a worker's result is the one that carries the robots_policy mark
-// back to the keeper. An invalid value is an error and no client is returned.
+// TIDED_ROBOTS_OPT_OUT list. Only worker entry points call it, because a worker's result is the
+// one that carries the robots_policy mark back to the keeper. The one other reader of the list is
+// the keeper's gate in front of a binary that is not its own worker (gate.go). An invalid value is
+// an error and no client is returned.
 func NewWorkerClient() (*Client, error) {
 	optOut, err := RobotsOptOutFromEnv()
 	if err != nil {
