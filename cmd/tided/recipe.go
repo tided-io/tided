@@ -228,6 +228,16 @@ func runFetchWithRecipeEscalation(
 	}
 
 	resp, err := primaryFn(ctx, wreq)
+	// Each attempt runs in its own process, so the gap between them is kept here: the default
+	// host interval, or the Crawl-delay an attempt reported when that is longer.
+	lastAttempt := time.Now()
+	gap := fetch.DefaultMinInterval
+	widen := func(r fetch.WorkerResponse) {
+		if d := time.Duration(r.CrawlDelayMS) * time.Millisecond; d > gap {
+			gap = d
+		}
+	}
+	widen(resp)
 	if err == nil && !resp.NotModified && overCeiling(resp, maxBytes) {
 		err = overCeilingError(m.Source, maxBytes)
 	}
@@ -283,7 +293,14 @@ func runFetchWithRecipeEscalation(
 		if cerr != nil {
 			continue
 		}
+		if wait := gap - autoSince(lastAttempt); wait > 0 {
+			if autoSleep(ctx, wait) != nil {
+				break
+			}
+		}
 		candResp, retryErr := retryFn(ctx, candReq)
+		lastAttempt = time.Now()
+		widen(candResp)
 		if retryErr != nil {
 			continue
 		}

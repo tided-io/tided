@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/store"
@@ -155,5 +156,22 @@ func TestRecipeRemembersAPageThatRendersTheSame(t *testing.T) {
 	})
 	if err != nil || recipe == nil || recipe.Criteria.Origin == originRenderChecked {
 		t.Fatalf("unsettled render: err=%v recipe=%+v", err, recipe)
+	}
+}
+
+func TestRecipeEscalationKeepsTheOriginInterval(t *testing.T) {
+	plain := func() (fetch.WorkerResponse, error) {
+		r := shell()
+		r.CrawlDelayMS = 3000
+		return r, nil
+	}
+	rendered := func(string) (fetch.WorkerResponse, error) { return page(strings.Repeat("Rendered. ", 40)), nil }
+	_, _, err, run := runEscalation(t, keptPage("cdp"), store.State{}, 0, plain, rendered)
+	if err != nil || len(run.fx.waits) != 1 || run.fx.waits[0] != 3*time.Second {
+		t.Fatalf("crawl-delay 3s: err=%v waits=%v, want one wait of 3s before the fallback", err, run.fx.waits)
+	}
+	_, _, err, run = runEscalation(t, keptPage("cdp"), store.State{}, 0, func() (fetch.WorkerResponse, error) { return shell(), nil }, rendered)
+	if err != nil || len(run.fx.waits) != 1 || run.fx.waits[0] != fetch.DefaultMinInterval {
+		t.Fatalf("default interval: err=%v waits=%v", err, run.fx.waits)
 	}
 }
