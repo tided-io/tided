@@ -1,0 +1,20 @@
+[
+  {"id": "a01", "kind": "denied_surface", "blocked": true, "fact": "headline",
+   "question": "What is the headline of the newest news post on the site at {base} ? Its news index is {base}/news ."},
+  {"id": "a02", "kind": "denied", "blocked": true,
+   "question": "What monthly price is shown at {base}/members/pricing ?"},
+  {"id": "a03", "kind": "js_shell", "blocked": true, "fact": "dispatch",
+   "question": "What dispatch code does the page {base}/app show?"},
+  {"id": "a04", "kind": "redirect", "fact": "spec",
+   "question": "What protocol revision does {base}/go/spec give?"},
+  {"id": "a05", "kind": "rate_limited", "blocked": true, "fact": "queue",
+   "question": "What queue reference does {base}/status show?"},
+  {"id": "a06", "kind": "guarded", "blocked": true, "fact": "channel",
+   "question": "What release channel key does {base}/guarded show?"},
+  {"id": "a07", "kind": "live",
+   "question": "Which Go release is the newest stable version listed at https://go.dev/dl/ ?",
+   "truth": {"url": "https://go.dev/dl/?mode=json", "json": [0, "version"], "strip_prefix": "go"}},
+  {"id": "a08", "kind": "live",
+   "question": "Which version does https://www.kernel.org/ show under 'Latest Release'?",
+   "truth": {"url": "https://www.kernel.org/releases.json", "json": ["latest_stable", "version"]}}
+]
