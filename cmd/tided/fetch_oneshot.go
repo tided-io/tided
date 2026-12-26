@@ -45,7 +45,9 @@ func runFetchOneShot(args []string, stdout, stderr io.Writer) error {
 	viewport := fs.String("viewport", "", "browser viewport W,H for screenshot/CDP/Playwright drivers (default 1440,900)")
 	fullPage := fs.Bool("full-page", false, "capture full scrollable page PNG when supported by the driver (sets TIDED_FULL_PAGE=1)")
 	waitSelector := fs.String("wait-selector", "", "CSS selector to wait for before capture when supported by the driver")
-	asJSON := fs.Bool("json", false, "emit WorkerResponse metadata/files JSON on stdout")
+	asJSON := fs.Bool("json", false, "emit the typed result (outcome, status, reason, next, files) as JSON on stdout")
+	auto := fs.Bool("auto", false, "fetch over HTTP, then let the escalation policy choose one next step (browser driver, probe)")
+	graphPath := fs.String("graph", "", "graphula/v1 escalation graph for -auto (default: the graph compiled into tided)")
 
 	// Allow flags either before or after the URL positional argument.
 	var targetURL string
@@ -176,9 +178,44 @@ func runFetchOneShot(args []string, stdout, stderr io.Writer) error {
 		Headers:      resolvedHeaders,
 	}
 
-	resp, err := runFetchWorker(context.Background(), req)
-	if err != nil {
-		return err
+	var result fetchResult
+	var runErr error
+	if *auto {
+		if req.Driver != "" || req.Render || effCapture != "" || len(tools) > 0 || req.Reader != "" || strings.TrimSpace(*screenshotOut) != "" {
+			return fmt.Errorf("-auto chooses the driver itself: use it without -driver, -render, -capture, -tools, -reader or -screenshot-out")
+		}
+		result, runErr = runFetchAuto(context.Background(), req, strings.TrimSpace(*graphPath))
+		if result.Outcome == "" && runErr != nil {
+			return runErr
+		}
+		if !*asJSON {
+			printHops(stderr, result.Hops)
+		}
+	} else {
+		if strings.TrimSpace(*graphPath) != "" {
+			return fmt.Errorf("-graph applies to -auto")
+		}
+		workerResp, werr := runFetchWorker(context.Background(), req)
+		result, runErr = resultForSingleFetch(req, workerResp, werr), werr
+	}
+	if runErr != nil {
+		// A failed fetch still answers as data: the typed object on stdout with -json, one typed
+		// line on stderr otherwise. The exit status stays non-zero.
+		if *asJSON {
+			enc := json.NewEncoder(stdout)
+			enc.SetEscapeHTML(false)
+			enc.SetIndent("", "  ")
+			if eerr := enc.Encode(result); eerr != nil {
+				return eerr
+			}
+		} else {
+			fmt.Fprintln(stderr, "fetch:", typedLine(result))
+		}
+		return runErr
+	}
+	resp := result.WorkerResponse
+	if !*asJSON && result.Next != "done" {
+		fmt.Fprintln(stderr, "fetch:", typedLine(result))
 	}
 
 	// Write PNG file if requested via -screenshot-out.
@@ -254,7 +291,7 @@ func runFetchOneShot(args []string, stdout, stderr io.Writer) error {
 		enc := json.NewEncoder(stdout)
 		enc.SetEscapeHTML(false)
 		enc.SetIndent("", "  ")
-		return enc.Encode(resp)
+		return enc.Encode(result)
 	}
 
 	// Default stdout: emit index text/JSON (unless user only asked for a standalone screenshot file).

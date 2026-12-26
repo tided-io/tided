@@ -31,6 +31,7 @@ const usage = `tided — TIDED keeper CLI and MCP server
   tided add <url> [-project P] [-name N] [-schedule 1h] [-shape S] [-parsers LIST] [-driver D] [-render] [-render-wait D] [-capture snapshot|package|screenshot] [-tools LIST] [-host-interval D] [-max-pages N]  declare a module and fetch it once
   tided fetch [-project P] [-force] [-concurrency N] [-shard i/N] [-quiet]   fetch every module whose schedule is due
   tided fetch <url> [-driver D] [-shape S] [-render-wait D] [-capture M] [-tools LIST] [-screenshot-out FILE.png] [-full-page] [-viewport W,H] [-wait-selector CSS] [-out PATH] [-json]  one-shot isolated fetch or PNG snapshot without declaring a module
+  tided fetch <url> -auto [-graph FILE] [-json]                           one-shot fetch that takes the one next step the escalation policy names (browser driver, probe)
   tided daemon [-project P] [-tick 10s]                                      keep fetching on schedule until stopped
   tided status [-project P] [-json]                                          modules, last fetch, fresh or stale, versions
   tided read <module> [-project P] [-path P] [-version N | -as-of RFC3339] [-start 0] [-max-bytes N] [-harness H]  the envelope for a bounded slice, under the project's budget

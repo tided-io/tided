@@ -1,0 +1,375 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tided-io/tided/internal/discover"
+	"github.com/tided-io/tided/internal/fetch"
+	"github.com/tided-io/tided/internal/policy"
+	"github.com/tided-io/tided/internal/store"
+)
+
+// autoFixture replaces the worker, the probe and the installed-driver list for one test and
+// records what -auto asked of each.
+type autoFixture struct {
+	fetches []fetch.WorkerRequest
+	probes  int
+	waits   []time.Duration
+}
+
+func page(text string) fetch.WorkerResponse {
+	return fetch.WorkerResponse{
+		Files:       []fetch.WorkerFile{{Path: store.Path, Content: []byte(text), MIMEType: "text/plain"}},
+		ContentType: "text/plain",
+		Outcome:     fetch.OutcomeFetched,
+		Status:      200,
+		Signals:     &fetch.Signals{SourceContentType: "text/html", HTML: &fetch.HTMLSignals{VisibleTextBytes: len(text), LinkCount: 4}},
+	}
+}
+
+func shell() fetch.WorkerResponse {
+	return fetch.WorkerResponse{
+		Files:       []fetch.WorkerFile{{Path: store.Path, Content: []byte(""), MIMEType: "text/plain"}},
+		ContentType: "text/plain",
+		Outcome:     fetch.OutcomeIncomplete,
+		Reason:      fetch.ReasonThinShell,
+		Status:      200,
+		Signals:     &fetch.Signals{SourceContentType: "text/html", HTML: &fetch.HTMLSignals{ScriptCount: 3}},
+	}
+}
+
+func refusal(status int) (fetch.WorkerResponse, error) {
+	class, reason := fetch.StatusClass(status)
+	return fetch.WorkerResponse{}, fetch.ErrorFromResponse(fetch.WorkerResponse{
+		Error:   fmt.Sprintf("https://example.org/x: status %d", status),
+		Outcome: class, Reason: reason, Status: status,
+	})
+}
+
+func installAutoFixture(t *testing.T, drivers []string, worker func(fetch.WorkerRequest) (fetch.WorkerResponse, error), probe func() (discover.Report, error)) *autoFixture {
+	t.Helper()
+	t.Setenv("TIDED_GRAPHULA_BIN", "none")
+	fx := &autoFixture{}
+	origWorker, origProbe, origDrivers := runFetchWorker, runDiscoverWorker, availableBrowserDrivers
+	origSleep, origSince := autoSleep, autoSince
+	t.Cleanup(func() {
+		runFetchWorker, runDiscoverWorker, availableBrowserDrivers = origWorker, origProbe, origDrivers
+		autoSleep, autoSince = origSleep, origSince
+	})
+	// No time passes between hops unless a test says so: every gap is waited out in full.
+	autoSince = func(time.Time) time.Duration { return 0 }
+	autoSleep = func(_ context.Context, d time.Duration) error {
+		fx.waits = append(fx.waits, d)
+		return nil
+	}
+	runFetchWorker = func(_ context.Context, req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		fx.fetches = append(fx.fetches, req)
+		return worker(req)
+	}
+	runDiscoverWorker = func(_ context.Context, req discover.Request) (discover.Report, error) {
+		fx.probes++
+		if req.Mode != discover.ModeProbe || len(req.SeedURLs) != 1 {
+			t.Errorf("auto asked discovery for %+v, want one probe of one URL", req)
+		}
+		if probe == nil {
+			t.Errorf("auto probed when the decision did not need the probe")
+			return discover.Report{}, errors.New("unexpected probe")
+		}
+		return probe()
+	}
+	availableBrowserDrivers = func() []string { return append([]string{}, drivers...) }
+	return fx
+}
+
+func runAutoJSON(t *testing.T, args ...string) (fetchResult, error, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	err := runFetchOneShot(args, &stdout, &stderr)
+	var res fetchResult
+	if stdout.Len() > 0 {
+		if jerr := json.Unmarshal(stdout.Bytes(), &res); jerr != nil {
+			t.Fatalf("stdout is not one JSON object: %v\n%s", jerr, stdout.String())
+		}
+	}
+	return res, err, stderr.String()
+}
+
+func hopSteps(hops []fetchHop) string {
+	var parts []string
+	for _, h := range hops {
+		switch h.Step {
+		case "fetch":
+			parts = append(parts, "fetch:"+h.Driver+":"+h.Outcome)
+		case "decide":
+			parts = append(parts, "decide:"+h.Action+h.Missing)
+		default:
+			parts = append(parts, h.Step)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func TestFetchAutoCleanPageIsOneRequest(t *testing.T) {
+	fx := installAutoFixture(t, []string{"chrome"}, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return page("A full page of kept text."), nil
+	}, nil)
+	res, err, _ := runAutoJSON(t, "https://example.org/x", "-auto", "-json")
+	if err != nil || res.Outcome != fetch.OutcomeFetched || res.Next != policy.NextDone || res.Driver != "http" {
+		t.Fatalf("clean page: err=%v result=%+v", err, res)
+	}
+	if len(fx.fetches) != 1 || fx.probes != 0 || hopSteps(res.Hops) != "fetch:http:fetched" {
+		t.Fatalf("clean page: fetches=%d probes=%d hops=%q", len(fx.fetches), fx.probes, hopSteps(res.Hops))
+	}
+}
+
+func TestFetchAutoShellGetsOneBrowserFetch(t *testing.T) {
+	fx := installAutoFixture(t, []string{"cdp", "playwright"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		if req.Driver == "cdp" {
+			return page(strings.Repeat("Rendered fares table. ", 30)), nil
+		}
+		return shell(), nil
+	}, nil)
+	res, err, _ := runAutoJSON(t, "https://example.org/app", "-auto", "-json")
+	if err != nil || res.Outcome != fetch.OutcomeFetched || res.Driver != "cdp" || res.Next != policy.NextDone {
+		t.Fatalf("shell: err=%v outcome=%q driver=%q next=%q", err, res.Outcome, res.Driver, res.Next)
+	}
+	if got := hopSteps(res.Hops); got != "fetch:http:incomplete decide:escalate_browser_driver fetch:cdp:fetched decide:adopt_page" {
+		t.Fatalf("shell hops = %q", got)
+	}
+	if len(fx.fetches) != 2 || fx.fetches[1].Driver != "cdp" || fx.fetches[1].Render || fx.probes != 0 {
+		t.Fatalf("shell: fetches=%+v probes=%d", fx.fetches, fx.probes)
+	}
+	for _, h := range res.Hops {
+		if h.Step == "decide" && h.By != policy.DecidedByTable {
+			t.Fatalf("with no graphula binary the table decides; hop says by=%q", h.By)
+		}
+	}
+}
+
+func TestFetchAutoForbiddenTriesBrowserOnceThenReportsRefusal(t *testing.T) {
+	fx := installAutoFixture(t, []string{"chrome", "cdp"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return refusal(403)
+	}, func() (discover.Report, error) {
+		return discover.Report{Robots: discover.RobotsSummary{Outcome: fetch.RobotsOutcomeExplicitAllow, Allowed: true}}, nil
+	})
+	res, err, _ := runAutoJSON(t, "https://example.org/x", "-auto", "-json")
+	var fe *fetch.FetchError
+	if !errors.As(err, &fe) || fe.Reason != fetch.ReasonForbidden {
+		t.Fatalf("a refused page must return the typed refusal: %v", err)
+	}
+	if res.Outcome != fetch.OutcomeFailedPermanent || res.Reason != fetch.ReasonForbidden || res.Status != 403 || res.Driver != "http" {
+		t.Fatalf("refused: %+v", res.WorkerResponse)
+	}
+	// One browser attempt, with the built-in driver, then the probe; the second installed driver
+	// is not tried.
+	if len(fx.fetches) != 2 || fx.fetches[1].Driver != "chrome" || !fx.fetches[1].Render || fx.probes != 1 {
+		t.Fatalf("refused: fetches=%+v probes=%d", fx.fetches, fx.probes)
+	}
+	if res.Next != policy.NextStop {
+		t.Fatalf("refused twice with nothing found: next=%q", res.Next)
+	}
+	if got := hopSteps(res.Hops); got != "fetch:http:failed_permanent decide:escalate_browser_driver fetch:chrome:failed_permanent decide:feed_count probe decide:stop_refused" {
+		t.Fatalf("refused hops = %q", got)
+	}
+	if len(res.Files) != 0 {
+		t.Fatalf("a refused fetch returned %d file(s)", len(res.Files))
+	}
+}
+
+func TestFetchAutoWithoutBrowserProbesForAFeed(t *testing.T) {
+	fx := installAutoFixture(t, nil, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return shell(), nil
+	}, func() (discover.Report, error) {
+		return discover.Report{
+			Robots: discover.RobotsSummary{Outcome: fetch.RobotsOutcomeExplicitAllow, Allowed: true, Sitemaps: []string{"https://example.org/sitemap.xml"}},
+			Candidates: []discover.Candidate{
+				{URL: "https://example.org/feed.xml", Kind: "feed", RecommendedShape: "feed"},
+				{URL: "https://example.org/about", Kind: "page", RecommendedShape: "page"},
+			},
+		}, nil
+	})
+	res, err, _ := runAutoJSON(t, "https://example.org/app", "-auto", "-json")
+	if err != nil {
+		t.Fatalf("an incomplete page is still a result: %v", err)
+	}
+	if res.Outcome != fetch.OutcomeIncomplete || res.Reason != fetch.ReasonThinShell || res.Next != policy.NextDiscoverSurface {
+		t.Fatalf("no browser: outcome=%q reason=%q next=%q", res.Outcome, res.Reason, res.Next)
+	}
+	if got := hopSteps(res.Hops); got != "fetch:http:incomplete decide:feed_count probe decide:adopt_feed" {
+		t.Fatalf("no browser hops = %q", got)
+	}
+	if len(res.Candidates) != 2 || res.Candidates[0].URL != "https://example.org/feed.xml" || res.Candidates[1].Kind != "sitemap" ||
+		res.Candidates[1].URL != "https://example.org/sitemap.xml" || !strings.Contains(res.NextCommand, "discover -mode surface 'https://example.org/app'") {
+		t.Fatalf("candidates=%+v next_command=%q", res.Candidates, res.NextCommand)
+	}
+	if len(fx.fetches) != 1 || fx.probes != 1 {
+		t.Fatalf("no browser: fetches=%d probes=%d", len(fx.fetches), fx.probes)
+	}
+}
+
+func TestFetchAutoPacesHopsByCrawlDelay(t *testing.T) {
+	// Default gap: the host interval between the HTTP fetch and the browser fetch.
+	fx := installAutoFixture(t, []string{"cdp"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		if req.Driver == "cdp" {
+			return page(strings.Repeat("Rendered. ", 40)), nil
+		}
+		return shell(), nil
+	}, nil)
+	if _, err, _ := runAutoJSON(t, "https://example.org/app", "-auto", "-json"); err != nil {
+		t.Fatal(err)
+	}
+	if len(fx.waits) != 1 || fx.waits[0] != fetch.DefaultMinInterval {
+		t.Fatalf("default pacing waits = %v, want one wait of %s", fx.waits, fetch.DefaultMinInterval)
+	}
+
+	// The site's Crawl-delay, reported by the first fetch, sets the gap before every later hop.
+	fx = installAutoFixture(t, []string{"cdp"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		r := shell()
+		r.CrawlDelayMS = 4000
+		return r, nil
+	}, func() (discover.Report, error) {
+		return discover.Report{Robots: discover.RobotsSummary{Outcome: fetch.RobotsOutcomeExplicitAllow, Allowed: true}}, nil
+	})
+	if _, err, _ := runAutoJSON(t, "https://example.org/app", "-auto", "-json"); err != nil {
+		t.Fatal(err)
+	}
+	if len(fx.waits) != 2 || fx.waits[0] != 4*time.Second || fx.waits[1] != 4*time.Second {
+		t.Fatalf("crawl-delay pacing waits = %v, want two waits of 4s (browser fetch, probe)", fx.waits)
+	}
+
+	// A clean page makes one request and waits for nothing.
+	fx = installAutoFixture(t, []string{"cdp"}, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return page("A full page of kept text."), nil
+	}, nil)
+	if _, err, _ := runAutoJSON(t, "https://example.org/x", "-auto", "-json"); err != nil || len(fx.waits) != 0 {
+		t.Fatalf("clean page: err=%v waits=%v", err, fx.waits)
+	}
+}
+
+func TestFetchAutoStopsWithoutExtraRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		reason string
+		next   string
+		hops   string
+	}{
+		{"404", 404, fetch.ReasonNotFound, policy.NextRelocate, "fetch:http:failed_permanent decide:run_relocate"},
+		{"429", 429, fetch.ReasonRateLimited, policy.NextWait, "fetch:http:failed_retryable decide:backoff_retry"},
+		{"503", 503, fetch.ReasonServerError, policy.NextRetry, "fetch:http:failed_retryable decide:backoff_retry"},
+		{"401", 401, fetch.ReasonAuthRequired, policy.NextStop, "fetch:http:failed_permanent decide:stop_refused"},
+	} {
+		fx := installAutoFixture(t, []string{"chrome"}, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+			return refusal(tc.status)
+		}, nil)
+		res, err, _ := runAutoJSON(t, "https://example.org/x", "-auto", "-json")
+		if err == nil || res.Reason != tc.reason || res.Next != tc.next || hopSteps(res.Hops) != tc.hops {
+			t.Fatalf("%s: err=%v reason=%q next=%q hops=%q", tc.name, err, res.Reason, res.Next, hopSteps(res.Hops))
+		}
+		if len(fx.fetches) != 1 || fx.probes != 0 {
+			t.Fatalf("%s: fetches=%d probes=%d, want one request and no probe", tc.name, len(fx.fetches), fx.probes)
+		}
+	}
+
+	// A robots refusal ends the run: no browser, no probe.
+	fx := installAutoFixture(t, []string{"chrome"}, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return fetch.WorkerResponse{}, fetch.ErrorFromResponse(fetch.WorkerResponse{
+			Error: "https://example.org/private/x: disallowed by robots.txt", Outcome: fetch.OutcomeFailedPermanent, Reason: fetch.ReasonRobotsDisallow,
+		})
+	}, nil)
+	res, err, _ := runAutoJSON(t, "https://example.org/private/x", "-auto", "-json")
+	if err == nil || res.Next != policy.NextStop || len(fx.fetches) != 1 || fx.probes != 0 || hopSteps(res.Hops) != "fetch:http:failed_permanent decide:stop_robots_disallow" {
+		t.Fatalf("robots: err=%v next=%q fetches=%d probes=%d hops=%q", err, res.Next, len(fx.fetches), fx.probes, hopSteps(res.Hops))
+	}
+}
+
+func TestFetchAutoKeepsHTTPResultWhenBrowserAddsNothing(t *testing.T) {
+	installAutoFixture(t, []string{"chrome"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return shell(), nil
+	}, func() (discover.Report, error) {
+		return discover.Report{Robots: discover.RobotsSummary{Outcome: fetch.RobotsOutcomeAbsent, Allowed: true}}, nil
+	})
+	res, err, _ := runAutoJSON(t, "https://example.org/app", "-auto", "-json")
+	if err != nil || res.Driver != "http" || res.Outcome != fetch.OutcomeIncomplete || res.Next != policy.NextStop {
+		t.Fatalf("browser added nothing: err=%v driver=%q outcome=%q next=%q hops=%q", err, res.Driver, res.Outcome, res.Next, hopSteps(res.Hops))
+	}
+}
+
+func TestFetchAutoRefusesConflictingFlagsAndUnusableGraph(t *testing.T) {
+	installAutoFixture(t, nil, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return shell(), nil
+	}, nil)
+	for _, args := range [][]string{
+		{"https://example.org/x", "-auto", "-driver", "cdp"},
+		{"https://example.org/x", "-auto", "-render"},
+		{"https://example.org/x", "-auto", "-capture", "package"},
+		{"https://example.org/x", "-auto", "-reader", "pdf"},
+	} {
+		if _, err, _ := runAutoJSON(t, args...); err == nil || !strings.Contains(err.Error(), "-auto chooses the driver itself") {
+			t.Fatalf("%v: err = %v", args, err)
+		}
+	}
+	if _, err, _ := runAutoJSON(t, "https://example.org/x", "-graph", "x.json"); err == nil || !strings.Contains(err.Error(), "-graph applies to -auto") {
+		t.Fatalf("-graph without -auto: err = %v", err)
+	}
+	// A graph the operator named is never replaced by the built-in table.
+	if _, err, _ := runAutoJSON(t, "https://example.org/x", "-auto", "-json", "-graph", "custom.graphula.json"); !errors.Is(err, policy.ErrGraphulaNotInstalled) {
+		t.Fatalf("named graph without a graphula binary: err = %v", err)
+	}
+}
+
+func TestFetchJSONTypesAFailedSingleFetch(t *testing.T) {
+	installAutoFixture(t, []string{"chrome"}, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return fetch.WorkerResponse{}, fetch.ErrorFromResponse(fetch.WorkerResponse{
+			Error: "https://example.org/x: status 429", Outcome: fetch.OutcomeFailedRetryable, Reason: fetch.ReasonRateLimited, Status: 429, RetryAfterS: 60,
+		})
+	}, nil)
+	res, err, _ := runAutoJSON(t, "https://example.org/x", "-json")
+	if err == nil || res.Outcome != fetch.OutcomeFailedRetryable || res.Reason != fetch.ReasonRateLimited || res.Status != 429 || res.RetryAfterS != 60 || res.Next != policy.NextWait || len(res.Hops) != 0 {
+		t.Fatalf("typed failure: err=%v result=%+v", err, res)
+	}
+
+	// Without -json the same answer is one typed line on stderr and nothing on stdout.
+	var stdout, stderr bytes.Buffer
+	if err := runFetchOneShot([]string{"https://example.org/x"}, &stdout, &stderr); err == nil {
+		t.Fatal("expected the fetch error")
+	}
+	if stdout.Len() != 0 || !strings.Contains(stderr.String(), "outcome=failed_retryable reason=rate_limited status=429 retry_after_s=60 next=wait") {
+		t.Fatalf("stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+}
+
+func TestFetchJSONSuggestsTheNextStepForAShell(t *testing.T) {
+	installAutoFixture(t, []string{"chrome"}, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return shell(), nil
+	}, nil)
+	res, err, _ := runAutoJSON(t, "https://example.org/it's", "-json")
+	if err != nil || res.Outcome != fetch.OutcomeIncomplete || res.Next != policy.NextRender {
+		t.Fatalf("shell: err=%v outcome=%q next=%q", err, res.Outcome, res.Next)
+	}
+	if want := `tided fetch 'https://example.org/it'\''s' -driver chrome -json`; res.NextCommand != want {
+		t.Fatalf("next_command = %q, want %q", res.NextCommand, want)
+	}
+
+	// A result a browser already produced does not point at another browser.
+	res, err, _ = runAutoJSON(t, "https://example.org/x", "-driver", "chrome", "-json")
+	if err != nil || res.Driver != "chrome" || res.Next == policy.NextRender || strings.HasPrefix(res.Next, policy.NextDriverPrefix) {
+		t.Fatalf("rendered shell: err=%v driver=%q next=%q", err, res.Driver, res.Next)
+	}
+
+	// A runner that reports no outcome (an older external driver) is still typed.
+	installAutoFixture(t, nil, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return fetch.WorkerResponse{Files: []fetch.WorkerFile{{Path: store.Path, Content: []byte("body text")}}}, nil
+	}, nil)
+	res, err, _ = runAutoJSON(t, "https://example.org/x", "-driver", "legacy", "-json")
+	if err != nil || res.Outcome != fetch.OutcomeFetched || res.Next != policy.NextDone || res.Driver != "legacy" {
+		t.Fatalf("legacy driver: err=%v outcome=%q next=%q driver=%q", err, res.Outcome, res.Next, res.Driver)
+	}
+}
