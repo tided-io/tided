@@ -21,6 +21,7 @@ import (
 	"github.com/tided-io/tided/internal/pagecomp"
 	"github.com/tided-io/tided/internal/reader"
 	"github.com/tided-io/tided/internal/store"
+	"github.com/tided-io/tided/internal/weburl"
 )
 
 const FileName = "tided.toml"
@@ -237,8 +238,8 @@ func Load(path string) (*Manifest, error) {
 				return nil, fmt.Errorf("news schedule must be positive")
 			}
 		case "page", "pages", "raw", "feed", "json", "links", "components":
-			if !strings.HasPrefix(mod.Source, "http://") && !strings.HasPrefix(mod.Source, "https://") {
-				return nil, fmt.Errorf("%s: module %q source %q: a %s module needs an http(s) source", path, mod.Name, mod.Source, mod.Shape)
+			if err := weburl.Check(mod.Source); err != nil {
+				return nil, fmt.Errorf("%s: module %q source %q: a %s module needs an http(s) source the keeper can parse: %w", path, mod.Name, mod.Source, mod.Shape, err)
 			}
 			if mod.HostInterval != "" {
 				d, err := time.ParseDuration(mod.HostInterval)

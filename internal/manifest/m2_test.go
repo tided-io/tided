@@ -111,3 +111,23 @@ func TestManifestM2ValidationErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestManifestRefusesWebSourcesTheKeeperCannotParse(t *testing.T) {
+	for _, src := range []string{
+		"https://@example.org/private/x",
+		"https://user:pw@example.org/private/x",
+		"https://example.org/private/x#%zz",
+		"https://exa%6dple.org/private/x",
+		"ftp://example.org/x",
+	} {
+		dir := t.TempDir()
+		body := "[project]\nname = \"p\"\n\n[[module]]\nname = \"m\"\nsource = \"" + src + "\"\nschedule = \"1h\"\nshape = \"page\"\ndriver = \"cdp\"\n"
+		if err := os.WriteFile(filepath.Join(dir, FileName), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Load(filepath.Join(dir, FileName))
+		if err == nil || !strings.Contains(err.Error(), "needs an http(s) source") {
+			t.Errorf("Load with source %q: err = %v, want a source refusal", src, err)
+		}
+	}
+}
