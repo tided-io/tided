@@ -82,10 +82,22 @@ single-document HTTP validators):
   "not_modified": false,
   "etag": "\"v1\"",
   "last_modified": "Mon, 30 Nov 2026 08:00:00 GMT",
+  "outcome": "fetched",
+  "status": 200,
   "error": ""
 }
 ```
 
+- `outcome`, `status`, `reason`, `retry_after_s` and `signals` say what happened as data
+  ([typed-fetch-results.md](typed-fetch-results.md)). `outcome` is one of `fetched`, `unchanged`,
+  `incomplete`, `failed_retryable`, `failed_permanent`, `failed_config`; `status` is the HTTP status
+  of the final response; `reason` is one value from the closed list in that document. All five are
+  optional for an external driver. A driver that reports a failure should send `status` when it
+  saw one: the keeper then classifies the failure exactly (a `404` is `not_found` and is never
+  retried along `fallback_drivers`). A failure with error text alone is read as
+  `failed_retryable` / `unclassified`.
+- `robots_policy`, `robots` and `crawl_delay_ms` are keeper facts. The keeper replaces whatever a
+  driver put in them.
 - `robots_policy` is set by the keeper, never by a driver: `"operator_opt_out"` when the operator's
   `TIDED_ROBOTS_OPT_OUT` list skipped the `robots.txt` check for this fetch, omitted otherwise. It is
   stored in `state.json` and shown by `tided status` and the read envelope.
@@ -126,4 +138,5 @@ single-document HTTP validators):
    started for a URL `robots.txt` disallows.
 2. Never access `$TIDED_HOME` or assume store layout; return all fetched payloads strictly on `stdout`.
 3. Fail closed on missing dependencies (e.g., `errored: no browser`), policy refusals, or oversized
-   responses — never return partial or silently downgraded payloads as success.
+   responses — never return partial or silently downgraded payloads as success. Report a refusal
+   as the site stated it (`error` plus `status`); the keeper decides what happens next.

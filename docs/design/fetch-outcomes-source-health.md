@@ -1,6 +1,9 @@
 # Fetch Outcome States and Source Health
 
-> Status: proposed (draft for maintainer discussion; nothing in this document is implemented).
+> Status: partly implemented. The wire vocabulary of §3.1 (`outcome`, `status`, `reason`,
+> `retry_after_s`) shipped in M2.10 as specified in
+> [typed-fetch-results.md](typed-fetch-results.md); the health record, the silence signal, the
+> manifest keys and the store changes in this document stay proposed.
 > Extends DESIGN.md §6.2 (read envelope), §6.3 (`tided status`) and §6.5 (store). Builds on the
 > worker wire contract in [pluggable-drivers.md](pluggable-drivers.md) and the discovery relocation
 > flow in [discovery.md](discovery.md). Request backoff and `Retry-After` handling are being proposed
