@@ -194,7 +194,9 @@ func parseIPv4Part(s string) (uint64, bool) {
 	switch {
 	case strings.HasPrefix(low, "0x"):
 		if len(low) < 3 {
-			return 0, false
+			// "0x" with no digits is 0 to the clients that read hexadecimal parts (WHATWG URL,
+			// IPv4 number parser), so 0x7f.0x.0x.1 is 127.0.0.1.
+			return 0, true
 		}
 		v, err := strconv.ParseUint(low[2:], 16, 64)
 		return v, err == nil
