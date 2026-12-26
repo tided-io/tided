@@ -40,7 +40,7 @@ const usage = `tided — TIDED keeper CLI and MCP server
   tided removals <module> [-project P] [-limit N] [-json]                    list paths/items dropped across versions (R-58)
   tided grep <module> <pattern> [-project P]                                 matching lines with the freshness line first
   tided sync [-once]                                                         apply the tided.toml found from here and fetch its modules once
-  tided mcp [-project P]                                                     serve the project over MCP on stdio
+  tided mcp [-project P] [-default-project P]                                serve the project over MCP on stdio (read-only)
   tided parse [-url URL] [-representation R] [-content-type CT] [-only LIST] [-jsonl] [FILE...]  extract tided.page-components/v1 offline
   tided discover [-mode probe|surface|relocate|dig] [-query Q -search brave|google|searxng|SLUG] [-emit-toml] [-features] [flags] [url...]  bounded source discovery, BYOK seed search, relocation recovery, and digging
   tided features [-project P] [-module M] [-graph PATH]                       export deterministic policy feature JSONL rows (null for unobserved)
@@ -65,6 +65,26 @@ func projectDefault() string {
 		return m.Project.Name
 	}
 	return filepath.Base(wd)
+}
+
+// mcpProject resolves the project `tided mcp` serves: -project when given, else the project of
+// the tided.toml found from dir upward, else -default-project when given, else dir's name. A
+// registration made once for a user therefore serves the repository the harness was opened in,
+// and a project of the operator's choice everywhere else (DR-012 item 7).
+func mcpProject(dir string, explicit bool, project, fallback string) (string, error) {
+	if explicit {
+		return project, nil
+	}
+	if m, err := manifest.LoadFrom(dir); err == nil {
+		return m.Project.Name, nil
+	}
+	if fallback = strings.TrimSpace(fallback); fallback != "" {
+		if err := store.ValidateIdent(fallback); err != nil {
+			return "", fmt.Errorf("-default-project: %w", err)
+		}
+		return fallback, nil
+	}
+	return filepath.Base(dir), nil
 }
 
 // applyManifest writes the manifest's modules into the store when one is found; silent when none.
@@ -713,9 +733,23 @@ func main() {
 		fmt.Printf("gc: removed %d unreferenced blobs\n", removed)
 	case "mcp":
 		framing := fs.String("framing", envelope.FramingDelimited, "DR-008 framing mode: delimited (default) or none")
+		defaultProject := fs.String("default-project", "", "project to serve when no tided.toml is found from the working directory upward")
 		_ = fs.Parse(args)
+		explicitProject := false
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "project" {
+				explicitProject = true
+			}
+		})
 		applyManifest()
-		if err := mcpserver.RunWithFraming(context.Background(), *project, *framing); err != nil {
+		wd, _ := os.Getwd()
+		serve, perr := mcpProject(wd, explicitProject, *project, *defaultProject)
+		if perr != nil {
+			fmt.Fprintln(os.Stderr, "mcp:", perr)
+			os.Exit(2)
+		}
+		opts := mcpserver.Options{Framing: *framing}
+		if err := mcpserver.RunWithOptions(context.Background(), serve, opts); err != nil {
 			fmt.Fprintln(os.Stderr, "mcp:", err)
 			os.Exit(1)
 		}
