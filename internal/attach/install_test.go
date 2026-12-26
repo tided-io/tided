@@ -153,7 +153,7 @@ func TestProjectInstallWritesItsOwnEntriesAndTakesThemOutAgain(t *testing.T) {
 	}
 }
 
-func TestCodexBlockSitsBetweenItsMarkers(t *testing.T) {
+func TestCodexInstallWritesItsOwnTableAndTakesItOutAgain(t *testing.T) {
 	o, out := options(t, "user")
 	o.Bin = `/opt/my "tools"/tided`
 	config := filepath.Join(o.Home, ".codex", "config.toml")
@@ -183,11 +183,11 @@ func TestCodexBlockSitsBetweenItsMarkers(t *testing.T) {
 		t.Fatalf("config.toml after uninstall:\n%q", read(t, config))
 	}
 
-	// A table of TIDED's name that the user wrote, a file that does not parse, and a project
-	// scope Codex does not have are each left alone.
+	// An entry of TIDED's name written without a table header, a file that does not parse, a
+	// value that is not a table, and a project scope Codex does not have are each left alone.
 	for name, content := range map[string]string{
-		"own table":   "[mcp_servers.tided]\ncommand = \"mine\"\n",
 		"dotted key":  "mcp_servers.tided.command = \"mine\"\n",
+		"inline":      "[mcp_servers]\ntided = { command = \"mine\" }\n",
 		"not TOML":    "model = \n[[[\n",
 		"not a table": "mcp_servers = 3\n",
 	} {

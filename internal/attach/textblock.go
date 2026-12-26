@@ -5,18 +5,15 @@ import (
 	"strings"
 )
 
-// A TOML or Markdown file is edited between two marker lines. Everything outside the markers is
-// the file's own and stays as it was.
+// An instruction file is edited between two marker lines. Everything outside the markers is the
+// file's own and stays as it was. The markers suit a file people write by hand; a file another
+// program rewrites (Codex's config.toml) is edited by its structure instead, in codextoml.go.
 
 // Markers are the two lines that fence TIDED's block in a text file.
 type Markers struct{ Begin, End string }
 
-var (
-	// TOMLMarkers fence the block in a TOML file.
-	TOMLMarkers = Markers{Begin: "# tided:begin", End: "# tided:end"}
-	// MarkdownMarkers fence the block in a Markdown instruction file.
-	MarkdownMarkers = Markers{Begin: "<!-- tided:begin -->", End: "<!-- tided:end -->"}
-)
+// MarkdownMarkers fence the block in a Markdown instruction file.
+var MarkdownMarkers = Markers{Begin: "<!-- tided:begin -->", End: "<!-- tided:end -->"}
 
 // blockRange finds the marker block in doc: the offsets of the begin line's first byte and of the
 // byte after the end line. A begin marker with no end after it, or two blocks, is a file the

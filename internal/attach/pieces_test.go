@@ -40,6 +40,9 @@ func TestSplitCommandReadsOneSimpleCommand(t *testing.T) {
 	}
 }
 
+// hashMarkers are a second marker style, for a file whose comments start with a hash.
+var hashMarkers = Markers{Begin: "# tided:begin", End: "# tided:end"}
+
 func TestMarkerBlockIsTheOnlyPartThatChanges(t *testing.T) {
 	body := "[mcp_servers.tided]\ncommand = \"tided\"\nargs = [\"mcp\"]"
 	for name, doc := range map[string]string{
@@ -48,19 +51,19 @@ func TestMarkerBlockIsTheOnlyPartThatChanges(t *testing.T) {
 		"no final line":    "model = \"x\"",
 		"CR LF":            "model = \"x\"\r\n[a]\r\nb = 1\r\n",
 	} {
-		out, changed, err := SetBlock([]byte(doc), TOMLMarkers, body)
+		out, changed, err := SetBlock([]byte(doc), hashMarkers, body)
 		if err != nil || !changed || !strings.HasPrefix(string(out), doc) {
 			t.Errorf("%s: changed=%v err=%v\n%q", name, changed, err, out)
 			continue
 		}
-		if again, changed, err := SetBlock(out, TOMLMarkers, body); err != nil || changed || string(again) != string(out) {
+		if again, changed, err := SetBlock(out, hashMarkers, body); err != nil || changed || string(again) != string(out) {
 			t.Errorf("%s: second run changed=%v err=%v", name, changed, err)
 		}
-		newer, changed, err := SetBlock(out, TOMLMarkers, strings.Replace(body, `"tided"`, `"/opt/tided"`, 1))
-		if err != nil || !changed || strings.Count(string(newer), TOMLMarkers.Begin) != 1 || !strings.Contains(string(newer), "/opt/tided") {
+		newer, changed, err := SetBlock(out, hashMarkers, strings.Replace(body, `"tided"`, `"/opt/tided"`, 1))
+		if err != nil || !changed || strings.Count(string(newer), hashMarkers.Begin) != 1 || !strings.Contains(string(newer), "/opt/tided") {
 			t.Errorf("%s: replace changed=%v err=%v\n%q", name, changed, err, newer)
 		}
-		back, changed, err := DeleteBlock(out, TOMLMarkers)
+		back, changed, err := DeleteBlock(out, hashMarkers)
 		want := doc
 		if doc != "" && !strings.HasSuffix(doc, "\n") {
 			want = doc + "\n" // the one line end the block needed stays
@@ -71,11 +74,11 @@ func TestMarkerBlockIsTheOnlyPartThatChanges(t *testing.T) {
 	}
 	// A block in the middle of a file is replaced where it is, and what follows it stays.
 	mid := "a = 1\n# tided:begin\nold = true\n# tided:end\n\n[tail]\nz = 2\n"
-	out, _, err := SetBlock([]byte(mid), TOMLMarkers, body)
+	out, _, err := SetBlock([]byte(mid), hashMarkers, body)
 	if err != nil || !strings.HasPrefix(string(out), "a = 1\n# tided:begin\n[mcp_servers.tided]") || !strings.HasSuffix(string(out), "# tided:end\n\n[tail]\nz = 2\n") {
 		t.Errorf("middle block: %v\n%q", err, out)
 	}
-	if back, _, err := DeleteBlock([]byte(mid), TOMLMarkers); err != nil || string(back) != "a = 1\n\n[tail]\nz = 2\n" {
+	if back, _, err := DeleteBlock([]byte(mid), hashMarkers); err != nil || string(back) != "a = 1\n\n[tail]\nz = 2\n" {
 		t.Errorf("middle delete: %v\n%q", err, back)
 	}
 	for name, doc := range map[string]string{
@@ -83,10 +86,10 @@ func TestMarkerBlockIsTheOnlyPartThatChanges(t *testing.T) {
 		"end with no begin": "x = 1\n# tided:end\n",
 		"two blocks":        "# tided:begin\n# tided:end\n# tided:begin\n# tided:end\n",
 	} {
-		if _, _, err := SetBlock([]byte(doc), TOMLMarkers, body); !errors.Is(err, errLeftAlone) {
+		if _, _, err := SetBlock([]byte(doc), hashMarkers, body); !errors.Is(err, errLeftAlone) {
 			t.Errorf("%s: set err = %v", name, err)
 		}
-		if _, _, err := DeleteBlock([]byte(doc), TOMLMarkers); !errors.Is(err, errLeftAlone) {
+		if _, _, err := DeleteBlock([]byte(doc), hashMarkers); !errors.Is(err, errLeftAlone) {
 			t.Errorf("%s: delete err = %v", name, err)
 		}
 	}
@@ -127,7 +130,7 @@ func TestDiffShowsTheEditAndNoNeighbour(t *testing.T) {
 		t.Errorf("diff of a replace:\n%s", d)
 	}
 	// A block added at the end of a file starts on the line after its last one.
-	toml, _, _ := SetBlock([]byte("a = 1\n"), TOMLMarkers, "b = 2")
+	toml, _, _ := SetBlock([]byte("a = 1\n"), hashMarkers, "b = 2")
 	if d := Diff([]byte("a = 1\n"), toml); d != "@@ line 2\n+ \n+ # tided:begin\n+ b = 2\n+ # tided:end\n" {
 		t.Errorf("diff of an appended block:\n%q", d)
 	}
