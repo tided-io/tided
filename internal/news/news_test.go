@@ -226,6 +226,32 @@ func TestNewsScopeRedirectAndRobots(t *testing.T) {
 	}
 }
 
+// A news source is read by the keeper's one rule for a web address: the robots.txt verdict is
+// taken on the path a server would route, and that path is the one requested.
+func TestNewsVerdictIsTakenOnThePathThatIsRequested(t *testing.T) {
+	f := newFixture(t)
+	f.edit(func() { f.robots = "User-agent: *\nDisallow: /private/\n" })
+	for _, path := range []string{
+		"/private/feed", "/open/../private/feed", "/open/%2e%2e/private/feed", "/open/.%2E/private/feed", "/./private/feed", "/%70rivate/feed",
+	} {
+		before := f.count("/private/feed")
+		_, err := Refresh(context.Background(), f.server.URL+path, Config{MinInterval: "1ms"}, MaxBodyBytes, nil)
+		if err == nil || !strings.Contains(err.Error(), "disallowed by robots.txt") {
+			t.Errorf("%s: err = %v, want a robots.txt refusal", path, err)
+		}
+		if f.count("/private/feed") != before || f.count(path) != 0 && path != "/private/feed" {
+			t.Errorf("%s: the disallowed path was requested", path)
+		}
+	}
+	// An allowed source written with dot segments is requested in its one spelling.
+	if _, err := Refresh(context.Background(), f.server.URL+"/private/../feed", Config{MinInterval: "1ms"}, MaxBodyBytes, nil); err != nil {
+		t.Fatalf("an allowed source spelled with dot segments: %v", err)
+	}
+	if f.count("/feed") == 0 || f.count("/private/../feed") != 0 {
+		t.Fatalf("requests: /feed=%d, as written=%d", f.count("/feed"), f.count("/private/../feed"))
+	}
+}
+
 func TestNewsFailuresAreAtomic(t *testing.T) {
 	for _, kind := range []string{"malformed-feed", "ambiguous", "short", "oversize", "robots", "rate", "corrupt"} {
 		t.Run(kind, func(t *testing.T) {

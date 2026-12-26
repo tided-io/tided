@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/tided-io/tided/internal/weburl"
 )
 
 // Config is the [module.news] table of a manifest and the news member of a stored module.
@@ -60,11 +62,13 @@ func (c Config) Validate(source string) error {
 	return nil
 }
 
-// WebURL parses a news source or origin: an absolute http(s) URL without credentials. The
+// WebURL parses a news source or origin: an absolute http(s) URL without credentials. It is read
+// by the keeper's one rule for a web address (internal/weburl), so the path the robots.txt verdict
+// is taken on is the path that is requested: "/open/../private/feed" is "/private/feed". The
 // fragment is dropped.
 func WebURL(raw string) (*url.URL, error) {
-	u, err := url.Parse(raw)
-	if err != nil || u == nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Opaque != "" {
+	u, err := weburl.Parse(raw)
+	if err != nil || u.Opaque != "" {
 		return nil, fmt.Errorf("news source must be an absolute http(s) URL without credentials")
 	}
 	u.Fragment = ""
