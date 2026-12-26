@@ -76,3 +76,27 @@ func TestParseRefusesAPortThatIsNotOne(t *testing.T) {
 		}
 	}
 }
+
+func TestASCIIHost(t *testing.T) {
+	for host, want := range map[string]bool{
+		"example.org":              true,
+		"xn--mnchen-3ya.de":        true,
+		"sub_domain.example.org":   true,
+		"127.0.0.1":                true,
+		"2001:db8::1":              true,
+		"":                         false,
+		"m\u00fcnchen.de":          false,
+		"\uff4cocalhost":           false,
+		"loc\u00adalhost":          false,
+		"\u2460\u2461\u2466.0.0.1": false,
+		"example.org\uff0e":        false,
+		"exa mple.org":             false,
+		"example.org/x":            false,
+		"user@example.org":         false,
+		"example%2eorg":            false,
+	} {
+		if got := ASCIIHost(host); got != want {
+			t.Errorf("ASCIIHost(%q) = %v, want %v", host, got, want)
+		}
+	}
+}

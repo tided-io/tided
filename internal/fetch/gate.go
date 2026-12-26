@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tided-io/tided/internal/netguard"
+	"github.com/tided-io/tided/internal/weburl"
 )
 
 // RobotsVerdict is the robots.txt answer for one source URL, returned by a precheck request.
@@ -390,6 +391,11 @@ func checkExternalSources(ctx context.Context, rawURLs []string, precheck Preche
 		u, perr := parseWebURL(raw)
 		if perr != nil {
 			return nil, failedConfig(ReasonInvalidRequest, fmt.Errorf("external driver source refused: %w", perr))
+		}
+		if !weburl.ASCIIHost(u.Hostname()) {
+			// The driver opens this URL itself. A host in another script is mapped to ASCII by
+			// each client's own table, so the host checked here would not be the host it reads.
+			return nil, failedConfig(ReasonInvalidRequest, fmt.Errorf("external driver source refused: %s: write the host in its ASCII (punycode) form", u.String()))
 		}
 		if err := netguard.ValidateHost(u.Hostname(), netguard.DefaultPolicy()); err != nil {
 			return nil, fmt.Errorf("%s: %w", u.String(), err)

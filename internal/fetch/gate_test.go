@@ -407,6 +407,41 @@ func TestInvalidOptOutFailsClosedForEveryDriver(t *testing.T) {
 // The opt-out changes what a fetch does in one place, a worker process. A client the keeper
 // builds in its own process (the corridor check, relocation recovery, the package-level client)
 // enforces robots.txt for every host whatever the variable holds.
+// A driver opens the URL it is given with its own client. The keeper hands it a host in ASCII
+// only, so a host that some client maps to loopback, to a metadata address or to an internal name
+// is refused whether or not the operator opted the host out of robots.txt.
+func TestGateRefusesHostsADriverWouldReadDifferently(t *testing.T) {
+	drv, logPath := recordingDriver(t)
+	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	for _, optOut := range []string{"", "*"} {
+		freshPacer(t)
+		calls := allowAllPrecheck(t)
+		t.Setenv(RobotsOptOutEnv, optOut)
+		for _, src := range []string{
+			"http://\u2460\u2461\u2466.0.0.1:8500/x",                                 // circled digits: 127.0.0.1 after mapping
+			"http://\uff11\uff16\uff19.\uff12\uff15\uff14.169.254/latest/meta-data/", // fullwidth digits
+			"http://\uff4cocalhost/x",                                                // fullwidth l
+			"http://loc\u00adalhost/x",                                               // soft hyphen
+			"http://db.\u24d8nternal/x",                                              // circled i
+			"http://169.254.169.254\uff0e/x",                                         // fullwidth full stop
+			"http://127.0.0.1\u3002/x",                                               // ideographic full stop
+			"http://0x7f.0x.0x.1/x",                                                  // a bare 0x is zero
+			"http://0x.0x.0x.0x/x",
+			"http://127.0.0.1/x",
+			"http://localhost./x",
+			"http://169.254.169.254:80/x",
+		} {
+			_, err := RunWorker(context.Background(), "", WorkerRequest{Source: src, Shape: "page", Driver: "gatedemo"})
+			if err == nil {
+				t.Errorf("opt-out %q: a driver was started for %q", optOut, src)
+			}
+		}
+		if n := driverStarts(t, logPath); n != 0 || calls.Load() != 0 {
+			t.Fatalf("opt-out %q: driver starts=%d prechecks=%d, want none", optOut, n, calls.Load())
+		}
+	}
+}
+
 // One origin has one pacing clock however its address is spelled.
 func TestGateKeysAnOriginOneWay(t *testing.T) {
 	for _, src := range []string{

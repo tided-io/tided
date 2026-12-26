@@ -74,6 +74,27 @@ func normalAuthority(scheme string, u *url.URL) (string, error) {
 	return name + ":" + strconv.FormatUint(n, 10), nil
 }
 
+// ASCIIHost reports whether host is written in ASCII letters, digits, hyphens, dots and
+// underscores, or is a bracketless IPv6 literal. A host in another script has more than one
+// spelling: clients map it to ASCII before they connect, each by its own table. A program that is
+// handed a URL to open, and that the keeper cannot watch connect, is given a host in this form
+// only, so the host the keeper checked is the host that program reads.
+func ASCIIHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	for i := 0; i < len(host); i++ {
+		c := host[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case c == '-', c == '.', c == '_', c == ':':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // Check reports why raw is not a web address the keeper fetches, or nil when it is one.
 func Check(raw string) error {
 	if strings.TrimSpace(raw) == "" {
