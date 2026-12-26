@@ -268,17 +268,8 @@ func fetchDueWithOptions(opts FetchOptions) error {
 						execFetch,
 					)
 					err = ferr
-					if err == nil && !resp.NotModified && modLimit > 0 {
-						if resp.RawBytes > modLimit {
-							err = fmt.Errorf("%s: body exceeds bytes_per_fetch limit (%d bytes)", m.Source, modLimit)
-						} else {
-							for _, f := range resp.Files {
-								if len(f.Content) > modLimit {
-									err = fmt.Errorf("%s: body exceeds bytes_per_fetch limit (%d bytes)", m.Source, modLimit)
-									break
-								}
-							}
-						}
+					if err == nil && !resp.NotModified && overCeiling(resp, modLimit) {
+						err = overCeilingError(m.Source, modLimit)
 					}
 					if err != nil {
 						store.RecordAttempt(m.Project, m.Name, err)

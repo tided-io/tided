@@ -88,6 +88,32 @@ func detectEscalationReason(m store.Module, effectiveDriver string, resp fetch.W
 	return "", false, false
 }
 
+// overCeiling reports whether a response is larger than the keeper's byte ceiling.
+func overCeiling(resp fetch.WorkerResponse, maxBytes int) bool {
+	if maxBytes <= 0 {
+		return false
+	}
+	if resp.RawBytes > maxBytes {
+		return true
+	}
+	for _, f := range resp.Files {
+		if len(f.Content) > maxBytes {
+			return true
+		}
+	}
+	return false
+}
+
+// overCeilingError is the keeper's own byte-ceiling refusal. It is typed, so no caller reads it
+// as a failure another driver could change.
+func overCeilingError(source string, maxBytes int) error {
+	return &fetch.FetchError{
+		Class:  fetch.OutcomeFailedConfig,
+		Reason: fetch.ReasonTooLarge,
+		Err:    fmt.Errorf("%s: body exceeds bytes_per_fetch limit (%d bytes)", source, maxBytes),
+	}
+}
+
 // shouldEscalateFetchError decides from the typed failure whether the next fallback driver is
 // tried. A different driver cannot change a missing resource, a refusal the source or the operator
 // stated, or a local limit, so those end the attempt.
@@ -188,17 +214,8 @@ func runFetchWithRecipeEscalation(
 	}
 
 	resp, err := primaryFn(ctx, wreq)
-	if err == nil && !resp.NotModified && maxBytes > 0 {
-		if resp.RawBytes > maxBytes {
-			err = fmt.Errorf("%s: body exceeds bytes_per_fetch limit (%d bytes)", m.Source, maxBytes)
-		} else {
-			for _, f := range resp.Files {
-				if len(f.Content) > maxBytes {
-					err = fmt.Errorf("%s: body exceeds bytes_per_fetch limit (%d bytes)", m.Source, maxBytes)
-					break
-				}
-			}
-		}
+	if err == nil && !resp.NotModified && overCeiling(resp, maxBytes) {
+		err = overCeilingError(m.Source, maxBytes)
 	}
 
 	var reason string
@@ -240,26 +257,13 @@ func runFetchWithRecipeEscalation(
 		if retryErr != nil {
 			continue
 		}
-		if maxBytes > 0 {
-			if candResp.RawBytes > maxBytes {
-				continue
-			}
-			tooBig := false
-			for _, f := range candResp.Files {
-				if len(f.Content) > maxBytes {
-					tooBig = true
-					break
-				}
-			}
-			if tooBig {
-				continue
-			}
+		if overCeiling(candResp, maxBytes) {
+			continue
 		}
 		if _, candHardFail, candNeedsEsc := detectEscalationReason(m, cand, candResp); candHardFail || candNeedsEsc {
 			continue
 		}
-		// Require a JS escalation to yield non-empty content (and when triggered by a thin shell,
-		// strictly more content than the primary thin shell).
+		// A fallback has to yield content, and after a thin shell more content than the shell.
 		if indexContentBytes(candResp) == 0 {
 			continue
 		}
