@@ -476,6 +476,13 @@ func (r Report) PolicyFeatureRow(id string) policy.FeatureRow {
 		robotsOutcome = "unknown"
 	}
 
+	// robots_policy says whether the counts below were gathered with robots.txt enforced or with a
+	// check skipped by the operator opt-out (DR-011), so a graph can tell the two apart.
+	robotsPolicy := "enforced"
+	if r.Robots.Policy != "" {
+		robotsPolicy = r.Robots.Policy
+	}
+
 	return policy.FeatureRow{
 		ID: id,
 		Circumstances: map[string]string{
@@ -483,6 +490,7 @@ func (r Report) PolicyFeatureRow(id string) policy.FeatureRow {
 			"driver":         r.Driver,
 			"robots_allowed": robotsAllowed,
 			"robots_outcome": robotsOutcome,
+			"robots_policy":  robotsPolicy,
 			"thin_spa_shell": thinSPA,
 		},
 		Params: params,

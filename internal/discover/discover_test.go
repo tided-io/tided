@@ -1455,4 +1455,12 @@ func TestDiscoveryReportIsMarkedForAnyOptedOutSeed(t *testing.T) {
 	if rep := run(ModeSurface, false, "https://a.invalid/", "https://optout.invalid/"); rep.Robots.Policy != "" {
 		t.Errorf("robots.txt enforced for every seed: policy = %q", rep.Robots.Policy)
 	}
+	// The mark reaches the feature row too.
+	row := run(ModeSurface, true, "https://a.invalid/", "https://optout.invalid/").PolicyFeatureRow("")
+	if row.Circumstances["robots_policy"] != fetch.RobotsPolicyOptOut {
+		t.Errorf("feature row robots_policy = %q, want the mark", row.Circumstances["robots_policy"])
+	}
+	if row := run(ModeSurface, true, "https://a.invalid/").PolicyFeatureRow(""); row.Circumstances["robots_policy"] != "enforced" {
+		t.Errorf("feature row robots_policy = %q, want enforced", row.Circumstances["robots_policy"])
+	}
 }
