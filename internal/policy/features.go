@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strconv"
@@ -69,11 +70,31 @@ type GraphSpec struct {
 	Circumstances []GraphCircSpec  `json:"circumstances"`
 }
 
-// LoadGraphSpec reads and validates the header and declared inputs of a graphula/v1 JSON graph file.
+// MaxGraphBytes caps a graphula/v1 graph file TIDED reads (1 MiB). The shipped graphs are a few
+// kilobytes; the cap keeps a wrong path, such as a log or a device, from being read whole.
+const MaxGraphBytes = 1 << 20
+
+// LoadGraphSpec reads and validates the header and declared inputs of a graphula/v1 JSON graph
+// file. The path must name a regular file of at most MaxGraphBytes.
 func LoadGraphSpec(path string) (GraphSpec, error) {
-	b, err := os.ReadFile(path)
+	info, err := os.Stat(path)
 	if err != nil {
 		return GraphSpec{}, fmt.Errorf("read graph %q: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return GraphSpec{}, fmt.Errorf("read graph %q: want a regular file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return GraphSpec{}, fmt.Errorf("read graph %q: %w", path, err)
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, MaxGraphBytes+1))
+	if err != nil {
+		return GraphSpec{}, fmt.Errorf("read graph %q: %w", path, err)
+	}
+	if len(b) > MaxGraphBytes {
+		return GraphSpec{}, fmt.Errorf("read graph %q: larger than %d bytes", path, MaxGraphBytes)
 	}
 	var spec GraphSpec
 	if err := json.Unmarshal(b, &spec); err != nil {
