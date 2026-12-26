@@ -301,6 +301,22 @@ phases:
             met: true
             method: e2e
             check: verified 2026-12-26 via `sh hack/acceptance/agent_attach.sh` (PASS on a loopback site and temporary homes: the default server lists six tools and names the command to run; with `-fetch` a page is fetched once, a repeat and a continued read cost no request, a disallowed path is refused with no request for it, a host outside `-fetch-allow` and a redirect that leaves it are refused, and the daily ceiling holds; an install dry run leaves the tree byte-identical, an install keeps a neighbouring entry's bytes and a backup, the registration it wrote starts a working server, a second run writes nothing and `uninstall` restores the earlier bytes; a user-level Claude Code registration goes through the `claude` command; the rules block is written once; the hook answers a failed `curl` and stays silent for a command that worked or carried a credential)
+      - id: M2.12
+        title: "Agent proof: two arms, one task set, a row per agent"
+        design: ["docs/design/agent-proof.md"]
+        status: done
+        deliverables:
+          - id: M2.12-d1
+            done: true
+            desc: "`harness/agents.py` drives Claude Code (`claude -p`), Codex (`codex exec`) and a local OpenAI-compatible model over eight tasks in two arms, `alone` and `tided`, on a loopback site whose facts are drawn per run and two live pages whose truth is read at the start; columns and method in `harness/agents/README.md` (R-68)"
+          - id: M2.12-d2
+            done: true
+            desc: "`agents.py --selftest` checks the parsers, the grading and both arms of the loop with a scripted stand-in for the model"
+        acceptance:
+          - id: M2.12-a1
+            met: true
+            method: e2e
+            check: verified 2026-12-26 via `sh hack/acceptance/agent_proof.sh` (PASS with a browser and with `TIDED_BROWSER=none`: twelve scripted runs through the real site and the real `tided mcp -fetch` server; a plain GET follows the redirect and waits out the pause and cannot read the script shell or the browser-only page; the keeper reads the script shell when a browser is installed)
   - id: M3
     title: Install and packaging
     design: ["§5.3", "§5.4", "§5.6"]
@@ -366,6 +382,9 @@ A fetch now answers as data: `outcome`, `status`, `reason`, `retry_after_s`, `si
 
 ### M2.11 — Agent attachment ✅
 An attached agent is told when to use TIDED: the MCP server sends `instructions` and every tool description names its situation, and the default server keeps no network path (R-64). `tided mcp -fetch` is the operator's opt-in for one more tool, `tided_fetch`, a bounded and typed GET that answers repeat calls from a scratch project and can be held to named hosts (R-65). `-default-project` lets one user-level registration serve every directory (R-66). `tided agent install` registers the server, the `tided-fetch` and `tided-discover` skills and an optional Claude Code hook with Claude Code, Codex and Antigravity, changing its own entries only (R-67). Proved by `hack/acceptance/agent_attach.sh`.
+
+### M2.12 — Agent proof ✅
+`harness/agents.py` asks the question M2.11 leaves open: with TIDED installed, does an agent that needs a web page call it, and is the answer better? It drives Claude Code, Codex and a local model headless over eight tasks in two arms and prints one row per agent, model and arm (R-68). The harness is checked with no model by its self-test, the script of this gate; rows are kept as run records in `tided-io/tided-tests`.
 
 ### M3 — Install and packaging 🟡
 `tided install` / `tided uninstall` (per-user macOS `launchd` and Linux `systemd --user`), verified `install.sh`, `packaging/homebrew/Casks/tided.rb`, and `hack/release.sh` are shipped. Remaining gate before marking M3 done: Apple Developer ID signing/notarization, publishing `v0.1.0` to the Homebrew tap, and running the manual fresh-macOS-VM Gatekeeper check (`docs/findings-m3.md`).

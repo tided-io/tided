@@ -26,6 +26,7 @@ the truth read from the live source at run time. Its method and columns are in
 | `toolcalls.py` | read-only questions over one source tree or `tided mcp` | `list_dir`, `read_file`, `grep` (or `tided_list`, `tided_read`, `tided_grep`) | bounded tool-call reliability and solved rate with `fresh_as_of` attached |
 | `usecases.py` | live external fact comparison (`alone`, `fetch`, `tided`, `memory`, `memfetch`) | raw `fetch_url` vs. TIDED MCP tools | bounded token cost vs. unbounded raw fetch spread (R-35, R-36) |
 | `changed.py` | change-detection truth verifier | snapshot hash vs. live refetch | whether declared sources changed since the previous snapshot |
+| `agents.py` | hosted and local agents on one task set (`alone`, `tided`) | the agent's own tools vs. the agent after `tided agent install` | whether an agent calls TIDED unprompted and what that changes; method in [agents/README.md](agents/README.md) (R-68) |
 
 Every tool result is cut to 60 000 characters before entering model context; malformed tool calls
 return an error string and are counted, never retried silently.
