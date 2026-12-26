@@ -1018,7 +1018,9 @@ func TestFirstDispatchIsSpacedFromThePrecheck(t *testing.T) {
 	fail := false
 	stubPrecheck(t, func(_ context.Context, req WorkerRequest) (WorkerResponse, error) {
 		if fail {
-			return WorkerResponse{}, errors.New("robots check: network unreachable")
+			// What the keeper's own child answers when robots.txt could not be read: the error
+			// beside a verdict that holds no Crawl-delay.
+			return WorkerResponse{Robots: &RobotsVerdict{Outcome: RobotsOutcomeHTTPError, Status: 503}}, errors.New("robots check: https://example.org/robots.txt returned status 503")
 		}
 		return WorkerResponse{Robots: &RobotsVerdict{Allowed: true, Outcome: RobotsOutcomeExplicitAllow, Status: 200, CrawlDelayMS: 2000}}, nil
 	})

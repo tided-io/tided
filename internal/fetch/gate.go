@@ -436,7 +436,8 @@ func checkExternalSources(ctx context.Context, rawURLs []string, precheck Preche
 				crawl = d
 			}
 		}
-		answered(crawl, len(verdicts) > 0)
+		// A precheck that failed read no Crawl-delay: the origin keeps the one it had.
+		answered(crawl, verr == nil && len(verdicts) > 0)
 		if verr != nil {
 			return nil, verr
 		}
