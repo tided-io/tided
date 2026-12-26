@@ -446,12 +446,18 @@ func looksLikeHTML(body []byte) bool {
 	return strings.HasPrefix(http.DetectContentType(head), "text/html")
 }
 
+// PageLikeShape reports whether a shape reads its source as a document a browser could render:
+// the default, "page", "components" and "links".
+func PageLikeShape(shape string) bool {
+	return shape == "" || shape == "page" || shape == "components" || shape == "links"
+}
+
 // assess sets outcome and reason on a successful single-document response from its signals.
 // contentBytes is the shaped content's length without surrounding whitespace.
 func assess(resp *WorkerResponse, shape string, rendered bool, contentBytes int) {
 	resp.Outcome = OutcomeFetched
 	sig := resp.Signals
-	pageLike := shape == "" || shape == "page" || shape == "components" || shape == "links"
+	pageLike := PageLikeShape(shape)
 	switch {
 	case pageLike && sig != nil && sig.HTML != nil && !rendered && sig.HTML.IsThinShell():
 		// Checked before emptiness: a script shell usually shapes to nothing, and the shell is
