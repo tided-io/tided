@@ -181,6 +181,7 @@ Skills stay decoupled from the keeper daemon so agents never gain crawl or store
 through a read endpoint:
 
 - Install the portable multi-agent discovery & self-healing skill at
+  [skills/tided-fetch/SKILL.md](../../skills/tided-fetch/SKILL.md) for reading one page, and
   [skills/tided-discover/SKILL.md](../../skills/tided-discover/SKILL.md) (works verbatim across
   Claude Code, Codex, and Antigravity; see [docs/user/local-models-and-agents.md](local-models-and-agents.md)
   for local Hugging Face / Ollama / `llama-server` / vLLM wiring) or start from

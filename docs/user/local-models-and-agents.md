@@ -1,8 +1,8 @@
 # Using TIDED Across Claude Code, Codex, Antigravity, and Local Hugging Face Models
 
 TIDED is built around one static `CGO_ENABLED=0` binary, one checked-in manifest (`tided.toml`),
-one portable Agent Skill (`skills/tided-discover/SKILL.md`), and one read-only stdio MCP server
-(`tided mcp`). Every agent on your machine shares the same local keeper daemon (`R-05`) and reads
+two portable Agent Skills (`skills/tided-fetch/SKILL.md` and `skills/tided-discover/SKILL.md`), and
+one stdio MCP server (`tided mcp`), read-only unless you start it with `-fetch`. Every agent on your machine shares the same local keeper daemon (`R-05`) and reads
 the exact same fresh, provenance-stamped snapshots (`fresh_as_of`, `changed_since`, `sha256`).
 
 ## 1. Build Once
@@ -12,20 +12,64 @@ CGO_ENABLED=0 go build -o ./tided ./cmd/tided
 # Optionally place `tided` on your PATH (for example /usr/local/bin/tided)
 ```
 
-## 2. Install the Portable Discovery & Self-Heal Skill
+## 2. Connect Your Agent
 
-The same open-standard skill file at [skills/tided-discover/SKILL.md](../../skills/tided-discover/SKILL.md)
-works verbatim across Claude Code, Codex, and Antigravity:
+One command registers the MCP server and the two skills with each harness:
 
-| Agent | Skill directory | MCP attachment |
+```sh
+tided agent install all -dry-run     # print every diff and command; change nothing
+tided agent install all              # Claude Code, Codex and Antigravity, for this user
+tided agent status                   # what is registered where
+tided agent uninstall all            # take TIDED's entries out again
+```
+
+| Harness | MCP registration | Skills |
 |---|---|---|
-| **Claude Code** | Symlink or copy `skills/tided-discover` into `~/.claude/skills/tided-discover` | `claude mcp add tided -- /path/to/tided mcp` (run inside project dir with `tided.toml`) |
-| **Codex** | Symlink or copy `skills/tided-discover` into `~/.codex/skills/tided-discover` | Register stdio MCP server command `/path/to/tided mcp` in Codex MCP config |
-| **Antigravity** | Symlink or copy `skills/tided-discover` into `~/.agents/skills/tided-discover` | Register stdio MCP server command `/path/to/tided mcp` in MCP config |
+| **Claude Code** | `claude mcp add --scope user tided -- <tided> mcp` (run for you) | `~/.claude/skills/` |
+| **Codex** | `[mcp_servers.tided]` in `~/.codex/config.toml`, between `# tided:begin` and `# tided:end` | `~/.codex/skills/` |
+| **Antigravity** | `mcpServers.tided` in `~/.gemini/config/mcp_config.json` | `~/.gemini/config/skills/` |
 
-> **Read vs. crawl separation (`R-18`):** `tided mcp` is intentionally read-only (`tided_list`,
-> `tided_read`, `tided_grep`). Agents run `tided discover`, `tided gate`, and `tided sync` through
-> their shell tool so read endpoints never gain crawl or file-write privileges.
+`-scope project -dir .` writes files to check in beside the code instead: `.mcp.json` and
+`.claude/skills/` for Claude Code, `.agents/mcp_config.json` and `.agents/skills/` for Antigravity.
+Codex reads one user-level file.
+
+These files belong to other programs, so the installer holds itself to a few rules. It prints the
+diff before it writes. It changes TIDED's own entry and no other byte. It keeps the file as it was
+beside it as `<file>.tided-bak-<time>`. A file it does not fully understand (a comment in JSON, a
+`[mcp_servers.tided]` table you wrote yourself) is left alone with a message, and the exit status is
+then 1. A second run changes nothing.
+
+**How the agent knows to use it.** Once registered, the server tells the agent in its MCP
+`instructions` what the tools are for and what to do for a page that is not kept. The `tided-fetch`
+skill covers one page: which call to make, what each `next` value means, and what to do after
+`curl` or `wget` came back blocked. Three options add to that:
+
+| Option | What it adds |
+|---|---|
+| `-fetch` | The `tided_fetch` tool, so the agent reads a page in one tool call. See the note below. |
+| `-default-project notes` | The project to serve when the agent is opened outside a directory with a `tided.toml`. |
+| `-hook` (Claude Code) | After a plain `curl` or `wget` GET fails or returns a `4xx`, a `5xx` or a script shell, one line of context names the TIDED call for the same URL. The hook makes no request and cannot block a command. |
+
+`tided agent rules` prints a short block for `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`, and
+`tided agent rules -file AGENTS.md` writes it between `<!-- tided:begin -->` and
+`<!-- tided:end -->`.
+
+> **`-fetch` is an outbound channel.** The default server reads the local store and has no network
+> path (`R-18`, `R-64`). With `-fetch` the agent gains a tool that requests URLs it chooses, and a
+> model that has read untrusted text can put that text into a URL. The tool is bounded: one GET per
+> call, `robots.txt` and pacing as for any fetch, no method, header or body argument, and
+> `-fetch-per-day` fetches per harness per day (200 by default). Turn it on for an agent that
+> already has a network tool, or hold it to hosts you name:
+> `tided agent install claude -fetch -fetch-allow 'docs.example.org,*.example.net'`.
+
+By hand, the same registration is `claude mcp add tided -- /path/to/tided mcp`, or the stdio
+command `/path/to/tided mcp` in the harness's MCP config, with `skills/tided-fetch` and
+`skills/tided-discover` copied into its skills directory.
+
+> **Read vs. crawl separation (`R-18`):** `tided mcp` without `-fetch` is read-only (`tided_list`,
+> `tided_read`, `tided_grep`, `tided_versions`, `tided_diff`, `tided_removals`). Agents run
+> `tided discover`, `tided gate`, and `tided sync` through their shell tool so read endpoints never
+> gain crawl or file-write privileges.
 
 ## 3. Local Hugging Face / Qwen / Gemma Models (Zero Cloud Dependency)
 
@@ -65,10 +109,19 @@ names the one step to take: `done`, `wait` (with `retry_after_s`), `retry`, `rel
 step as a `tided` command when there is one. A failed fetch prints the same object and exits
 non-zero, so the agent reads the reason in place of guessing from an error line.
 
-`-auto` makes the HTTP fetch and, when the page is a script shell, empty or refused with a `403`,
-one fetch with an installed browser driver. Each step it took is listed in `hops`. It stops on a
-`404`, a rate limit, a `robots.txt` refusal and a second refusal, and says so. The page content is
-in `files[0].content` (base64); without `-json` the text goes to stdout and the hops to stderr.
+`-auto` makes the HTTP fetch and, when the page is a script shell or empty, one fetch with an
+installed browser driver. Each step it took is listed in `hops`. It stops on a `404`, a rate limit
+and a `robots.txt` refusal, and says so. The page content is in `files[0].content` (base64);
+without `-json` the text goes to stdout and the hops to stderr.
+
+A `403` is the site's answer. `-auto` tries a browser for it only with an external driver that
+reports the HTTP status of the page it loaded (`cdp`, `playwright`), because the built-in browser
+reads the rendered page alone and would hand back the text of a refusal page. With the built-in
+browser only, the answer to a `403` is `next = stop`, or `discover_surface` when the site has a
+feed or a sitemap that serves the content.
+
+With the MCP tool turned on (`tided mcp -fetch`, §2) the same flow is one tool call,
+`tided_fetch` with a `url`, and the answer carries the same `outcome`, `reason` and `next`.
 
 A plain `tided fetch <url> -json` makes the single fetch and reports `next` without taking it.
 
