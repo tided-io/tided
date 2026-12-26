@@ -23,6 +23,7 @@ type Fetcher func(ctx context.Context, req FetchRequest) FetchAnswer
 type FetchRequest struct {
 	URL     string // as the caller wrote it
 	Harness string // the MCP client's declared name: the identity budgets are counted under
+	Project string // the project the server serves: its budget bounds the fetch and the read
 	Resume  bool   // the call continues an earlier answer (start > 0)
 }
 
@@ -75,7 +76,7 @@ type FetchAnswer struct {
 type fetchIn struct {
 	URL      string `json:"url" jsonschema:"absolute http or https URL of the page, at most 2048 bytes"`
 	Start    int    `json:"start,omitempty" jsonschema:"byte offset to continue from: the next_start of the previous answer; default 0"`
-	MaxBytes int    `json:"max_bytes,omitempty" jsonschema:"most bytes to return; default and ceiling 262144"`
+	MaxBytes int    `json:"max_bytes,omitempty" jsonschema:"most bytes of text to return in this call; the project's read ceilings bound it"`
 }
 
 const (
@@ -83,7 +84,11 @@ const (
 	maxLocationBytes = 2048
 )
 
-func addFetchTool(s *mcp.Server, fetch Fetcher, note string) {
+// nextStop is the next step of an answer this server refuses: the caller reports it and uses
+// another source.
+const nextStop = "stop"
+
+func addFetchTool(s *mcp.Server, project string, fetch Fetcher, note string) {
 	desc := descFetch
 	if note = strings.TrimSpace(note); note != "" {
 		desc += " " + note
@@ -91,15 +96,17 @@ func addFetchTool(s *mcp.Server, fetch Fetcher, note string) {
 	mcp.AddTool(s, &mcp.Tool{Name: "tided_fetch", Description: desc},
 		func(ctx context.Context, req *mcp.CallToolRequest, in fetchIn) (*mcp.CallToolResult, any, error) {
 			harness := clientName(req.Session)
-			ans := fetch(ctx, FetchRequest{URL: in.URL, Harness: harness, Resume: in.Start > 0})
-			return fetchResult(ans, in.Start, in.MaxBytes, harness), nil, nil
+			ans := fetch(ctx, FetchRequest{URL: in.URL, Harness: harness, Project: project, Resume: in.Start > 0})
+			return fetchResult(ans, project, in.Start, in.MaxBytes, harness), nil, nil
 		})
 }
 
 // fetchResult frames a fetch answer under DR-008 Layer 1, whatever the server's default framing:
 // Block 1 is keeper metadata, Block 2 the stored page text inside a nonce fence, Block 3 the
-// locations the page or its server reported inside a fence of their own.
-func fetchResult(ans FetchAnswer, start, maxBytes int, harness string) *mcp.CallToolResult {
+// locations the page or its server reported inside a fence of their own. The stored page is read
+// under the ceilings of the project the server serves, as tided_read reads that project's own
+// sources; a read those ceilings refuse is a refused answer with next = stop.
+func fetchResult(ans FetchAnswer, project string, start, maxBytes int, harness string) *mcp.CallToolResult {
 	facts := ans.Facts
 	locFenced := ""
 	if lines := cleanLocations(ans.Locations); len(lines) > 0 {
@@ -124,9 +131,12 @@ func fetchResult(ans FetchAnswer, start, maxBytes int, harness string) *mcp.Call
 			// The typed result still stands; the caller fetches again to read it.
 			facts.Stored = "unreadable"
 		} else {
-			env := envelope.ReadWithOptions(uriOf(m), m, content, mime, start, maxBytes, harness, false)
+			env := envelope.ReadUnder(envelope.Ceilings(project), uriOf(m), m, content, mime, start, maxBytes, harness, false)
 			if end := sliceEnd(content, start, len(env.Content)); len(env.Content) > 0 && end < len(content) {
 				facts.More, facts.NextStart = true, end
+			}
+			if env.Refused != "" {
+				facts.Refused, facts.Next = env.Refused, nextStop
 			}
 			metaJSON, fencedBody, _ = envelope.FrameDelimited(env)
 		}

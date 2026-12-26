@@ -446,7 +446,7 @@ func newServer(project string, opts Options, subPollInterval time.Duration) *mcp
 			return text(out), nil, nil
 		})
 	if opts.Fetch != nil {
-		addFetchTool(s, opts.Fetch, opts.FetchNote)
+		addFetchTool(s, project, opts.Fetch, opts.FetchNote)
 	}
 	return s
 }

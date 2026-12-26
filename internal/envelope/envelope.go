@@ -273,6 +273,13 @@ func ReadWithMeta(uri string, m store.Module, content []byte, mimeType string, s
 // When allowRaw is false and m.Exposure == "structured", any raw-prose URI returns a refusal
 // envelope (refused="exposure_structured", content="", truncated=true) regardless of harness name.
 func ReadWithOptions(uri string, m store.Module, content []byte, mimeType string, start, requested int, harness string, allowRaw bool) Envelope {
+	return ReadUnder(Ceilings(m.Project), uri, m, content, mimeType, start, requested, harness, allowRaw)
+}
+
+// ReadUnder is ReadWithOptions with the ceilings named by the caller instead of those of the
+// module's own project. The fetch tool reads a page from the scratch project on behalf of the
+// project the server serves, and that project's budget is the one that bounds the answer.
+func ReadUnder(c budget.Ceilings, uri string, m store.Module, content []byte, mimeType string, start, requested int, harness string, allowRaw bool) Envelope {
 	if m.Exposure == "structured" && !allowRaw && IsRawProseURI(uri) {
 		e := BuildWithMeta(uri, m, content, mimeType, 0, 1)
 		e.Content = ""
@@ -282,7 +289,7 @@ func ReadWithOptions(uri string, m store.Module, content []byte, mimeType string
 		return e
 	}
 	now := time.Now().UTC()
-	d := budget.Decide(Ceilings(m.Project), harness, now, requested, Estimate)
+	d := budget.Decide(c, harness, now, requested, Estimate)
 	if d.Refused != "" {
 		e := BuildWithMeta(uri, m, content, mimeType, 0, 1)
 		e.Content, e.Truncated, e.Refused = "", true, d.Refused

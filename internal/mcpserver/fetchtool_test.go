@@ -287,3 +287,46 @@ func TestFetchToolContinuationReassemblesAPageOfMultiByteText(t *testing.T) {
 		}
 	}
 }
+
+// A page fetched for a project is read under that project's budget, as its own sources are: the
+// scratch project the page is stored in has none of its own.
+func TestFetchToolReadsUnderTheServedProjectsBudget(t *testing.T) {
+	t.Setenv("TIDED_HOME", t.TempDir())
+	const name = "p-0123456789abcdef"
+	storeScratchPage(t, name, "https://example.org/p", strings.Repeat("s", 300000))
+	var got FetchRequest
+	fetch := func(_ context.Context, req FetchRequest) FetchAnswer {
+		got = req
+		return FetchAnswer{Facts: FetchFacts{Outcome: "fetched", Next: "done"}, Project: store.ScratchProject, Module: name}
+	}
+	if err := store.PutBudget("kept", store.Budget{BytesPerRead: "1KB"}); err != nil {
+		t.Fatal(err)
+	}
+	sess, done := connectWith(t, "kept", "h", Options{Fetch: fetch})
+	defer done()
+	b1, blocks := callFetch(t, sess, map[string]any{"url": "https://example.org/p", "max_bytes": 262144})
+	if got.Project != "kept" {
+		t.Fatalf("the fetcher was told project %q", got.Project)
+	}
+	if len(blocks) < 2 {
+		t.Fatalf("no page text: %+v", b1.Fetch)
+	}
+	if body, _ := envelope.UnwrapDelimited(blocks[1], b1.DelimiterID); len(body) != 1024 || !b1.Fetch.More || b1.Fetch.NextStart != 1024 {
+		t.Fatalf("%d bytes, more=%v next_start=%d: the served project's ceiling is 1024", len(body), b1.Fetch.More, b1.Fetch.NextStart)
+	}
+
+	// With the day's tokens spent, a first read and a continued one are refused in the fetch
+	// object itself: no text, next = stop, and no claim that the page was read.
+	if err := budget.Charge("h", time.Now().UTC(), budget.Defaults.TokensPerDay); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []map[string]any{
+		{"url": "https://example.org/p"},
+		{"url": "https://example.org/p", "start": b1.Fetch.NextStart},
+	} {
+		b, blocks := callFetch(t, sess, args)
+		if len(blocks) != 1 || b.Fetch.Refused != "tokens_per_day" || b.Fetch.Next != "stop" || b.Fetch.More {
+			t.Fatalf("args %v with the read budget spent: %d blocks, %+v", args, len(blocks), b.Fetch)
+		}
+	}
+}
