@@ -299,6 +299,26 @@ func TestFetchAutoShortPageThatRendersTheSameIsComplete(t *testing.T) {
 	}
 }
 
+func TestFetchAutoEmptyFileOfANonPageShapeEndsThere(t *testing.T) {
+	empty := func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		return fetch.WorkerResponse{
+			Files: []fetch.WorkerFile{{Path: store.Path, Content: nil}}, Outcome: fetch.OutcomeIncomplete, Reason: fetch.ReasonEmptyBody, Status: 204,
+		}, nil
+	}
+	fx := installAutoFixture(t, []string{"chrome", "cdp"}, empty, nil)
+	res, err, _ := runAutoJSON(t, "https://example.org/file.bin", "-auto", "-json", "-shape", "raw")
+	if err != nil || res.Outcome != fetch.OutcomeIncomplete || res.Reason != fetch.ReasonEmptyBody || res.Next != policy.NextStop {
+		t.Fatalf("empty raw file: err=%v outcome=%q reason=%q next=%q", err, res.Outcome, res.Reason, res.Next)
+	}
+	if len(fx.fetches) != 1 || fx.probes != 0 {
+		t.Fatalf("empty raw file: fetches=%d probes=%d, want one request and no probe", len(fx.fetches), fx.probes)
+	}
+	plain, _, _ := runAutoJSON(t, "https://example.org/file.bin", "-json", "-shape", "raw")
+	if plain.Next != policy.NextStop {
+		t.Fatalf("plain empty raw file: next=%q", plain.Next)
+	}
+}
+
 // A browser driver's own refusal is final for a plain fetch: -auto has no step left for it.
 func TestFetchJSONAfterABrowserRefusalSaysStop(t *testing.T) {
 	installAutoFixture(t, []string{"chrome", "cdp"}, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {

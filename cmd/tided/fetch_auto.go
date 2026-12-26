@@ -142,6 +142,11 @@ func renderedTheSame(plain, rendered fetch.WorkerResponse, renderedErr error) bo
 	return okA && okB && len(bytes.TrimSpace(a)) > 0 && bytes.Equal(bytes.TrimSpace(a), bytes.TrimSpace(b))
 }
 
+// emptyNonPage reports an empty result for a shape no browser or feed leads to more of.
+func emptyNonPage(resp fetch.WorkerResponse, shape string) bool {
+	return resp.Outcome == fetch.OutcomeIncomplete && resp.Reason == fetch.ReasonEmptyBody && !fetch.PageLikeShape(shape)
+}
+
 func driverLabel(req fetch.WorkerRequest) string {
 	d := strings.TrimSpace(req.Driver)
 	if d == "" {
@@ -248,6 +253,10 @@ func resultForSingleFetch(req fetch.WorkerRequest, resp fetch.WorkerResponse, er
 		drivers, sit.BrowserTried = nil, true
 	}
 	next := policy.NextStep(policy.DecideFetchEscalation(sit), sit, sourceContentType(typed), drivers, false)
+	if emptyNonPage(typed, req.Shape) {
+		// An empty file is what the source holds.
+		next = policy.NextStop
+	}
 	return fetchResult{
 		WorkerResponse: typed,
 		Driver:         driver,
@@ -327,6 +336,11 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 	if final.Outcome == fetch.OutcomeFetched || final.Outcome == fetch.OutcomeUnchanged {
 		// The common case ends here: one robots.txt lookup, one request, no policy process.
 		return fetchResult{WorkerResponse: final, Driver: finalDriver, Next: policy.NextDone, Hops: hops}, nil
+	}
+
+	if emptyNonPage(final, base.Shape) {
+		// An empty file is what the source holds: no browser and no feed leads to more of it.
+		return fetchResult{WorkerResponse: final, Driver: finalDriver, Next: policy.NextStop, Hops: hops}, finalErr
 	}
 
 	drivers := browserDriversFor(final, base.Shape)
