@@ -49,6 +49,9 @@ func ExecuteWithClient(ctx context.Context, c *fetch.Client, req Request) (Repor
 
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(norm.TimeoutMS)*time.Millisecond)
 	defer cancel()
+	// A run makes many fetches, to every seed and to pages those lead to. The report is marked
+	// when any of them skipped a robots.txt check under the operator opt-out (DR-011).
+	runCtx, robotsPolicy := fetch.TrackRobotsPolicy(runCtx)
 
 	allowedHosts := map[string]bool{}
 	for _, su := range norm.SeedURLs {
@@ -128,6 +131,9 @@ func ExecuteWithClient(ctx context.Context, c *fetch.Client, req Request) (Repor
 	}
 
 	s.finalize()
+	if policy := robotsPolicy(); policy != "" {
+		s.rep.Robots.Policy = policy
+	}
 	return s.rep, nil
 }
 

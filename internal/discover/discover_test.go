@@ -1405,3 +1405,54 @@ func TestExternalDiscoveryDriverCannotSetTheRobotsPolicy(t *testing.T) {
 		t.Fatalf("the driver was not given the checked seeds:\n%s", given)
 	}
 }
+
+// A discovery report is marked when any fetch of the run skipped a robots.txt check under the
+// operator opt-out, whichever seed that was. Before this only the first seed's verdict was read.
+func TestDiscoveryReportIsMarkedForAnyOptedOutSeed(t *testing.T) {
+	site := func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/robots.txt":
+			if r.URL.Host == "optout.invalid" {
+				return mkResp(200, "text/plain", "User-agent: *\nDisallow: /\n", nil), nil
+			}
+			return mkResp(200, "text/plain", "User-agent: *\nAllow: /\n", nil), nil
+		case "/":
+			return mkResp(200, "text/html", `<html><head><title>Home</title></head><body><main><p>`+strings.Repeat("plain words ", 60)+`</p><a href="/a">a</a><a href="/b">b</a><a href="/c">c</a></main></body></html>`, nil), nil
+		default:
+			return mkResp(404, "text/plain", "", nil), nil
+		}
+	}
+	optOut, err := fetch.ParseRobotsOptOut("optout.invalid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(mode string, withOptOut bool, seeds ...string) Report {
+		t.Helper()
+		c := newTestFetchClient(site)
+		if withOptOut {
+			c.RobotsOptOut = optOut
+		}
+		rep, err := ExecuteWithClient(context.Background(), c, Request{Mode: mode, SeedURLs: seeds, MaxPages: 4})
+		if err != nil {
+			t.Fatalf("%s %v: %v", mode, seeds, err)
+		}
+		return rep
+	}
+
+	if rep := run(ModeSurface, true, "https://a.invalid/", "https://optout.invalid/"); rep.Robots.Policy != fetch.RobotsPolicyOptOut {
+		t.Errorf("opted-out second seed: policy = %q, want the mark", rep.Robots.Policy)
+	}
+	if rep := run(ModeSurface, true, "https://optout.invalid/", "https://a.invalid/"); rep.Robots.Policy != fetch.RobotsPolicyOptOut {
+		t.Errorf("opted-out first seed: policy = %q, want the mark", rep.Robots.Policy)
+	}
+	if rep := run(ModeProbe, true, "https://optout.invalid/"); rep.Robots.Policy != fetch.RobotsPolicyOptOut {
+		t.Errorf("probe of an opted-out seed: policy = %q, want the mark", rep.Robots.Policy)
+	}
+	// No opted-out host is touched: unmarked, with or without a list.
+	if rep := run(ModeSurface, true, "https://a.invalid/"); rep.Robots.Policy != "" {
+		t.Errorf("no opted-out host touched: policy = %q", rep.Robots.Policy)
+	}
+	if rep := run(ModeSurface, false, "https://a.invalid/", "https://optout.invalid/"); rep.Robots.Policy != "" {
+		t.Errorf("robots.txt enforced for every seed: policy = %q", rep.Robots.Policy)
+	}
+}

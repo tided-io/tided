@@ -109,6 +109,23 @@ func withFetchAudit(ctx context.Context) (context.Context, *fetchAudit) {
 	return context.WithValue(ctx, ctxFetchAuditKey{}, a), a
 }
 
+// TrackRobotsPolicy returns a context that records whether any robots.txt check made under it was
+// skipped by the operator opt-out, and a func reporting the policy seen so far: "" while every
+// check was enforced, RobotsPolicyOptOut once one was skipped. A run that makes many fetches, as
+// discovery does, uses it to mark its report whichever fetch the opt-out applied to.
+func TrackRobotsPolicy(ctx context.Context) (context.Context, func() string) {
+	a, ok := ctx.Value(ctxFetchAuditKey{}).(*fetchAudit)
+	if !ok || a == nil {
+		ctx, a = withFetchAudit(ctx)
+	}
+	return ctx, func() string {
+		if a.robotsSkipped.Load() {
+			return RobotsPolicyOptOut
+		}
+		return ""
+	}
+}
+
 func noteCrawlDelay(ctx context.Context, d time.Duration) {
 	a, ok := ctx.Value(ctxFetchAuditKey{}).(*fetchAudit)
 	if !ok || a == nil || d <= 0 {

@@ -470,6 +470,7 @@ func (c *Client) RobotsInfo(ctx context.Context, rawURL string) (RobotsReport, e
 			// The operator opted this host out: report what robots.txt returned, allow the fetch.
 			rep.Allowed = true
 			rep.Policy = RobotsPolicyOptOut
+			markRobotsSkipped(ctx)
 			return rep, nil
 		}
 		return rep, err
@@ -527,6 +528,7 @@ func (c *Client) RobotsInfo(ctx context.Context, rawURL string) (RobotsReport, e
 		// Outcome stays what robots.txt says; Allowed is the effective answer.
 		rep.Allowed = true
 		rep.Policy = RobotsPolicyOptOut
+		markRobotsSkipped(ctx)
 	}
 	return rep, nil
 }
