@@ -191,71 +191,78 @@ func (p *originPacer) acquire(ctx context.Context, origin string, interval time.
 	return release, nil
 }
 
-// CheckExternalSource answers whether an external driver may be started for rawURL: it validates
-// the host, applies the operator opt-out and otherwise asks precheck for the robots.txt verdict.
-// It returns the robots policy in force ("" when robots.txt was enforced, RobotsPolicyOptOut when
-// the operator opted the host out), the origin's Crawl-delay, and the pacing origin ("" for a
-// source that is not an http(s) URL, which has no robots.txt to consult and passes untouched).
+// SourceCheck is the keeper's answer for one source it is about to hand to an external driver.
+type SourceCheck struct {
+	URL        string        // the normalised URL the keeper checked; the driver is given exactly this
+	Origin     string        // scheme://host[:port], the pacing key
+	Policy     string        // "" when robots.txt was enforced, RobotsPolicyOptOut under the operator opt-out
+	CrawlDelay time.Duration // robots.txt Crawl-delay for the origin
+}
+
+// CheckExternalSource answers whether an external driver may be started for rawURL: it parses the
+// source, validates the host, applies the operator opt-out and otherwise asks precheck for the
+// robots.txt verdict. A driver is started only for an http(s) URL the keeper could parse: a source
+// it cannot parse has no robots.txt it can read and no host it can validate, so it is refused.
+// The returned URL is the normalised form that was checked, and it is what the driver must be
+// given, so the string a driver receives is never one the keeper read differently.
 // A nil precheck selects the single-shot built-in child.
-func CheckExternalSource(ctx context.Context, rawURL string, precheck Precheck) (policy string, crawlDelay time.Duration, origin string, err error) {
+func CheckExternalSource(ctx context.Context, rawURL string, precheck Precheck) (SourceCheck, error) {
 	if precheck == nil {
 		precheck = runBuiltinPrecheck
 	}
 	optOut, err := RobotsOptOutFromEnv()
 	if err != nil {
-		return "", 0, "", err
+		return SourceCheck{}, err
 	}
 	u, perr := parseWebURL(rawURL)
 	if perr != nil {
-		return "", 0, "", nil
+		return SourceCheck{}, failedConfig(ReasonInvalidRequest, fmt.Errorf("external driver source refused: %w", perr))
 	}
 	if err := netguard.ValidateHost(u.Hostname(), netguard.DefaultPolicy()); err != nil {
-		return "", 0, "", fmt.Errorf("%s: %w", u.String(), err)
+		return SourceCheck{}, fmt.Errorf("%s: %w", u.String(), err)
 	}
-	origin = originOf(u)
+	check := SourceCheck{URL: u.String(), Origin: originOf(u)}
 	if optOut.Matches(u.Hostname()) {
-		return RobotsPolicyOptOut, 0, origin, nil
+		check.Policy = RobotsPolicyOptOut
+		return check, nil
 	}
-	resp, rerr := precheckOr(precheck)(ctx, WorkerRequest{Source: u.String(), Precheck: true})
+	resp, rerr := precheckOr(precheck)(ctx, WorkerRequest{Source: check.URL, Precheck: true})
 	if rerr != nil {
-		return "", 0, origin, fmt.Errorf("robots check: %w", rerr)
+		return SourceCheck{}, fmt.Errorf("robots check: %w", rerr)
 	}
 	if resp.Robots == nil {
-		return "", 0, origin, errors.New("robots check: precheck returned no verdict")
+		return SourceCheck{}, errors.New("robots check: precheck returned no verdict")
 	}
 	if !resp.Robots.Allowed {
-		return "", 0, origin, fmt.Errorf("%s: disallowed by robots.txt", u.String())
+		return SourceCheck{}, failed(OutcomeFailedPermanent, ReasonRobotsDisallow, 0, fmt.Errorf("%s: disallowed by robots.txt", check.URL))
 	}
-	return "", time.Duration(resp.Robots.CrawlDelayMS) * time.Millisecond, origin, nil
+	check.CrawlDelay = time.Duration(resp.Robots.CrawlDelayMS) * time.Millisecond
+	return check, nil
 }
 
 // GateExternalSource enforces robots.txt and per-origin pacing in the keeper before an external
-// driver is started for rawURL (DR-011). It returns the slot release func and the robots policy
-// in force.
-func GateExternalSource(ctx context.Context, rawURL string, hostIntervalMS int64, maxConcurrent int) (release func(), policy string, err error) {
-	release, policy, _, err = gateExternalSource(ctx, rawURL, hostIntervalMS, maxConcurrent, runBuiltinPrecheck)
-	return release, policy, err
+// driver is started for rawURL (DR-011). It returns the slot release func and the check, whose
+// URL is the one to dispatch.
+func GateExternalSource(ctx context.Context, rawURL string, hostIntervalMS int64, maxConcurrent int) (release func(), check SourceCheck, err error) {
+	return gateExternalSource(ctx, rawURL, hostIntervalMS, maxConcurrent, runBuiltinPrecheck)
 }
 
-func gateExternalSource(ctx context.Context, rawURL string, hostIntervalMS int64, maxConcurrent int, precheck Precheck) (release func(), policy string, crawlDelay time.Duration, err error) {
+func gateExternalSource(ctx context.Context, rawURL string, hostIntervalMS int64, maxConcurrent int, precheck Precheck) (release func(), check SourceCheck, err error) {
 	noop := func() {}
-	policy, crawlDelay, origin, err := CheckExternalSource(ctx, rawURL, precheck)
+	check, err = CheckExternalSource(ctx, rawURL, precheck)
 	if err != nil {
-		return noop, "", 0, err
-	}
-	if origin == "" {
-		return noop, policy, crawlDelay, nil
+		return noop, SourceCheck{}, err
 	}
 	interval := DefaultMinInterval
 	if hostIntervalMS > 0 {
 		interval = time.Duration(hostIntervalMS) * time.Millisecond
 	}
-	if crawlDelay > interval {
-		interval = crawlDelay
+	if check.CrawlDelay > interval {
+		interval = check.CrawlDelay
 	}
-	rel, aerr := keeperPacer.acquire(ctx, origin, interval, maxConcurrent)
+	rel, aerr := keeperPacer.acquire(ctx, check.Origin, interval, maxConcurrent)
 	if aerr != nil {
-		return noop, "", 0, aerr
+		return noop, SourceCheck{}, aerr
 	}
-	return rel, policy, crawlDelay, nil
+	return rel, check, nil
 }

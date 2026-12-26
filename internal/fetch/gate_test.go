@@ -343,24 +343,87 @@ func TestGatePacesDispatchesPerOrigin(t *testing.T) {
 	}
 }
 
-func TestGateSkipsNonWebSourcesAndRefusesBlockedHosts(t *testing.T) {
-	drv, logPath := recordingDriver(t)
+// echoDriver writes a POSIX fixture driver that records the source it was given, one per line.
+func echoDriver(t *testing.T) (bin, logPath string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture driver")
+	}
+	dir := t.TempDir()
+	logPath = filepath.Join(dir, "sources.log")
+	bin = filepath.Join(dir, "echo-driver.sh")
+	script := "#!/bin/sh\nset -eu\nsed -n 's/.*\"source\":\"\\([^\"]*\\)\".*/\\1/p' >> '" + logPath + "'\n" +
+		`printf '{"files":[{"path":"index","content":"b2s=","mime_type":"text/plain"}],"content_type":"text/plain","raw_bytes":2}'` + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin, logPath
+}
+
+func sourcesGiven(t *testing.T, logPath string) []string {
+	t.Helper()
+	b, err := os.ReadFile(logPath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Fields(string(b))
+}
+
+// A source the keeper cannot parse as a clean http(s) URL never reaches an external driver: a
+// browser or curl would still request it, and the keeper has checked nothing about it.
+func TestGateRefusesSourcesTheKeeperCannotParse(t *testing.T) {
+	drv, logPath := echoDriver(t)
 	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	t.Setenv("TIDED_ALLOW_LOOPBACK", "")
 	freshPacer(t)
 	calls := allowAllPrecheck(t)
 
-	if _, err := RunWorker(context.Background(), "", WorkerRequest{Source: "custom://catalog/items", Shape: "page", Driver: "gatedemo"}); err != nil {
-		t.Fatalf("non-web source: %v", err)
+	for _, src := range []string{
+		"https://example.org/private/x#%zz",
+		"https://@example.org/private/x",
+		"https://user:pw@example.org/private/x",
+		"https://exa%6dple.org/private/x",
+		`https://example.org\private\x`,
+		"http://@169.254.169.254/latest/meta-data",
+		"http://@127.0.0.1:9/private/x",
+		"https://example.org/private/x\twith-tab",
+		"//example.org/private/x",
+		"example.org/private/x",
+		"custom://catalog/items",
+		"file:///etc/hosts",
+		"view-source:https://example.org/private/x",
+		"",
+	} {
+		_, err := RunWorker(context.Background(), "", WorkerRequest{Source: src, Shape: "page", Driver: "gatedemo"})
+		if err == nil {
+			t.Errorf("%q reached an external driver", src)
+			continue
+		}
+		if class, reason, _, _ := ClassifyError(err); class != OutcomeFailedConfig || reason != ReasonInvalidRequest {
+			t.Errorf("%q: class=%q reason=%q err=%v, want failed_config invalid_request", src, class, reason, err)
+		}
 	}
-	if calls.Load() != 0 || driverStarts(t, logPath) != 1 {
-		t.Fatalf("non-web source: prechecks=%d starts=%d", calls.Load(), driverStarts(t, logPath))
+	if got := sourcesGiven(t, logPath); len(got) != 0 || calls.Load() != 0 {
+		t.Fatalf("unparseable sources: driver was given %q, prechecks=%d", got, calls.Load())
 	}
-	t.Setenv("TIDED_ALLOW_LOOPBACK", "")
+
+	// A blocked host is refused before the precheck and before the driver.
 	if _, err := RunWorker(context.Background(), "", WorkerRequest{Source: "http://127.0.0.1:9/x", Shape: "page", Driver: "gatedemo"}); err == nil {
 		t.Fatal("loopback source reached an external driver without TIDED_ALLOW_LOOPBACK")
 	}
-	if driverStarts(t, logPath) != 1 {
-		t.Fatalf("driver started for a blocked host: starts=%d", driverStarts(t, logPath))
+	if got := sourcesGiven(t, logPath); len(got) != 0 || calls.Load() != 0 {
+		t.Fatalf("blocked host: driver was given %q, prechecks=%d", got, calls.Load())
+	}
+
+	// The driver is given the URL the keeper checked, not the string it was handed.
+	if _, err := RunWorker(context.Background(), "", WorkerRequest{Source: "  HTTPS://EXAMPLE.org/Open Page?q=1#frag ", Shape: "page", Driver: "gatedemo"}); err != nil {
+		t.Fatalf("clean source: %v", err)
+	}
+	if got := sourcesGiven(t, logPath); len(got) != 1 || got[0] != "https://example.org/Open%20Page?q=1#frag" {
+		t.Fatalf("driver was given %q, want the normalised URL", got)
 	}
 }
 
@@ -446,10 +509,10 @@ func TestCheckExternalSourceHoldsNoSlot(t *testing.T) {
 	// Two seeds on one origin: the check takes no pacing slot, so the second is answered too.
 	for _, seed := range []string{"https://example.org/a", "https://example.org/b"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		policy, _, origin, err := CheckExternalSource(ctx, seed, nil)
+		check, err := CheckExternalSource(ctx, seed, nil)
 		cancel()
-		if err != nil || policy != "" || origin != "https://example.org" {
-			t.Fatalf("CheckExternalSource(%s) = %q, %q, %v", seed, policy, origin, err)
+		if err != nil || check.Policy != "" || check.Origin != "https://example.org" || check.URL != seed {
+			t.Fatalf("CheckExternalSource(%s) = %+v, %v", seed, check, err)
 		}
 	}
 	if calls.Load() != 2 {

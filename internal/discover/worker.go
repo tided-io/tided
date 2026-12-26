@@ -91,13 +91,15 @@ func RunWorker(ctx context.Context, workerBin string, req Request) (Report, erro
 			workerBin = resolved
 			// DR-011: the keeper checks robots.txt for every seed before an external discovery
 			// driver starts, so the driver cannot skip it.
-			for _, seed := range norm.SeedURLs {
-				policy, _, _, gerr := fetch.CheckExternalSource(ctx, seed, nil)
+			for i, seed := range norm.SeedURLs {
+				check, gerr := fetch.CheckExternalSource(ctx, seed, nil)
 				if gerr != nil {
 					return Report{}, gerr
 				}
-				if policy != "" {
-					gatePolicy = policy
+				// The driver is given the URL the keeper checked.
+				norm.SeedURLs[i] = check.URL
+				if check.Policy != "" {
+					gatePolicy = check.Policy
 				}
 			}
 		} else if override := strings.TrimSpace(os.Getenv("TIDED_WORKER_BIN")); override != "" {

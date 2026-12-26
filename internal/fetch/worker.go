@@ -474,16 +474,18 @@ func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, pr
 	if !external {
 		return runWorkerProcess(ctx, workerBin, req)
 	}
-	release, policy, crawlDelay, err := gateExternalSource(ctx, req.Source, req.HostIntervalMS, req.MaxConcurrent, precheck)
+	release, check, err := gateExternalSource(ctx, req.Source, req.HostIntervalMS, req.MaxConcurrent, precheck)
 	if err != nil {
 		return WorkerResponse{}, err
 	}
 	defer release()
+	// The driver is given the URL the keeper checked, never the string it was handed.
+	req.Source = check.URL
 	resp, err := runWorkerProcess(ctx, workerBin, req)
 	// The robots facts belong to the keeper: whatever a driver put there is replaced.
-	resp.RobotsPolicy = policy
+	resp.RobotsPolicy = check.Policy
 	resp.Robots = nil
-	resp.CrawlDelayMS = crawlDelay.Milliseconds()
+	resp.CrawlDelayMS = check.CrawlDelay.Milliseconds()
 	return resp, err
 }
 
