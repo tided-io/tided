@@ -442,6 +442,38 @@ func TestGateRefusesHostsADriverWouldReadDifferently(t *testing.T) {
 	}
 }
 
+// With the robots.txt request skipped, nothing else would resolve the name. The keeper resolves it
+// and refuses a name that points at an address the network policy blocks.
+func TestGateResolvesAHostTheOperatorOptedOut(t *testing.T) {
+	drv, logPath := recordingDriver(t)
+	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	freshPacer(t)
+	t.Setenv(RobotsOptOutEnv, "*.example")
+	var asked []string
+	prev := lookupDispatchHost
+	t.Cleanup(func() { lookupDispatchHost = prev })
+	lookupDispatchHost = func(_ context.Context, host string) error {
+		asked = append(asked, host)
+		if host == "inside.example" {
+			return errors.New("netguard: host \"inside.example\" resolved to blocked address")
+		}
+		return nil
+	}
+	if _, err := RunWorker(context.Background(), "", WorkerRequest{Source: "https://inside.example/x", Shape: "page", Driver: "gatedemo"}); err == nil || !strings.Contains(err.Error(), "blocked address") {
+		t.Fatalf("a name that resolves to a blocked address: err = %v", err)
+	}
+	if n := driverStarts(t, logPath); n != 0 {
+		t.Fatalf("driver started %d time(s) for a name that resolves inside", n)
+	}
+	resp, err := RunWorker(context.Background(), "", WorkerRequest{Source: "https://outside.example/x", Shape: "page", Driver: "gatedemo"})
+	if err != nil || resp.RobotsPolicy != RobotsPolicyOptOut || driverStarts(t, logPath) != 1 {
+		t.Fatalf("a name that resolves outside: err=%v policy=%q starts=%d", err, resp.RobotsPolicy, driverStarts(t, logPath))
+	}
+	if strings.Join(asked, " ") != "inside.example outside.example" {
+		t.Fatalf("names resolved: %q", asked)
+	}
+}
+
 // One origin has one pacing clock however its address is spelled.
 func TestGateKeysAnOriginOneWay(t *testing.T) {
 	for _, src := range []string{

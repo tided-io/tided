@@ -61,6 +61,10 @@ func TestPrecheckRunsInAChildOfTheKeeper(t *testing.T) {
 	// An opted-out host is answered by the keeper without a child and without a request.
 	host := strings.TrimPrefix(base, "http://")
 	t.Setenv(RobotsOptOutEnv, host[:strings.LastIndex(host, ":")])
+	// The host is an address literal: the real resolver answers it without a lookup.
+	stubLookup := lookupDispatchHost
+	lookupDispatchHost = realLookupDispatchHost
+	t.Cleanup(func() { lookupDispatchHost = stubLookup })
 	check, err = CheckExternalSource(ctx, base+"/private/x", nil)
 	if err != nil || check.Policy != RobotsPolicyOptOut || check.CrawlDelay != 0 {
 		t.Fatalf("opted-out source: %+v, %v", check, err)

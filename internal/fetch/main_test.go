@@ -16,8 +16,17 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "fetch-worker" {
 		os.Exit(serveAsFetchWorker(os.Args[2:]))
 	}
+	// No test of this package resolves a real name: one that needs an answer supplies its own, or
+	// asks for the real resolver when its host is an address literal.
+	realLookupDispatchHost = lookupDispatchHost
+	lookupDispatchHost = func(_ context.Context, host string) error {
+		return fmt.Errorf("unit tests resolve no names: %s", host)
+	}
 	os.Exit(m.Run())
 }
+
+// realLookupDispatchHost is the resolver the keeper uses outside tests.
+var realLookupDispatchHost func(context.Context, string) error
 
 func serveAsFetchWorker(args []string) int {
 	for _, a := range args {

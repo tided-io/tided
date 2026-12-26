@@ -402,7 +402,11 @@ func checkExternalSources(ctx context.Context, rawURLs []string, precheck Preche
 		}
 		checks[i] = SourceCheck{URL: u.String(), Origin: originOf(u)}
 		if optOut.Matches(u.Hostname()) {
-			// No robots.txt request is made for a host the operator opted out.
+			// No robots.txt request is made for a host the operator opted out. That request was
+			// also what resolved the name behind the dial guard, so the name is resolved here.
+			if err := resolveOptedOutHost(ctx, u.Hostname()); err != nil {
+				return nil, fmt.Errorf("%s: %w", u.String(), err)
+			}
 			checks[i].Policy = RobotsPolicyOptOut
 			continue
 		}
@@ -449,6 +453,26 @@ func checkExternalSources(ctx context.Context, rawURLs []string, precheck Preche
 		}
 	}
 	return checks, nil
+}
+
+// lookupDispatchHost resolves a host and checks every address it resolves to against the network
+// policy. Tests may substitute it.
+var lookupDispatchHost = func(ctx context.Context, host string) error {
+	_, err := netguard.ResolveAndValidate(ctx, host, netguard.DefaultPolicy())
+	return err
+}
+
+// resolveOptedOutHost checks, for a host whose robots.txt precheck is skipped, what that precheck's
+// dial guard would have checked: every address the name resolves to. A test that stubs the
+// precheck dispatches at hosts that do not exist, so nothing is resolved for it.
+func resolveOptedOutHost(ctx context.Context, host string) error {
+	precheckStubMu.RLock()
+	stubbed := precheckStub != nil
+	precheckStubMu.RUnlock()
+	if stubbed {
+		return nil
+	}
+	return lookupDispatchHost(ctx, host)
 }
 
 // robotsVerdicts asks precheck for the robots.txt verdict on each of sources, which share one
