@@ -233,17 +233,18 @@ func CheckExternalSource(ctx context.Context, rawURL string, precheck Precheck) 
 // driver is started for rawURL (DR-011). It returns the slot release func and the robots policy
 // in force.
 func GateExternalSource(ctx context.Context, rawURL string, hostIntervalMS int64, maxConcurrent int) (release func(), policy string, err error) {
-	return gateExternalSource(ctx, rawURL, hostIntervalMS, maxConcurrent, runBuiltinPrecheck)
+	release, policy, _, err = gateExternalSource(ctx, rawURL, hostIntervalMS, maxConcurrent, runBuiltinPrecheck)
+	return release, policy, err
 }
 
-func gateExternalSource(ctx context.Context, rawURL string, hostIntervalMS int64, maxConcurrent int, precheck Precheck) (release func(), policy string, err error) {
+func gateExternalSource(ctx context.Context, rawURL string, hostIntervalMS int64, maxConcurrent int, precheck Precheck) (release func(), policy string, crawlDelay time.Duration, err error) {
 	noop := func() {}
 	policy, crawlDelay, origin, err := CheckExternalSource(ctx, rawURL, precheck)
 	if err != nil {
-		return noop, "", err
+		return noop, "", 0, err
 	}
 	if origin == "" {
-		return noop, policy, nil
+		return noop, policy, crawlDelay, nil
 	}
 	interval := DefaultMinInterval
 	if hostIntervalMS > 0 {
@@ -254,7 +255,7 @@ func gateExternalSource(ctx context.Context, rawURL string, hostIntervalMS int64
 	}
 	rel, aerr := keeperPacer.acquire(ctx, origin, interval, maxConcurrent)
 	if aerr != nil {
-		return noop, "", aerr
+		return noop, "", 0, aerr
 	}
-	return rel, policy, nil
+	return rel, policy, crawlDelay, nil
 }

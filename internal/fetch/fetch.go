@@ -265,10 +265,10 @@ func parseWebURL(raw string) (*url.URL, error) {
 	}
 	scheme := strings.ToLower(u.Scheme)
 	if (scheme != "http" && scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("%s: unsupported URL scheme or host", raw)
+		return nil, failedConfig(ReasonInvalidRequest, fmt.Errorf("%s: unsupported URL scheme or host", raw))
 	}
 	if u.User != nil {
-		return nil, fmt.Errorf("%s: URLs with embedded credentials are not permitted", raw)
+		return nil, failedConfig(ReasonInvalidRequest, fmt.Errorf("%s: URLs with embedded credentials are not permitted", raw))
 	}
 	u.Scheme = scheme
 	u.Host = strings.ToLower(u.Host)
@@ -366,7 +366,7 @@ func (c *Client) doOnce(ctx context.Context, u *url.URL, maxBytes int, etag, las
 		return nil, resp.StatusCode, resp.Header, err
 	}
 	if len(body) > maxBytes {
-		return nil, resp.StatusCode, resp.Header, fmt.Errorf("%s: body exceeds bytes_per_fetch limit (%d bytes)", u.String(), maxBytes)
+		return nil, resp.StatusCode, resp.Header, failedConfig(ReasonTooLarge, fmt.Errorf("%s: body exceeds bytes_per_fetch limit (%d bytes)", u.String(), maxBytes))
 	}
 	return body, resp.StatusCode, resp.Header, nil
 }
@@ -536,7 +536,7 @@ func (c *Client) checkRobots(ctx context.Context, target *url.URL) error {
 	}
 	entry, err := c.ensureRobotsEntry(ctx, origin)
 	if err != nil {
-		return err
+		return robotsFailure(entry.status, err)
 	}
 
 	var allowed bool
@@ -547,11 +547,12 @@ func (c *Client) checkRobots(ctx context.Context, target *url.URL) error {
 		allowed, delay = robots.Policy(entry.rules, target.EscapedPath(), target.RawQuery)
 	}
 	if !allowed {
-		return fmt.Errorf("%s: disallowed by robots.txt", target.String())
+		return failed(OutcomeFailedPermanent, ReasonRobotsDisallow, 0, fmt.Errorf("%s: disallowed by robots.txt", target.String()))
 	}
 	if delay > c.maxCrawlDelay() {
-		return fmt.Errorf("%s: robots crawl-delay (%s) exceeds limit (%s)", target.String(), delay, c.maxCrawlDelay())
+		return failedConfig(ReasonCrawlDelay, fmt.Errorf("%s: robots crawl-delay (%s) exceeds limit (%s)", target.String(), delay, c.maxCrawlDelay()))
 	}
+	noteCrawlDelay(ctx, delay)
 	c.mu.Lock()
 	c.initMapsLocked()
 	if delay > 0 {
@@ -678,7 +679,7 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 			return FetchResult{}, fmt.Errorf("%s: %w", u.String(), err)
 		}
 		if seen[u.String()] {
-			return FetchResult{}, fmt.Errorf("%s: redirect loop", u.String())
+			return FetchResult{}, failed(OutcomeFailedPermanent, ReasonRedirectRefused, 0, fmt.Errorf("%s: redirect loop", u.String()))
 		}
 		seen[u.String()] = true
 		if originOf(u) != initialOrigin {
@@ -728,21 +729,21 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 		if status >= 300 && status < 400 {
 			loc := strings.TrimSpace(hdr.Get("Location"))
 			if loc == "" {
-				return FetchResult{}, fmt.Errorf("%s: redirect missing Location header", u.String())
+				return FetchResult{}, failed(OutcomeFailedPermanent, ReasonRedirectRefused, status, fmt.Errorf("%s: redirect missing Location header", u.String()))
 			}
 			next, err := u.Parse(loc)
 			if err != nil {
-				return FetchResult{}, fmt.Errorf("%s: invalid redirect: %w", u.String(), err)
+				return FetchResult{}, failed(OutcomeFailedPermanent, ReasonRedirectRefused, status, fmt.Errorf("%s: invalid redirect: %w", u.String(), err))
 			}
 			next, err = parseWebURL(next.String())
 			if err != nil {
 				return FetchResult{}, err
 			}
 			if u.Scheme == "https" && next.Scheme != "https" {
-				return FetchResult{}, fmt.Errorf("%s: refused https-to-http redirect", u.String())
+				return FetchResult{}, failed(OutcomeFailedPermanent, ReasonRedirectRefused, status, fmt.Errorf("%s: refused https-to-http redirect", u.String()))
 			}
 			if err := netguard.ValidateHost(next.Hostname(), c.netPolicy()); err != nil {
-				return FetchResult{}, fmt.Errorf("%s: redirect blocked: %w", next.String(), err)
+				return FetchResult{}, failed(OutcomeFailedPermanent, ReasonRedirectRefused, status, fmt.Errorf("%s: redirect blocked: %w", next.String(), err))
 			}
 			if c.RedirectFilter != nil {
 				if err := c.RedirectFilter(next); err != nil {
@@ -770,7 +771,7 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 		normCT := strings.ToLower(strings.TrimSpace(ct))
 		if status < 200 || status > 299 {
 			if !allowNon2xx {
-				return FetchResult{}, fmt.Errorf("%s: status %d", u.String(), status)
+				return FetchResult{}, statusError(status, hdr, c.now(), fmt.Errorf("%s: status %d", u.String(), status))
 			}
 			if trace != nil {
 				trace.Hops = append(trace.Hops, RedirectHop{
@@ -824,7 +825,7 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 			RedirectTrace: trace,
 		}, nil
 	}
-	return FetchResult{}, fmt.Errorf("%s: redirect limit reached", rawURL)
+	return FetchResult{}, failed(OutcomeFailedPermanent, ReasonRedirectRefused, 0, fmt.Errorf("%s: redirect limit reached", rawURL))
 }
 
 // Fetch retrieves rawURL while enforcing robots.txt, per-origin politeness, redirect validation,

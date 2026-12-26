@@ -142,14 +142,14 @@ func (c *Client) crawlPagesWithStats(ctx context.Context, startURL string, opts 
 	for _, p := range opts.Include {
 		re, err := regexp.Compile(p)
 		if err != nil {
-			return nil, 0, fmt.Errorf("include regex %q: %w", p, err)
+			return nil, 0, failedConfig(ReasonInvalidRequest, fmt.Errorf("include regex %q: %w", p, err))
 		}
 		inc = append(inc, re)
 	}
 	for _, p := range opts.Exclude {
 		re, err := regexp.Compile(p)
 		if err != nil {
-			return nil, 0, fmt.Errorf("exclude regex %q: %w", p, err)
+			return nil, 0, failedConfig(ReasonInvalidRequest, fmt.Errorf("exclude regex %q: %w", p, err))
 		}
 		exc = append(exc, re)
 	}
@@ -203,7 +203,7 @@ func (c *Client) crawlPagesWithStats(ctx context.Context, startURL string, opts 
 		finalURL.Fragment = ""
 		if originOf(finalURL) != seedOrigin {
 			if isSeed {
-				return nil, 0, fmt.Errorf("%s: redirected outside origin to %s", startURL, finalStr)
+				return nil, 0, failed(OutcomeFailedPermanent, ReasonRedirectRefused, 0, fmt.Errorf("%s: redirected outside origin to %s", startURL, finalStr))
 			}
 			continue
 		}

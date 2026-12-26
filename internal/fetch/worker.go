@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -84,8 +85,14 @@ type WorkerResponse struct {
 	SourceAsOf      string         `json:"source_as_of,omitempty"`
 	SourceAsOfBasis string         `json:"source_as_of_basis,omitempty"`
 	ReaderTruncated bool           `json:"reader_truncated,omitempty"`
-	RobotsPolicy    string         `json:"robots_policy,omitempty"` // DR-011: "operator_opt_out" when a robots.txt check was skipped
-	Robots          *RobotsVerdict `json:"robots,omitempty"`        // DR-011: precheck verdict
+	Outcome         string         `json:"outcome,omitempty"`        // typed result (docs/design/typed-fetch-results.md)
+	Status          int            `json:"status,omitempty"`         // HTTP status of the final response, when observed
+	Reason          string         `json:"reason,omitempty"`         // closed reason vocabulary; empty for fetched/unchanged
+	RetryAfterS     int            `json:"retry_after_s,omitempty"`  // seconds from Retry-After on 429/503
+	Signals         *Signals       `json:"signals,omitempty"`        // structural counts for a single-document response
+	RobotsPolicy    string         `json:"robots_policy,omitempty"`  // DR-011: "operator_opt_out" when a robots.txt check was skipped
+	CrawlDelayMS    int64          `json:"crawl_delay_ms,omitempty"` // robots.txt Crawl-delay in force for the source origin
+	Robots          *RobotsVerdict `json:"robots,omitempty"`         // DR-011: precheck verdict
 	Error           string         `json:"error,omitempty"`
 }
 
@@ -119,6 +126,7 @@ func ExecuteWorkerWithClient(ctx context.Context, c *Client, req WorkerRequest) 
 	if audit.robotsSkipped.Load() {
 		resp.RobotsPolicy = RobotsPolicyOptOut
 	}
+	resp.CrawlDelayMS = audit.crawlDelayMS.Load()
 	return resp
 }
 
@@ -131,7 +139,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 	}
 	if len(req.Headers) > 0 {
 		if err := validateResolvedHeaders(req.Headers); err != nil {
-			return WorkerResponse{Error: err.Error()}
+			return failResponse(failedConfig(ReasonInvalidRequest, err))
 		}
 		ctx = withRequestHeaders(ctx, req.Headers)
 	}
@@ -141,17 +149,17 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 	}
 
 	if err := ValidateDriver(req.Driver); err != nil {
-		return WorkerResponse{Error: err.Error()}
+		return failResponse(failedConfig(ReasonInvalidRequest, err))
 	}
 	if err := ValidateCapture(req.Capture); err != nil {
-		return WorkerResponse{Error: err.Error()}
+		return failResponse(failedConfig(ReasonInvalidRequest, err))
 	}
 	if err := reader.ValidateSlug(req.Reader); err != nil {
-		return WorkerResponse{Error: err.Error()}
+		return failResponse(failedConfig(ReasonInvalidRequest, err))
 	}
 	tools, err := ValidateTools(req.Tools)
 	if err != nil {
-		return WorkerResponse{Error: err.Error()}
+		return failResponse(failedConfig(ReasonInvalidRequest, err))
 	}
 
 	captureMode := strings.TrimSpace(req.Capture)
@@ -159,17 +167,17 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		captureMode = CaptureSnapshot
 	}
 	if req.Shape == "pages" && (captureMode != CaptureSnapshot || len(tools) > 0) {
-		return WorkerResponse{Error: "shape=pages supports capture=snapshot without single-page tools"}
+		return configFailure(ReasonInvalidRequest, "shape=pages supports capture=snapshot without single-page tools")
 	}
 	if req.Reader != "" {
 		if req.Shape == "pages" {
-			return WorkerResponse{Error: fmt.Sprintf("reader %q applies only to single-resource HTTP shapes", req.Reader)}
+			return configFailure(ReasonInvalidRequest, fmt.Sprintf("reader %q applies only to single-resource HTTP shapes", req.Reader))
 		}
 		if captureMode == CapturePackage || captureMode == CaptureScreenshot {
-			return WorkerResponse{Error: fmt.Sprintf("reader %q cannot be combined with capture=%s", req.Reader, captureMode)}
+			return configFailure(ReasonInvalidRequest, fmt.Sprintf("reader %q cannot be combined with capture=%s", req.Reader, captureMode))
 		}
 		if IsExternalDriver(req.Driver) {
-			return WorkerResponse{Error: fmt.Sprintf("reader %q cannot be combined with external driver %q", req.Reader, req.Driver)}
+			return configFailure(ReasonInvalidRequest, fmt.Sprintf("reader %q cannot be combined with external driver %q", req.Reader, req.Driver))
 		}
 	}
 	useRender := req.Render || strings.EqualFold(strings.TrimSpace(req.Driver), "chrome")
@@ -181,17 +189,18 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		}
 		pngBytes, finalURL, err := c.FetchScreenshot(ctx, req.Source, maxBytes, req.BrowserPath, req.RenderWaitMS, vp)
 		if err != nil {
-			return WorkerResponse{Error: err.Error()}
+			return failResponse(err)
 		}
 		files, err := BuildCaptureScreenshot(pngBytes, finalURL, vp, req.RenderWaitMS, req.Driver)
 		if err != nil {
-			return WorkerResponse{Error: err.Error()}
+			return failResponse(err)
 		}
 		return WorkerResponse{
 			Files:       files,
 			FinalURL:    finalURL,
 			ContentType: "application/json",
 			RawBytes:    len(pngBytes),
+			Outcome:     OutcomeFetched,
 		}
 	}
 
@@ -205,13 +214,13 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 			BrowserPath: req.BrowserPath,
 		})
 		if err != nil {
-			return WorkerResponse{Error: err.Error()}
+			return failResponse(err)
 		}
 		wf := make([]WorkerFile, 0, len(files))
 		for _, f := range files {
 			wf = append(wf, WorkerFile{Path: f.Path, Content: f.Content, MIMEType: f.MIMEType})
 		}
-		return WorkerResponse{Files: wf, FinalURL: req.Source, ContentType: "text/plain", RawBytes: maxRawBytes}
+		return WorkerResponse{Files: wf, FinalURL: req.Source, ContentType: "text/plain", RawBytes: maxRawBytes, Outcome: OutcomeFetched}
 	}
 
 	needTrace := HasTool(tools, ToolRedirectTrace)
@@ -226,7 +235,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		if needTrace {
 			trRes, trErr := c.FetchConditionalWithOptions(ctx, req.Source, maxBytes, "", "", true)
 			if trErr != nil {
-				return WorkerResponse{Error: trErr.Error()}
+				return failResponse(trErr)
 			}
 			trace = trRes.RedirectTrace
 			httpStatus = trRes.StatusCode
@@ -236,7 +245,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		}
 		body, ct, finalURL, err = c.FetchRenderedWithWait(ctx, targetURL, maxBytes, req.BrowserPath, req.RenderWaitMS)
 		if err != nil {
-			return WorkerResponse{Error: err.Error()}
+			return failResponse(err)
 		}
 		if trace != nil && (ct == "" || strings.Contains(ct, "html")) {
 			trace.MetaRefreshTargets, trace.JSRedirectIndicators = InspectHTMLRedirects(body, finalURL)
@@ -245,7 +254,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		var res FetchResult
 		res, err = c.FetchConditionalWithOptions(ctx, req.Source, maxBytes, req.ETag, req.LastModified, needTrace)
 		if err != nil {
-			return WorkerResponse{Error: err.Error()}
+			return failResponse(err)
 		}
 		if res.NotModified {
 			return WorkerResponse{
@@ -253,6 +262,8 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 				NotModified:  true,
 				ETag:         res.ETag,
 				LastModified: res.LastModified,
+				Outcome:      OutcomeUnchanged,
+				Status:       http.StatusNotModified,
 			}
 		}
 		body, ct, finalURL, etag, lastModified = res.Body, res.ContentType, res.FinalURL, res.ETag, res.LastModified
@@ -268,7 +279,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		}
 		shotBytes, _, err = c.FetchScreenshot(ctx, finalURL, maxBytes, req.BrowserPath, req.RenderWaitMS, vp)
 		if err != nil {
-			return WorkerResponse{Error: err.Error()}
+			return failResponse(err)
 		}
 	}
 
@@ -287,7 +298,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 			Screenshot:   shotBytes,
 		})
 		if err != nil {
-			return WorkerResponse{Error: err.Error()}
+			return failResponse(err)
 		}
 		return WorkerResponse{
 			Files:        files,
@@ -296,6 +307,9 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 			RawBytes:     len(body),
 			ETag:         etag,
 			LastModified: lastModified,
+			Outcome:      OutcomeFetched,
+			Status:       httpStatus,
+			Signals:      observe(body, ct),
 		}
 	}
 
@@ -309,7 +323,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 			Options:  req.ReaderOptions,
 		})
 		if rErr != nil {
-			return WorkerResponse{Error: rErr.Error()}
+			return failResponse(rErr)
 		}
 		files := []WorkerFile{{Path: store.Path, Content: rOut.Text, MIMEType: rOut.MIMEType}}
 		if req.KeepRaw {
@@ -322,14 +336,14 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		if trace != nil {
 			traceJSON, err := trace.MarshalCanonical()
 			if err != nil {
-				return WorkerResponse{Error: err.Error()}
+				return failResponse(err)
 			}
 			files = append(files, WorkerFile{Path: "redirects.json", Content: traceJSON, MIMEType: "application/json"})
 		}
 		if len(shotBytes) > 0 {
 			files = append(files, WorkerFile{Path: "screenshot.png", Content: shotBytes, MIMEType: "image/png"})
 		}
-		return WorkerResponse{
+		resp := WorkerResponse{
 			Files:           files,
 			FinalURL:        finalURL,
 			ContentType:     rOut.MIMEType,
@@ -339,32 +353,40 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 			SourceAsOf:      rOut.SourceAsOf,
 			SourceAsOfBasis: rOut.SourceAsOfBasis,
 			ReaderTruncated: rOut.Truncated,
+			Status:          httpStatus,
+			Signals:         &Signals{SourceContentType: normalizeMediaType(ct)},
 		}
+		assess(&resp, "reader", useRender, len(bytes.TrimSpace(rOut.Text)))
+		return resp
 	}
 
 	content, mime, err := ShapeWithContext(ctx, req.Shape, body, ct, finalURL, useRender, req.Parsers)
 	if err != nil {
-		return WorkerResponse{Error: err.Error()}
+		return failResponse(err)
 	}
 	files := []WorkerFile{{Path: store.Path, Content: content, MIMEType: mime}}
 	if trace != nil {
 		traceJSON, err := trace.MarshalCanonical()
 		if err != nil {
-			return WorkerResponse{Error: err.Error()}
+			return failResponse(err)
 		}
 		files = append(files, WorkerFile{Path: "redirects.json", Content: traceJSON, MIMEType: "application/json"})
 	}
 	if len(shotBytes) > 0 {
 		files = append(files, WorkerFile{Path: "screenshot.png", Content: shotBytes, MIMEType: "image/png"})
 	}
-	return WorkerResponse{
+	resp := WorkerResponse{
 		Files:        files,
 		FinalURL:     finalURL,
 		ContentType:  mime,
 		RawBytes:     len(body),
 		ETag:         etag,
 		LastModified: lastModified,
+		Status:       httpStatus,
+		Signals:      observe(body, ct),
 	}
+	assess(&resp, req.Shape, useRender, len(bytes.TrimSpace(content)))
+	return resp
 }
 
 // sanitizedWorkerEnv builds a minimal child environment that omits $TIDED_HOME, $HOME, and any
@@ -452,15 +474,16 @@ func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, pr
 	if !external {
 		return runWorkerProcess(ctx, workerBin, req)
 	}
-	release, policy, err := gateExternalSource(ctx, req.Source, req.HostIntervalMS, req.MaxConcurrent, precheck)
+	release, policy, crawlDelay, err := gateExternalSource(ctx, req.Source, req.HostIntervalMS, req.MaxConcurrent, precheck)
 	if err != nil {
 		return WorkerResponse{}, err
 	}
 	defer release()
 	resp, err := runWorkerProcess(ctx, workerBin, req)
-	// The robots mark and verdict belong to the keeper: whatever a driver put there is replaced.
+	// The robots facts belong to the keeper: whatever a driver put there is replaced.
 	resp.RobotsPolicy = policy
 	resp.Robots = nil
+	resp.CrawlDelayMS = crawlDelay.Milliseconds()
 	return resp, err
 }
 
@@ -572,8 +595,9 @@ func runWorkerProcess(ctx context.Context, workerBin string, req WorkerRequest) 
 	if err := json.Unmarshal(outBytes, &resp); err != nil {
 		return WorkerResponse{}, fmt.Errorf("fetcher process returned malformed output: %w", err)
 	}
+	resp = normalizeResponse(resp)
 	if resp.Error != "" {
-		return resp, errors.New(resp.Error)
+		return resp, ErrorFromResponse(resp)
 	}
 	if resp.NotModified && strings.TrimSpace(req.ETag) == "" && strings.TrimSpace(req.LastModified) == "" {
 		return WorkerResponse{}, errors.New("fetcher process returned not_modified without conditional validator")

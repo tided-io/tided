@@ -321,8 +321,9 @@ func (p *WorkerPool) Do(ctx context.Context, req WorkerRequest) (WorkerResponse,
 	if res.err != nil {
 		return WorkerResponse{}, res.err
 	}
+	res.resp = normalizeResponse(res.resp)
 	if res.resp.Error != "" {
-		return res.resp, errors.New(res.resp.Error)
+		return res.resp, ErrorFromResponse(res.resp)
 	}
 	if res.resp.NotModified && strings.TrimSpace(req.ETag) == "" && strings.TrimSpace(req.LastModified) == "" {
 		return WorkerResponse{}, errors.New("fetcher process returned not_modified without conditional validator")

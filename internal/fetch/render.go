@@ -177,10 +177,10 @@ func (c *Client) FetchRenderedWithWait(ctx context.Context, rawURL string, maxBy
 	}
 	waitErr := cmd.Wait()
 	if exceeded {
-		return nil, "", "", fmt.Errorf("%s: rendered body exceeds bytes_per_fetch limit (%d bytes)", u.String(), maxBytes)
+		return nil, "", "", failedConfig(ReasonTooLarge, fmt.Errorf("%s: rendered body exceeds bytes_per_fetch limit (%d bytes)", u.String(), maxBytes))
 	}
 	if readErr != nil {
-		return nil, "", "", fmt.Errorf("render read: %w", readErr)
+		return nil, "", "", failed(OutcomeFailedRetryable, ReasonRenderFailed, 0, fmt.Errorf("render read: %w", readErr))
 	}
 	if waitErr != nil {
 		msg := strings.TrimSpace(stderr.String())
@@ -188,9 +188,9 @@ func (c *Client) FetchRenderedWithWait(ctx context.Context, rawURL string, maxBy
 			msg = msg[:200]
 		}
 		if msg != "" {
-			return nil, "", "", fmt.Errorf("render failed (%v): %s", waitErr, msg)
+			return nil, "", "", renderFailure(rctx, fmt.Errorf("render failed (%v): %s", waitErr, msg))
 		}
-		return nil, "", "", fmt.Errorf("render failed: %w", waitErr)
+		return nil, "", "", renderFailure(rctx, fmt.Errorf("render failed: %w", waitErr))
 	}
 	return body, "text/html", u.String(), nil
 }
@@ -266,13 +266,13 @@ func (c *Client) FetchScreenshot(ctx context.Context, rawURL string, maxBytes in
 			msg = msg[:200]
 		}
 		if msg != "" {
-			return nil, "", fmt.Errorf("screenshot failed (%v): %s", err, msg)
+			return nil, "", renderFailure(rctx, fmt.Errorf("screenshot failed (%v): %s", err, msg))
 		}
-		return nil, "", fmt.Errorf("screenshot failed: %w", err)
+		return nil, "", renderFailure(rctx, fmt.Errorf("screenshot failed: %w", err))
 	}
 	f, err := os.Open(outPath)
 	if err != nil {
-		return nil, "", fmt.Errorf("screenshot output missing: %w", err)
+		return nil, "", failed(OutcomeFailedRetryable, ReasonRenderFailed, 0, fmt.Errorf("screenshot output missing: %w", err))
 	}
 	defer f.Close()
 	pngBytes, err := io.ReadAll(io.LimitReader(f, int64(maxBytes)+1))
@@ -280,10 +280,10 @@ func (c *Client) FetchScreenshot(ctx context.Context, rawURL string, maxBytes in
 		return nil, "", fmt.Errorf("screenshot read: %w", err)
 	}
 	if len(pngBytes) == 0 {
-		return nil, "", errors.New("screenshot output empty")
+		return nil, "", failed(OutcomeFailedRetryable, ReasonRenderFailed, 0, errors.New("screenshot output empty"))
 	}
 	if len(pngBytes) > maxBytes {
-		return nil, "", fmt.Errorf("%s: screenshot exceeds bytes_per_fetch limit (%d bytes)", u.String(), maxBytes)
+		return nil, "", failedConfig(ReasonTooLarge, fmt.Errorf("%s: screenshot exceeds bytes_per_fetch limit (%d bytes)", u.String(), maxBytes))
 	}
 	return pngBytes, u.String(), nil
 }
@@ -304,4 +304,13 @@ func (c *Client) validateRenderTarget(ctx context.Context, u *url.URL) error {
 		return err
 	}
 	return nil
+}
+
+// renderFailure types a failed browser process: a deadline is a timeout, anything else is
+// render_failed.
+func renderFailure(ctx context.Context, err error) error {
+	if ctx != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return failed(OutcomeFailedRetryable, ReasonTimeout, 0, err)
+	}
+	return failed(OutcomeFailedRetryable, ReasonRenderFailed, 0, err)
 }

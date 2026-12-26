@@ -44,7 +44,7 @@ func ValidateDriver(name string) error {
 		return nil
 	}
 	if !driverSlugRE.MatchString(s) {
-		return fmt.Errorf("driver %q: want http, chrome, or lowercase slug [a-z0-9_-] (1-32 chars)", name)
+		return failedConfig(ReasonInvalidRequest, fmt.Errorf("driver %q: want http, chrome, or lowercase slug [a-z0-9_-] (1-32 chars)", name))
 	}
 	return nil
 }
@@ -86,7 +86,7 @@ func ResolveExternalDriver(name string) (string, error) {
 			}
 			return envPath, nil
 		}
-		return "", fmt.Errorf("errored: driver %s not installed (%s is not executable)", s, DriverEnvVar(s))
+		return "", failedConfig(ReasonDriverMissing, fmt.Errorf("errored: driver %s not installed (%s is not executable)", s, DriverEnvVar(s)))
 	}
 	if p, err := exec.LookPath("tided-driver-" + s); err == nil {
 		if abs, absErr := filepath.Abs(p); absErr == nil {
@@ -94,7 +94,7 @@ func ResolveExternalDriver(name string) (string, error) {
 		}
 		return p, nil
 	}
-	return "", fmt.Errorf("errored: driver %s not installed", s)
+	return "", failedConfig(ReasonDriverMissing, fmt.Errorf("errored: driver %s not installed", s))
 }
 
 // ValidateCapture checks a module's capture mode ("" defaults to snapshot).

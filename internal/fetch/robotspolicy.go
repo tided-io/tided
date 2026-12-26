@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // RobotsOptOutEnv names the operator-only environment variable listing hosts whose robots.txt
@@ -96,6 +97,7 @@ func RobotsOptOutFromEnv() (RobotsOptOut, error) {
 // worker serving concurrent requests reports each one accurately.
 type fetchAudit struct {
 	robotsSkipped atomic.Bool
+	crawlDelayMS  atomic.Int64 // largest robots.txt Crawl-delay read for this request
 }
 
 type ctxFetchAuditKey struct{}
@@ -103,6 +105,20 @@ type ctxFetchAuditKey struct{}
 func withFetchAudit(ctx context.Context) (context.Context, *fetchAudit) {
 	a := &fetchAudit{}
 	return context.WithValue(ctx, ctxFetchAuditKey{}, a), a
+}
+
+func noteCrawlDelay(ctx context.Context, d time.Duration) {
+	a, ok := ctx.Value(ctxFetchAuditKey{}).(*fetchAudit)
+	if !ok || a == nil || d <= 0 {
+		return
+	}
+	ms := d.Milliseconds()
+	for {
+		cur := a.crawlDelayMS.Load()
+		if ms <= cur || a.crawlDelayMS.CompareAndSwap(cur, ms) {
+			return
+		}
+	}
 }
 
 func markRobotsSkipped(ctx context.Context) {
