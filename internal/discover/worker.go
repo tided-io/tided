@@ -107,11 +107,14 @@ func RunWorker(ctx context.Context, workerBin string, req Request) (Report, erro
 	}
 	gatePolicy := ""
 	if external || replaced {
-		for i, seed := range norm.SeedURLs {
-			check, gerr := fetch.CheckExternalSource(ctx, seed, nil)
-			if gerr != nil {
-				return Report{}, gerr
-			}
+		// Every seed is checked, each robots.txt request and the dispatch itself wait their turn
+		// on the seed's origin, and one slot per origin is held while the driver runs.
+		release, checks, gerr := fetch.GateExternalSources(ctx, norm.SeedURLs, norm.HostIntervalMS, 0)
+		if gerr != nil {
+			return Report{}, gerr
+		}
+		defer release()
+		for i, check := range checks {
 			// The driver is given the URL the keeper checked.
 			norm.SeedURLs[i] = check.URL
 			if check.Policy != "" {
