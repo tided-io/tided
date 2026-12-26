@@ -279,6 +279,28 @@ phases:
             met: true
             method: e2e
             check: verified 2026-12-25 via `sh hack/ci.sh` (`hack/acceptance/fetch_outcomes.sh` PASS on a loopback site with a recording fixture browser driver: a page, a `403`, a `429` with `Retry-After`, a `404`, a `503`, a script-only shell, a PDF and a robots refusal each carry the expected outcome, reason, status and next step; under `-auto` the shell is rendered by one driver start, a clean page, a `404`, a `429` and a robots refusal cost one request and no driver start, a `403` gets one browser attempt and is then reported as refused with the sitemap the probe found, and with no browser the probe runs once)
+      - id: M2.11
+        title: "Agent attachment: routing text, opt-in MCP fetch and the installer"
+        design: ["docs/design/agent-attach.md", "docs/decisions/DR-012-opt-in-mcp-fetch-and-agent-attachment.md"]
+        status: done
+        deliverables:
+          - id: M2.11-d1
+            done: true
+            desc: "The MCP server sends `instructions` and names a situation in every tool description; the default server keeps no network path, held by an import test on `internal/mcpserver` (R-64)"
+          - id: M2.11-d2
+            done: true
+            desc: "`tided mcp -fetch` adds `tided_fetch(url, start, max_bytes)`: one bounded, typed GET per call behind the `robots.txt` gate and per-origin pacing, a per-harness daily ceiling, a reserved scratch project that answers repeat calls, and `-fetch-allow` holding the request and every redirect to named hosts (R-65)"
+          - id: M2.11-d3
+            done: true
+            desc: "`tided mcp -default-project P` names the project where no manifest is found, so one user-level registration serves every directory (R-66)"
+          - id: M2.11-d4
+            done: true
+            desc: "The `tided-fetch` skill ships beside `tided-discover`, both embedded in the binary; `tided agent install|uninstall|status` registers the server, skills and an optional hook with Claude Code, Codex and Antigravity, changing TIDED's own entries only, with a printed diff, a kept backup, `-dry-run` and an idempotent second run; `tided agent rules` and `tided agent hook` (R-67)"
+        acceptance:
+          - id: M2.11-a1
+            met: true
+            method: e2e
+            check: verified 2026-12-26 via `sh hack/acceptance/agent_attach.sh` (PASS on a loopback site and temporary homes: the default server lists six tools and names the command to run; with `-fetch` a page is fetched once, a repeat and a continued read cost no request, a disallowed path is refused with no request for it, a host outside `-fetch-allow` and a redirect that leaves it are refused, and the daily ceiling holds; an install dry run leaves the tree byte-identical, an install keeps a neighbouring entry's bytes and a backup, the registration it wrote starts a working server, a second run writes nothing and `uninstall` restores the earlier bytes; a user-level Claude Code registration goes through the `claude` command; the rules block is written once; the hook answers a failed `curl` and stays silent for a command that worked or carried a credential)
   - id: M3
     title: Install and packaging
     design: ["§5.3", "§5.4", "§5.6"]
@@ -341,6 +363,9 @@ The keeper checks `robots.txt` in a child of its own executable and paces that c
 
 ### M2.10 — Typed fetch results and policy-gated escalation ✅
 A fetch now answers as data: `outcome`, `status`, `reason`, `retry_after_s`, `signals`, and for `tided fetch <url> -json` one `next` step, on failures as well as successes (R-61). `tided fetch <url> -auto` fetches over HTTP and lets the escalation policy choose the single next step (one browser fetch, one probe, or stop) from the shipped `graphula/v1` graph, a Go table held equal to it, or an operator graph (R-62). Proved by `hack/acceptance/fetch_outcomes.sh`.
+
+### M2.11 — Agent attachment ✅
+An attached agent is told when to use TIDED: the MCP server sends `instructions` and every tool description names its situation, and the default server keeps no network path (R-64). `tided mcp -fetch` is the operator's opt-in for one more tool, `tided_fetch`, a bounded and typed GET that answers repeat calls from a scratch project and can be held to named hosts (R-65). `-default-project` lets one user-level registration serve every directory (R-66). `tided agent install` registers the server, the `tided-fetch` and `tided-discover` skills and an optional Claude Code hook with Claude Code, Codex and Antigravity, changing its own entries only (R-67). Proved by `hack/acceptance/agent_attach.sh`.
 
 ### M3 — Install and packaging 🟡
 `tided install` / `tided uninstall` (per-user macOS `launchd` and Linux `systemd --user`), verified `install.sh`, `packaging/homebrew/Casks/tided.rb`, and `hack/release.sh` are shipped. Remaining gate before marking M3 done: Apple Developer ID signing/notarization, publishing `v0.1.0` to the Homebrew tap, and running the manual fresh-macOS-VM Gatekeeper check (`docs/findings-m3.md`).

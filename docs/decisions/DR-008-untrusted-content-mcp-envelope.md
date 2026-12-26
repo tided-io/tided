@@ -107,6 +107,9 @@ JSON-parsing consumers?
   across `tided_read`, `tided_grep`, `resources/read`, and future `tided_diff`.
 - Existing CLI JSON scripts and `sha256` verification pipelines remain intact.
 - Canonical envelope schema publishes to `tided-io/tided-spec/schemas/envelope/`.
+- DR-012 applies Layer 1 to the opt-in `tided_fetch` tool: its answer is always delimited,
+  whatever `-framing` says for the read tools, and the final URL and candidate feeds a page or its
+  server reported travel in a fence of their own.
 
 ## Feedback invited (`@kitsumiko` and `@tided-io/open-source-leadership`)
 

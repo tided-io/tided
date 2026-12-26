@@ -319,6 +319,14 @@ and `bytes`. A read or `tided_grep` over budget returns the same envelope with `
 Nothing else is ever returned: no ranking, no summary, no answer. When the client has declared
 `resources.subscribe`, a new version sends `notifications/resources/updated` for its URI (planned).
 
+The server sends `instructions` in its `initialize` result and names a situation in every tool
+description, so an attached agent knows which tool to call when (R-64). The default server has no
+network path. `tided mcp -fetch` is the operator's opt-in for one more tool, `tided_fetch`: one
+bounded, typed GET per call, answered under DR-008 delimited framing (R-65, DR-012).
+`-default-project` names the project for a user-level registration (R-66), and `tided agent
+install` writes that registration, the skills and an optional hook for Claude Code, Codex and
+Antigravity (R-67). Design: [design/agent-attach.md](design/agent-attach.md).
+
 ### 6.3 `tided status`
 
 ```
