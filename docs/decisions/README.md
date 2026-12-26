@@ -14,3 +14,4 @@ options, decision, consequences, date. Decided by the maintainer. Numbered once,
 | [DR-009](DR-009-file-agnostic-readers-and-open-ecosystem.md) | File-agnostic Reader interface, Merkle version storage, and open plugin repositories | draft (open for review) |
 | [DR-010](DR-010-scale-engine-and-sharding.md) | Single-host scale engine and coordinator-free multi-node sharding | decided 2026-12-20 |
 | [DR-011](DR-011-keeper-driver-gate-and-robots-opt-out.md) | Keeper-side driver gate and operator-held `robots.txt` opt-out | decided 2026-12-25 |
+| [DR-012](DR-012-opt-in-mcp-fetch-and-agent-attachment.md) | Opt-in MCP fetch tool and agent attachment | decided 2026-12-25 |
