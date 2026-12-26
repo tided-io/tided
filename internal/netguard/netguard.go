@@ -19,6 +19,16 @@ import (
 	"time"
 )
 
+// BlockedError reports a host or address the SSRF policy refuses. Callers detect it with
+// errors.As, so a refusal is told apart from a transport failure without reading the message.
+type BlockedError struct{ msg string }
+
+func (e *BlockedError) Error() string { return e.msg }
+
+func blockedf(format string, a ...any) error {
+	return &BlockedError{msg: fmt.Sprintf(format, a...)}
+}
+
 // EnvAllowLoopback is the explicit opt-in environment variable permitting loopback (127.0.0.0/8,
 // ::1, localhost) targets for local test harnesses and development fixtures. Even when set to "1",
 // cloud metadata (169.254.0.0/16), RFC1918 private LANs, CGNAT, and 0.0.0.0/8 remain strictly blocked.
@@ -90,11 +100,11 @@ func ValidateAddr(addr netip.Addr, p Policy) error {
 			if p.AllowLoopback {
 				return nil
 			}
-			return fmt.Errorf("netguard: loopback address %s is blocked", ip)
+			return blockedf("netguard: loopback address %s is blocked", ip)
 		}
 		for _, pfx := range blockedAlwaysV4 {
 			if pfx.Contains(ip) {
-				return fmt.Errorf("netguard: restricted address %s (%s) is blocked", ip, pfx)
+				return blockedf("netguard: restricted address %s (%s) is blocked", ip, pfx)
 			}
 		}
 		for _, pfx := range privateV4 {
@@ -102,7 +112,7 @@ func ValidateAddr(addr netip.Addr, p Policy) error {
 				if p.AllowPrivate {
 					return nil
 				}
-				return fmt.Errorf("netguard: private address %s is blocked", ip)
+				return blockedf("netguard: private address %s is blocked", ip)
 			}
 		}
 		return nil
@@ -111,18 +121,18 @@ func ValidateAddr(addr netip.Addr, p Policy) error {
 		if p.AllowLoopback {
 			return nil
 		}
-		return fmt.Errorf("netguard: loopback address %s is blocked", ip)
+		return blockedf("netguard: loopback address %s is blocked", ip)
 	}
 	for _, pfx := range blockedAlwaysV6 {
 		if pfx.Contains(ip) {
-			return fmt.Errorf("netguard: restricted address %s (%s) is blocked", ip, pfx)
+			return blockedf("netguard: restricted address %s (%s) is blocked", ip, pfx)
 		}
 	}
 	if privateV6.Contains(ip) {
 		if p.AllowPrivate {
 			return nil
 		}
-		return fmt.Errorf("netguard: private address %s is blocked", ip)
+		return blockedf("netguard: private address %s is blocked", ip)
 	}
 	return nil
 }
@@ -205,16 +215,16 @@ func ValidateHost(host string, p Policy) error {
 		return errors.New("netguard: empty host")
 	}
 	if h == "metadata.google.internal" || h == "metadata" || h == "metadata.goog" {
-		return fmt.Errorf("netguard: metadata host %q is blocked", host)
+		return blockedf("netguard: metadata host %q is blocked", host)
 	}
 	if !p.AllowPrivate && strings.HasSuffix(h, ".internal") {
-		return fmt.Errorf("netguard: internal host %q is blocked", host)
+		return blockedf("netguard: internal host %q is blocked", host)
 	}
 	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
 		if p.AllowLoopback {
 			return nil
 		}
-		return fmt.Errorf("netguard: loopback host %q is blocked", host)
+		return blockedf("netguard: loopback host %q is blocked", host)
 	}
 	if addr, err := netip.ParseAddr(h); err == nil {
 		return ValidateAddr(addr, p)
