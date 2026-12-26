@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/tided-io/tided/internal/freshness"
-	"github.com/tided-io/tided/internal/news"
+	"github.com/tided-io/tided/internal/newsconf"
 	"github.com/tided-io/tided/internal/pagecomp"
 	"github.com/tided-io/tided/internal/weburl"
 )
@@ -94,7 +94,7 @@ type File struct {
 }
 
 type Module struct {
-	News               *news.Config      `json:"news,omitempty"`
+	News               *newsconf.Config  `json:"news,omitempty"`
 	Project            string            `json:"project"`
 	Name               string            `json:"name"`
 	Source             string            `json:"source"`
@@ -440,7 +440,7 @@ func validateModule(m *Module) error {
 		}
 	}
 	if m.Shape == "news" {
-		config := news.Config{}
+		config := newsconf.Config{}
 		if m.News != nil {
 			config = *m.News
 		}
