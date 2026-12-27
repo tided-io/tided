@@ -334,6 +334,12 @@ Verified 2026-12-26 via `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, exit `0`): the
 </p>
 <!-- markframe:block:sec-contributing:end -->
 
+Changes come in as pull requests. `sh hack/ci.sh` is the one gate and it runs on your machine: there
+is no hosted workflow to wait for. Every commit is signed off under the [DCO](DCO), and a subsystem
+gets a specification under `docs/design/` before its code merges. [CONTRIBUTING.md](CONTRIBUTING.md)
+has the steps, [GOVERNANCE.md](GOVERNANCE.md) says how decisions are made, and
+[SECURITY.md](SECURITY.md) says how to report a vulnerability in private.
+
 Licensed under [Apache-2.0](LICENSE) · Maintainer: `veronaimars` · Home: <https://tided.io>.
 
 [Discovery Spec](docs/design/discovery.md) · [Design](docs/DESIGN.md) · [Requirements](docs/REQUIREMENTS.md) · [Phases](docs/PHASES.md) · [Decisions](docs/decisions/README.md) · [Contributing](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Security](SECURITY.md) · [DCO](DCO)
