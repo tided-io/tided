@@ -1,15 +1,15 @@
 # Governance
 
-> **Status: bootstrapping (private repository).** TIDED is in pre-launch development with a single
+> **Status: bootstrapping.** TIDED is public and in pre-launch development with a single
 > founding maintainer. This document records the intended governance model the project is growing
 > into; multi-maintainer voting thresholds become operative as additional maintainers are added.
 > [MAINTAINERS.md](MAINTAINERS.md) reflects the current maintainer list.
 
 ## Roles
 
-- **Contributor** — anyone invited to submit code, documentation, issues, or reviews. Every commit
+- **Contributor** — anyone who submits code, documentation, issues, or reviews. Every commit
   carries a [DCO](DCO) `Signed-off-by:` trailer.
-- **Reviewer** — an invited collaborator or contributor who reviews pull requests. Reviews are
+- **Reviewer** — a collaborator or contributor who reviews pull requests. Reviews are
   advisory until a maintainer merges.
 - **Maintainer** — holds merge and release authority, listed in [MAINTAINERS.md](MAINTAINERS.md).
 
