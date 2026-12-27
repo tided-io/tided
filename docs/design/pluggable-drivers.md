@@ -147,3 +147,6 @@ single-document HTTP validators):
 3. Fail closed on missing dependencies (e.g., `errored: no browser`), policy refusals, or oversized
    responses — never return partial or silently downgraded payloads as success. Report a refusal
    as the site stated it (`error` plus `status`); the keeper decides what happens next.
+4. Send the keeper's user agent, `TIDED/0.1 (+https://tided.io/bot)`, on every request to a site. The
+   keeper read `robots.txt` as that client before the driver started, so a site sees one client
+   on every path and its refusal of that client is the answer.
