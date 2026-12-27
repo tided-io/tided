@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build reproducible CGO_ENABLED=0 release archives, SHA256SUMS, and rendered Homebrew
 # cask + source-formula templates for tided-io/tided (M3.1).
+# Needs go, tar, zip and python3 (python3 reads the archives back before they are summed).
 #
 # Optional macOS signing & notarization:
 #   APPLE_SIGN_IDENTITY="Developer ID Application: <Org> (<TEAMID>)"
@@ -16,8 +17,10 @@ OUT="${TIDED_RELEASE_DIR:-$ROOT/dist}"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
-# Archive members carry neutral ownership and no host metadata, so the builder's account name
-# and macOS extended attributes stay out of what is published. The check at the end holds this.
+# Tar members are written as root:root with no extended attributes or resource-fork files, and
+# zip members without extra attributes, so the builder's account name stays out of what is
+# published. A member keeps its mode and time. The check below reads the tar archives back for
+# owner, extended headers and member names, and the zip for member names.
 if tar --version 2>/dev/null | grep -q bsdtar; then
   TAR_NEUTRAL="--uid 0 --gid 0 --uname root --gname root --no-xattrs --no-mac-metadata"
 else
