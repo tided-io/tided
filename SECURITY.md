@@ -2,9 +2,9 @@
 
 ## Reporting a vulnerability
 
-TIDED is currently a private pre-release repository maintained by `@veronaimars`.
+TIDED is maintained by `@veronaimars`. Report a security issue privately through the repository's **Security** tab ("Report a vulnerability"). Please do not post exploit details in a public issue.
 
-If you discover a security issue — including process-isolation escapes, SSRF/redirect bypasses, `robots.txt` bypasses, path traversal in the store, or budget-enforcement bypasses — please report it privately to the maintainer rather than posting exploit details in public channels.
+Worth a private report: process-isolation escapes, SSRF/redirect bypasses, `robots.txt` bypasses, path traversal in the store, and budget-enforcement bypasses.
 
 ## Security boundaries enforced by design
 
