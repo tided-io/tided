@@ -142,6 +142,9 @@ open-source projects into TIDED's open contracts:
    characters decoded. The host is written in ASCII: a source whose host is in another script is
    refused before your driver starts, so list an internationalised name in its punycode form
    (`xn--...`). Fetch that string as given.
+6. Send the keeper's user agent, `TIDED/0.1 (+https://tided.io/bot)`, on every request your driver
+   makes to a site. The keeper read `robots.txt` as that client, and <https://tided.io/bot> tells
+   a site's owner what it is.
 
 ### Operator `robots.txt` opt-out
 
