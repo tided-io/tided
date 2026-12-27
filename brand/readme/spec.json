@@ -188,7 +188,7 @@
           "sub": "tided-io/tided-spec",
           "accent": "blue",
           "items": ["reader.v1", "freshness.v1", "recipe · event", "envelope · toml"],
-          "tag": "8 SCHEMAS"
+          "tag": "9 SCHEMAS"
         },
         {
           "label": "CORE ENGINE",
