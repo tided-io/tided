@@ -107,7 +107,7 @@ One static Go binary. Apache-2.0 open core with zero cloud account or per-page m
 </details>
 
 <p align="center">
-  <sub>Explore the full inline interactive architecture directly at <a href="https://tided.io/open-source/#visual-map"><strong>tided.io/open-source</strong></a> · Sister repos: <a href="https://github.com/tided-io/tided-plugins"><code>tided-plugins</code></a> &amp; <a href="https://github.com/tided-io/tided-spec"><code>tided-spec</code></a></sub>
+  <sub>Explore the full inline interactive architecture directly at <a href="https://tided.io/open-source/#visual-map"><strong>tided.io/open-source</strong></a> · Sister repos: <a href="https://github.com/tided-io/tided-plugins"><code>tided-plugins</code></a>, <a href="https://github.com/tided-io/tided-browser"><code>tided-browser</code></a> &amp; <a href="https://github.com/tided-io/tided-spec"><code>tided-spec</code></a></sub>
 </p>
 
 <!-- markframe:block:capability-grid:start -->
@@ -204,19 +204,40 @@ EOF
 <details>
 <summary>Copy as Markdown</summary>
 
-| Agent / Runtime | Skill / Loop Attachment | Read Interface | Authority |
+| Agent / Runtime | Attach With | Read Interface | Authority |
 | :--- | :--- | :--- | ---: |
-| `Claude Code` | ~/.claude/skills/tided-discover | `tided mcp (stdio)` | read-only MCP |
-| `Codex` | ~/.codex/skills/tided-discover | `tided mcp (stdio)` | read-only MCP |
-| `Antigravity` | ~/.agents/skills/tided-discover | `tided mcp (stdio)` | read-only MCP |
-| `Local HF / Ollama` | harness/toolcalls.py --mcp | `OpenAI HTTP + MCP` | bounded 1.9k tok |
+| `Claude Code` | `tided agent install claude` | `tided mcp (stdio)` | read-only MCP |
+| `Codex` | `tided agent install codex` | `tided mcp (stdio)` | read-only MCP |
+| `Antigravity` | `tided agent install antigravity` | `tided mcp (stdio)` | read-only MCP |
+| `Local HF / Ollama` | `harness/toolcalls.py --mcp` | `OpenAI HTTP + MCP` | bounded 1.9k tok |
 
 <sub>TABLE 1 — PORTABLE AGENT & LOCAL MODEL WIRING · SAME BINARY, SAME TIDED.TOML, ZERO DRIFT</sub>
 
 </details>
 <!-- markframe:block:agents-table:end -->
 
-See [docs/user/local-models-and-agents.md](docs/user/local-models-and-agents.md) and [skills/tided-discover/SKILL.md](skills/tided-discover/SKILL.md) for full Claude Code, Codex, Antigravity, Ollama, `llama-server`, and vLLM setup.
+```sh
+tided agent install all -dry-run        # print every diff and command; change nothing
+tided agent install all                 # Claude Code, Codex and Antigravity, for this user
+tided agent install claude -fetch       # also offer the tided_fetch tool to the agent
+tided fetch https://example.org/some/page -auto -json   # the same read from a shell
+```
+
+`tided agent install` registers the server and both skills
+([`tided-discover`](skills/tided-discover/SKILL.md), [`tided-fetch`](skills/tided-fetch/SKILL.md))
+with each agent. It changes only TIDED's own entries, prints the diff and keeps a backup, and
+`tided agent uninstall` takes them out again.
+
+The server is read-only until you add `-fetch`. With it the agent gets one more tool,
+`tided_fetch` with a `url`: the keeper reads `robots.txt`, paces the site, fetches the page and
+answers with a typed result (`outcome`, `status`, `reason`) and the one `next` step. That gives an
+agent whose plain request was refused somewhere to go that is not a second blind request. `-auto`
+makes the HTTP fetch and, when the page is a script shell or empty, one fetch with a browser driver.
+
+See [docs/user/local-models-and-agents.md](docs/user/local-models-and-agents.md) for the full Claude
+Code, Codex, Antigravity, Ollama, `llama-server` and vLLM setup, and
+[docs/user/extending.md](docs/user/extending.md) for the drivers, including the browser driver in
+[`tided-browser`](https://github.com/tided-io/tided-browser).
 
 <!-- markframe:block:arch-layers:start -->
 <p align="center">
@@ -269,11 +290,11 @@ See [docs/user/local-models-and-agents.md](docs/user/local-models-and-agents.md)
 
 <!-- markframe:block:status-kpis:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/stats-status-kpis.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/stats-status-kpis-light.svg"/><img src="./brand/readme/stats-status-kpis.svg" width="100%" alt="VERIFIED LOCAL GATE -- Phases Met: M0–M2.8, Race Tests: 18 / 18, Static Targets: 3 OS, 10k Warm 304: 5.14 s"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/stats-status-kpis.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/stats-status-kpis-light.svg"/><img src="./brand/readme/stats-status-kpis.svg" width="100%" alt="VERIFIED LOCAL GATE -- Phases Met: M0–M2.12, Race Tests: 20 / 20, Static Targets: 3 OS, 10k Warm 304: 5.14 s"/></picture>
 </p>
 <!-- markframe:block:status-kpis:end -->
 
-Verified 2026-12-20 via `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, real `graphula` binary, exit `0`): `M0`–`M2.8` pass across all 17 `-race` Go packages (`R-42`–`R-58`, DR-007–DR-010, statutory fixtures, and DCO). Scale verified via `sh hack/bench/scale.sh 10000 50 128` (`20.25s` cold / `5.14s` warm `304` at `77 MiB` RSS). Open M2 follow-ups (`R-38` auth headers, corporate TLS fixture, `news`/`upkeep` worker isolation) and M3 notarized packaging are tracked in [docs/PHASES.md](docs/PHASES.md).
+Verified 2026-12-26 via `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, exit `0`): the acceptance gates `M0`–`M2.12` pass, and so do the `-race` tests of all 20 Go packages that have tests (23 packages in all). Scale verified 2026-12-20 via `sh hack/bench/scale.sh 10000 50 128` (`20.25s` cold / `5.14s` warm `304` at `77 MiB` RSS). M3, install and notarized packaging, is in progress and tracked in [docs/PHASES.md](docs/PHASES.md).
 
 <!-- markframe:block:sec-layout:start -->
 <a id="layout"></a>
@@ -284,7 +305,7 @@ Verified 2026-12-20 via `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, real `graphula
 
 <!-- markframe:block:layout-table:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/table-layout-table.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/table-layout-table-light.svg"/><img src="./brand/readme/table-layout-table.svg" width="100%" alt="TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 18 GO PACKAGES + PORTABLE SKILLS &amp; GATES"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/table-layout-table.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/table-layout-table-light.svg"/><img src="./brand/readme/table-layout-table.svg" width="100%" alt="TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 23 GO PACKAGES + PORTABLE SKILLS &amp; GATES"/></picture>
 </p>
 
 <details>
@@ -293,15 +314,15 @@ Verified 2026-12-20 via `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, real `graphula
 | Path | Role | Highlights |
 | :--- | :--- | :--- |
 | `cmd/ · internal/` | Static Go CLI, daemon & workers | `discover, search, pagecomp, fetch, mcp` |
-| `skills/tided-discover/` | Portable open Agent Skill | `Claude Code, Codex & Antigravity` |
+| `skills/` | Portable open Agent Skills | `tided-discover & tided-fetch` |
 | `examples/policy-gate/` | Graphula 3-valued graphs | `discovery-escalation & capture` |
 | `examples/crawler-core-template/` | Runnable extension pack | `template-search & template-driver` |
 | `docs/design/` | Subsystem wire contracts | `discovery, drivers, pagecomp, gates` |
 | `docs/user/` | Operator & local-HF guides | `local-models, extending, grounding` |
 | `harness/` | Zero-dep local proof loop | `toolcalls.py & 5-arm benchmark` |
-| `hack/ci.sh · acceptance/` | Single local commit gate | `brand, vet, 3-OS, -race, M0–M2.8` |
+| `hack/ci.sh · acceptance/` | Single local commit gate | `brand, vet, 3-OS, -race, M0–M2.12` |
 
-<sub>TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 18 GO PACKAGES + PORTABLE SKILLS & GATES</sub>
+<sub>TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 23 GO PACKAGES + PORTABLE SKILLS & GATES</sub>
 
 </details>
 <!-- markframe:block:layout-table:end -->

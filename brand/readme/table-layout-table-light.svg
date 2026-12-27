@@ -11,9 +11,9 @@
     <text x="280.0" y="62" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Static Go CLI, daemon &amp; workers</text>
     <text x="528.0" y="62" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">discover, search, pagecomp, fetch, mcp</text>
     <line x1="0" y1="78.5" x2="820" y2="78.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
-    <text x="0.0" y="104" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">skills/tided-discover/</text>
-    <text x="280.0" y="104" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Portable open Agent Skill</text>
-    <text x="528.0" y="104" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">Claude Code, Codex &amp; Antigravity</text>
+    <text x="0.0" y="104" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">skills/</text>
+    <text x="280.0" y="104" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Portable open Agent Skills</text>
+    <text x="528.0" y="104" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">tided-discover &amp; tided-fetch</text>
     <line x1="0" y1="120.5" x2="820" y2="120.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
     <text x="0.0" y="146" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">examples/policy-gate/</text>
     <text x="280.0" y="146" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Graphula 3-valued graphs</text>
@@ -37,8 +37,8 @@
     <line x1="0" y1="330.5" x2="820" y2="330.5" stroke="#e3e4e8" stroke-opacity="0.55" stroke-width="1"/>
     <text x="0.0" y="356" text-anchor="start" fill="#1b1523" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">hack/ci.sh · acceptance/</text>
     <text x="280.0" y="356" text-anchor="start" fill="#1b1523" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">Single local commit gate</text>
-    <text x="528.0" y="356" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">brand, vet, 3-OS, -race, M0–M2.8</text>
+    <text x="528.0" y="356" text-anchor="start" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="400">brand, vet, 3-OS, -race, M0–M2.12</text>
     <line x1="0" y1="372.75" x2="820" y2="372.75" stroke="#1b1523" stroke-opacity="0.72" stroke-width="1.5"/>
-    <text x="0" y="394" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 18 GO PACKAGES + PORTABLE SKILLS &amp; GATES</text>
+    <text x="0" y="394" fill="#635e6b" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.4">TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 23 GO PACKAGES + PORTABLE SKILLS &amp; GATES</text>
   </g>
 </svg>

@@ -194,14 +194,14 @@
           "label": "CORE ENGINE",
           "sub": "tided-io/tided",
           "accent": "cyan",
-          "items": ["18 Go pkgs", "recipe · event", "versions · diff", "MCP subscribe"],
+          "items": ["23 Go pkgs", "recipe · event", "versions · diff", "MCP subscribe"],
           "tag": "CGO_ENABLED=0"
         },
         {
           "label": "ISOLATED PLUGINS",
           "sub": "tided-io/tided-plugins",
           "accent": "teal",
-          "items": ["pdf·xlsx·docx", "driver-cdp", "playwright", "search-*"],
+          "items": ["pdf·xlsx·docx", "cdp·playwright", "tided-browser", "search-*"],
           "tag": "STRIPPED ENV"
         },
         {
@@ -324,7 +324,7 @@
       "index": "03",
       "eyebrow": "CLAUDE CODE · CODEX · ANTIGRAVITY · LOCAL HF",
       "title": "One Skill & Truth Plane Across Every Agent",
-      "meta": "SKILLS/TIDED-DISCOVER/SKILL.MD",
+      "meta": "TIDED AGENT INSTALL · MCP",
       "accent": "cyan"
     },
     "agents-table": {
@@ -334,14 +334,14 @@
       "caption": "TABLE 1 — PORTABLE AGENT & LOCAL MODEL WIRING · SAME BINARY, SAME TIDED.TOML, ZERO DRIFT",
       "columns": [
         { "label": "Agent / Runtime", "style": "mono" },
-        { "label": "Skill / Loop Attachment", "style": "sans" },
+        { "label": "Attach With", "style": "mono" },
         { "label": "Read Interface", "style": "mono" },
         { "label": "Authority", "align": "right", "style": "status" }
       ],
       "rows": [
-        ["Claude Code", "~/.claude/skills/tided-discover", "tided mcp (stdio)", { "text": "read-only MCP", "accent": "teal" }],
-        ["Codex", "~/.codex/skills/tided-discover", "tided mcp (stdio)", { "text": "read-only MCP", "accent": "teal" }],
-        ["Antigravity", "~/.agents/skills/tided-discover", "tided mcp (stdio)", { "text": "read-only MCP", "accent": "teal" }],
+        ["Claude Code", "tided agent install claude", "tided mcp (stdio)", { "text": "read-only MCP", "accent": "teal" }],
+        ["Codex", "tided agent install codex", "tided mcp (stdio)", { "text": "read-only MCP", "accent": "teal" }],
+        ["Antigravity", "tided agent install antigravity", "tided mcp (stdio)", { "text": "read-only MCP", "accent": "teal" }],
         ["Local HF / Ollama", "harness/toolcalls.py --mcp", "OpenAI HTTP + MCP", { "text": "bounded 1.9k tok", "accent": "amber" }]
       ]
     },
@@ -466,10 +466,10 @@
       "variant": "monograph",
       "eyebrow": "VERIFIED LOCAL GATE",
       "meta": "SH HACK/CI.SH · GO 1.27",
-      "caption": "METRICS 1 — HOST VERIFICATION SNAPSHOT ACROSS ALL 18 GO PACKAGES AND ACCEPTANCE GATES",
+      "caption": "METRICS 1 — HOST VERIFICATION SNAPSHOT ACROSS ALL 23 GO PACKAGES AND ACCEPTANCE GATES",
       "items": [
-        { "label": "Phases Met", "value": "M0–M2.8", "delta": "DONE", "detail": "M2 closed; M3 in progress", "accent": "teal" },
-        { "label": "Race Tests", "value": "18 / 18", "delta": "-race", "detail": "All Go packages pass", "accent": "cyan" },
+        { "label": "Phases Met", "value": "M0–M2.12", "delta": "DONE", "detail": "M2 closed; M3 in progress", "accent": "teal" },
+        { "label": "Race Tests", "value": "20 / 20", "delta": "-race", "detail": "Every tested package", "accent": "cyan" },
         { "label": "Static Targets", "value": "3 OS", "delta": "cgo=0", "detail": "macOS · Linux · Win", "accent": "blue" },
         { "label": "10k Warm 304", "value": "5.14 s", "delta": "1.9k/s", "detail": "77 MiB RSS · Mac mini", "accent": "amber" }
       ]
@@ -489,7 +489,7 @@
       "type": "table",
       "variant": "booktabs",
       "copy_fallback": true,
-      "caption": "TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 18 GO PACKAGES + PORTABLE SKILLS & GATES",
+      "caption": "TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 23 GO PACKAGES + PORTABLE SKILLS & GATES",
       "columns": [
         { "label": "Path", "style": "mono" },
         { "label": "Role", "style": "sans" },
@@ -497,13 +497,13 @@
       ],
       "rows": [
         ["cmd/ · internal/", "Static Go CLI, daemon & workers", "discover, search, pagecomp, fetch, mcp"],
-        ["skills/tided-discover/", "Portable open Agent Skill", "Claude Code, Codex & Antigravity"],
+        ["skills/", "Portable open Agent Skills", "tided-discover & tided-fetch"],
         ["examples/policy-gate/", "Graphula 3-valued graphs", "discovery-escalation & capture"],
         ["examples/crawler-core-template/", "Runnable extension pack", "template-search & template-driver"],
         ["docs/design/", "Subsystem wire contracts", "discovery, drivers, pagecomp, gates"],
         ["docs/user/", "Operator & local-HF guides", "local-models, extending, grounding"],
         ["harness/", "Zero-dep local proof loop", "toolcalls.py & 5-arm benchmark"],
-        ["hack/ci.sh · acceptance/", "Single local commit gate", "brand, vet, 3-OS, -race, M0–M2.8"]
+        ["hack/ci.sh · acceptance/", "Single local commit gate", "brand, vet, 3-OS, -race, M0–M2.12"]
       ]
     },
     "sec-contributing": {

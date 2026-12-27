@@ -4,31 +4,31 @@
     <line x1="0" y1="0.75" x2="820" y2="0.75" stroke="#efe9f2" stroke-opacity="0.72" stroke-width="1.5"/>
     <rect x="0" y="0" width="32" height="2" fill="#f28a4a"/>
     <text x="0.0" y="24" text-anchor="start" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">AGENT / RUNTIME</text>
-    <text x="206.0" y="24" text-anchor="start" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">SKILL / LOOP ATTACHMENT</text>
-    <text x="464.0" y="24" text-anchor="start" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">READ INTERFACE</text>
+    <text x="189.0" y="24" text-anchor="start" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">ATTACH WITH</text>
+    <text x="487.0" y="24" text-anchor="start" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">READ INTERFACE</text>
     <text x="820.0" y="24" text-anchor="end" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.0">AUTHORITY</text>
     <line x1="0" y1="35.5" x2="820" y2="35.5" stroke="#4f2c56" stroke-width="1"/>
     <text x="0.0" y="62" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">Claude Code</text>
-    <text x="206.0" y="62" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">~/.claude/skills/tided-discover</text>
-    <text x="464.0" y="62" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">tided mcp (stdio)</text>
+    <text x="189.0" y="62" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">tided agent install claude</text>
+    <text x="487.0" y="62" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">tided mcp (stdio)</text>
     <circle cx="717.3" cy="58.5" r="3" fill="#7fcf8e"/>
     <text x="820.0" y="62" text-anchor="end" fill="#7fcf8e" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="600">read-only MCP</text>
     <line x1="0" y1="78.5" x2="820" y2="78.5" stroke="#36253c" stroke-opacity="0.55" stroke-width="1"/>
     <text x="0.0" y="104" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">Codex</text>
-    <text x="206.0" y="104" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">~/.codex/skills/tided-discover</text>
-    <text x="464.0" y="104" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">tided mcp (stdio)</text>
+    <text x="189.0" y="104" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">tided agent install codex</text>
+    <text x="487.0" y="104" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">tided mcp (stdio)</text>
     <circle cx="717.3" cy="100.5" r="3" fill="#7fcf8e"/>
     <text x="820.0" y="104" text-anchor="end" fill="#7fcf8e" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="600">read-only MCP</text>
     <line x1="0" y1="120.5" x2="820" y2="120.5" stroke="#36253c" stroke-opacity="0.55" stroke-width="1"/>
     <text x="0.0" y="146" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">Antigravity</text>
-    <text x="206.0" y="146" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">~/.agents/skills/tided-discover</text>
-    <text x="464.0" y="146" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">tided mcp (stdio)</text>
+    <text x="189.0" y="146" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">tided agent install antigravity</text>
+    <text x="487.0" y="146" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">tided mcp (stdio)</text>
     <circle cx="717.3" cy="142.5" r="3" fill="#7fcf8e"/>
     <text x="820.0" y="146" text-anchor="end" fill="#7fcf8e" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="600">read-only MCP</text>
     <line x1="0" y1="162.5" x2="820" y2="162.5" stroke="#36253c" stroke-opacity="0.55" stroke-width="1"/>
     <text x="0.0" y="188" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">Local HF / Ollama</text>
-    <text x="206.0" y="188" text-anchor="start" fill="#efe9f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400">harness/toolcalls.py --mcp</text>
-    <text x="464.0" y="188" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">OpenAI HTTP + MCP</text>
+    <text x="189.0" y="188" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">harness/toolcalls.py --mcp</text>
+    <text x="487.0" y="188" text-anchor="start" fill="#efe9f2" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="12.5" font-weight="400">OpenAI HTTP + MCP</text>
     <circle cx="695.9" cy="184.5" r="3" fill="#e0b24a"/>
     <text x="820.0" y="188" text-anchor="end" fill="#e0b24a" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="600">bounded 1.9k tok</text>
     <line x1="0" y1="204.75" x2="820" y2="204.75" stroke="#efe9f2" stroke-opacity="0.72" stroke-width="1.5"/>
