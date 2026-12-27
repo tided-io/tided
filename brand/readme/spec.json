@@ -137,7 +137,7 @@
         "Authoritative YAML phase ledger paired with",
         "executable gates under hack/acceptance/."
       ],
-      "footer": "GATE  ·  sh hack/ci.sh (M0–M2.8 green)"
+      "footer": "GATE  ·  sh hack/ci.sh (M0–M2.12 green)"
     }
   ],
   "blocks": {
@@ -458,7 +458,7 @@
       "index": "05",
       "eyebrow": "DELIVERY LEDGER",
       "title": "Verified Status",
-      "meta": "SH HACK/CI.SH · M0–M2.8",
+      "meta": "SH HACK/CI.SH · M0–M2.12",
       "accent": "teal"
     },
     "status-kpis": {

@@ -6,7 +6,7 @@
     <text x="0" y="23" fill="#7fcf8e" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" letter-spacing="0.8">05</text>
     <text x="23.8" y="23" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10.5">/</text>
     <text x="37.8" y="23" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="1.2">DELIVERY LEDGER</text>
-    <text x="820" y="23" text-anchor="end" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.8">SH HACK/CI.SH · M0–M2.8</text>
+    <text x="820" y="23" text-anchor="end" fill="#a79fae" font-family="'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.8">SH HACK/CI.SH · M0–M2.12</text>
     <text x="0" y="51" fill="#efe9f2" font-family="Georgia, 'Times New Roman', serif" font-size="21" font-weight="700">Verified Status</text>
   </g>
 </svg>
