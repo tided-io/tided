@@ -7,6 +7,5 @@ and decision making.
 |---|---|
 | `@veronaimars` | all |
 
-> TIDED currently has a single founding maintainer while in pre-launch private development. Outside
-> collaborators invited to read or review pull requests do not hold maintainer merge authority
-> unless listed here.
+> TIDED currently has a single founding maintainer while in pre-launch development. Contributors
+> and reviewers do not hold maintainer merge authority unless listed here.
