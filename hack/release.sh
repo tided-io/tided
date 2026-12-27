@@ -16,6 +16,16 @@ OUT="${TIDED_RELEASE_DIR:-$ROOT/dist}"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
+# Archive members carry neutral ownership and no host metadata, so the builder's account name
+# and macOS extended attributes stay out of what is published. The check at the end holds this.
+if tar --version 2>/dev/null | grep -q bsdtar; then
+  TAR_NEUTRAL="--uid 0 --gid 0 --uname root --gname root --no-xattrs --no-mac-metadata"
+else
+  TAR_NEUTRAL="--owner=0 --group=0 --numeric-owner"
+fi
+COPYFILE_DISABLE=1
+export COPYFILE_DISABLE
+
 echo "==> [release] building tided v$VERSION (CGO_ENABLED=0)"
 for pair in darwin:arm64 darwin:amd64 linux:amd64 windows:amd64; do
   os_name="${pair%:*}"
@@ -45,14 +55,43 @@ for pair in darwin:arm64 darwin:amd64 linux:amd64 windows:amd64; do
   cp LICENSE NOTICE README.md "$stage/"
   if [ "$os_name" = "windows" ]; then
     archive="tided_${VERSION}_${os_name}_${arch_name}.zip"
-    (cd "$stage" && zip -q -r "$OUT/$archive" "$bin" LICENSE NOTICE README.md)
+    (cd "$stage" && zip -q -X -r "$OUT/$archive" "$bin" LICENSE NOTICE README.md)
   else
     archive="tided_${VERSION}_${os_name}_${arch_name}.tar.gz"
-    tar -C "$stage" -czf "$OUT/$archive" "$bin" LICENSE NOTICE README.md
+    # shellcheck disable=SC2086 # TAR_NEUTRAL is a list of flags
+    tar $TAR_NEUTRAL -C "$stage" -czf "$OUT/$archive" "$bin" LICENSE NOTICE README.md
   fi
   rm -rf "$stage"
   echo "  packed $archive"
 done
+
+echo "==> [release] checking archive members"
+python3 - "$OUT" <<'PY'
+import glob, os, sys, tarfile, zipfile
+
+out = sys.argv[1]
+want = {"tided", "tided.exe", "LICENSE", "NOTICE", "README.md"}
+bad = []
+for path in sorted(glob.glob(os.path.join(out, "tided_*"))):
+    name = os.path.basename(path)
+    if path.endswith(".tar.gz"):
+        with tarfile.open(path) as tar:
+            for m in tar.getmembers():
+                if m.name not in want:
+                    bad.append(f"{name}: unexpected member {m.name}")
+                if (m.uid, m.gid) != (0, 0) or m.uname not in ("", "root") or m.gname not in ("", "root"):
+                    bad.append(f"{name}: {m.name} is owned by {m.uname or m.uid}:{m.gname or m.gid}, want root:root")
+                if m.pax_headers:
+                    bad.append(f"{name}: {m.name} carries extended headers {sorted(m.pax_headers)}")
+    else:
+        with zipfile.ZipFile(path) as z:
+            for n in z.namelist():
+                if n not in want:
+                    bad.append(f"{name}: unexpected member {n}")
+for line in bad:
+    print("release.sh: " + line, file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
 
 (
   cd "$OUT"
