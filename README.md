@@ -230,7 +230,7 @@ tided fetch https://example.org/some/page -auto -json   # the same read from a s
 `tided agent install` registers the server and both skills
 ([`tided-discover`](skills/tided-discover/SKILL.md), [`tided-fetch`](skills/tided-fetch/SKILL.md))
 with each agent. It changes only TIDED's own entries, prints the diff and keeps a backup, and
-`tided agent uninstall` takes them out again.
+`tided agent uninstall all` takes them out again.
 
 The server is read-only until you add `-fetch`. With it the agent gets one more tool,
 `tided_fetch` with a `url`: the keeper reads `robots.txt`, paces the site, fetches the page and
