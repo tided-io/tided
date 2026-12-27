@@ -224,7 +224,7 @@
         { "title": "READERS", "sub1": "csv · json", "sub2": "tided-reader-pdf", "accent": "violet", "arrow_label": "FENCE" },
         { "title": "READ MCP", "sub1": "sha256 · caps", "sub2": "structured", "accent": "teal" }
       ],
-      "status": "discovery never mutates disk · MCP has 0 network imports",
+      "status": "discovery never mutates disk · MCP read-only by default",
       "status_accent": "teal",
       "status_pulse": true
     },
