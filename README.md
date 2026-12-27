@@ -216,6 +216,10 @@ EOF
 </details>
 <!-- markframe:block:agents-table:end -->
 
+These commands are on `main`. The `v0.1.0-rc.1` release, which the Homebrew formula builds, is
+older than they are. Until the next release, build the keeper from this repository
+(`CGO_ENABLED=0 go build -o ./tided ./cmd/tided`) and put that binary on your `PATH`.
+
 ```sh
 tided agent install all -dry-run        # print every diff and command; change nothing
 tided agent install all                 # Claude Code, Codex and Antigravity, for this user
