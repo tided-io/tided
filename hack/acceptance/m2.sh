@@ -7,6 +7,9 @@
 #  4. parser/worker crash kills only the isolated worker; daemon and store survive and status reports errored
 #  5. render=true fails closed with "errored: no browser" when absent and renders JS via fixture browser
 #  6. zero leaked http server or daemon processes
+#  7. the daemon `tided add` starts carries -stop-without-store and stops when its store is removed,
+#     or emptied around what a pass wrote; a daemon with that flag does not start without a store
+#     and makes none; one without the flag keeps running
 set -eu
 
 cd "$(dirname "$0")/../.."
@@ -22,6 +25,11 @@ cleanup() {
     kill "$dpid" 2>/dev/null || true
     wait "$dpid" 2>/dev/null || true
     dpid=""
+  fi
+  if [ -n "${apid:-}" ]; then
+    # Started by `tided add`, so it is no child of this shell: there is nothing to wait for.
+    kill "$apid" 2>/dev/null || true
+    apid=""
   fi
   if [ -n "${httpd:-}" ]; then
     kill "$httpd" 2>/dev/null || true
@@ -220,5 +228,121 @@ chmod +x "$work/fake-chrome.sh"
 TIDED_BROWSER="$work/fake-chrome.sh" "$T" fetch -project m2gate -force >/dev/null 2>&1
 "$T" read rendered -project m2gate | grep -q "JS_RENDERED_BY_M2" || { echo "M2: fixture browser render failed"; exit 1; }
 echo "[m2] render tier verified"
+
+echo "[m2] 5. verify which daemon stops when its store is removed"
+# The helpers below read their arguments from named variables, set on the line that calls them.
+# exited waits up to wsecs seconds for process wpid to exit.
+exited() {
+  i=0
+  while kill -0 "$wpid" 2>/dev/null && [ "$i" -lt "$wsecs" ]; do sleep 1; i=$((i + 1)); done
+  ! kill -0 "$wpid" 2>/dev/null
+}
+# scratch_store makes a store at store_dir the way a person does, with `tided add`, and leaves in
+# apid the daemon that command started.
+scratch_store() {
+  TIDED_HOME="$store_dir" "$T" add "http://127.0.0.1:${port}/article.html" -project m2stop -name article -schedule 1h -shape page >"$work/add-stop.out" 2>&1 || {
+    echo "M2: tided add on a scratch store failed"; cat "$work/add-stop.out"; exit 1; }
+  [ -f "$store_dir/daemon.pid" ] || { echo "M2: tided add left no daemon.pid"; cat "$work/add-stop.out"; exit 1; }
+  apid="$(cat "$store_dir/daemon.pid")"
+}
+# remove_store removes the store at store_dir. The daemon `tided add` started may be writing its
+# first pass at that moment, and what it writes keeps the directory from going. The removal is
+# then tried again, after that pass.
+remove_store() {
+  i=0
+  while ! rm -rf "$store_dir" 2>/dev/null; do
+    i=$((i + 1))
+    [ "$i" -lt 5 ] || { echo "M2: the scratch store $store_dir could not be removed"; exit 1; }
+    sleep 1
+  done
+}
+# flagged_daemon makes a store at store_dir and serves it with a daemon started by hand with the
+# flag, left in dpid, so that what the daemon says is kept in said_in, outside the store. It
+# returns after the daemon's first pass, the one pass that writes into a store with nothing due.
+flagged_daemon() {
+  scratch_store
+  kill "$apid" 2>/dev/null || true
+  wpid="$apid" wsecs=10 exited || { echo "M2: the daemon tided add started did not stop when signalled"; exit 1; }
+  apid=""
+  TIDED_HOME="$store_dir" "$T" daemon -tick 200ms -stop-without-store >"$said_in" 2>&1 &
+  dpid=$!
+  i=0
+  while [ "$(cat "$store_dir/daemon.pid" 2>/dev/null || true)" != "$dpid" ] && [ "$i" -lt 10 ]; do sleep 1; i=$((i + 1)); done
+  [ "$(cat "$store_dir/daemon.pid" 2>/dev/null || true)" = "$dpid" ] || { echo "M2: a daemon with -stop-without-store did not start on a scratch store"; cat "$said_in"; exit 1; }
+  sleep 1
+}
+# stopped_saying waits for the daemon in dpid to stop and looks for saying in what it said.
+stopped_saying() {
+  if ! wpid="$dpid" wsecs=10 exited; then
+    echo "M2: daemon kept running; expected it to stop saying: $saying"
+    cat "$said_in"
+    exit 1
+  fi
+  wait "$dpid" 2>/dev/null || true
+  dpid=""
+  grep -q "$saying" "$said_in" || { echo "M2: daemon stopped without saying: $saying"; cat "$said_in"; exit 1; }
+}
+
+# The case that leaked: a scratch store, `tided add`, then the store removed. Nobody supervises
+# the daemon `tided add` starts, so it must carry the flag and stop on its own.
+store_dir="$work/add-home"
+scratch_store
+ps -o args= -p "$apid" | grep -q -- '-stop-without-store' || {
+  echo "M2: the daemon tided add started does not carry -stop-without-store"
+  ps -o args= -p "$apid" || true
+  exit 1
+}
+remove_store
+wpid="$apid" wsecs=15 exited || { echo "M2: the daemon tided add started kept running after its store was removed"; exit 1; }
+apid=""
+
+# With the flag: stops within a few ticks of its store being gone, says why, and puts nothing
+# back. The store is moved away in one step, so the daemon cannot see it half removed: a removal
+# takes the lock file before the directory, and a tick between the two gives the other reason.
+store_dir="$work/gone-home" said_in="$work/gone-daemon.log"
+flagged_daemon
+mv "$store_dir" "$store_dir.moved"
+saying="was removed or replaced; stopping"
+stopped_saying
+[ ! -e "$store_dir" ] || { echo "M2: the stopped daemon put its store path back"; exit 1; }
+
+# A removal that runs into a pass cannot finish: the directory stays, holding what the pass
+# wrote, without the lock file the starting command left. The daemon stops all the same.
+store_dir="$work/left-home" said_in="$work/left-daemon.log"
+flagged_daemon
+rm -f "$store_dir/daemon.lock"
+saying="no longer holds the daemon.lock this daemon started with; stopping"
+stopped_saying
+
+# What is left there is not a store: a daemon with the flag does not start on it.
+said_in="$work/left-again.log"
+TIDED_HOME="$store_dir" "$T" daemon -tick 200ms -stop-without-store >"$said_in" 2>&1 &
+dpid=$!
+saying="is gone (.*daemon.lock.*); not starting"
+stopped_saying
+[ ! -e "$store_dir/daemon.lock" ] || { echo "M2: a daemon told to stop without its store made the lock file"; exit 1; }
+
+# With the flag and no store: does not start and does not make one.
+store_dir="$work/never-home" said_in="$work/never-daemon.log"
+TIDED_HOME="$store_dir" "$T" daemon -tick 200ms -stop-without-store >"$said_in" 2>&1 &
+dpid=$!
+saying="is gone (.*); not starting"
+stopped_saying
+[ ! -e "$store_dir" ] || { echo "M2: a daemon told to stop without its store made the store"; exit 1; }
+
+# Without the flag (a daemon someone registered or started by hand): keeps running.
+kept_home="$work/kept-home"
+TIDED_HOME="$kept_home" "$T" daemon -tick 200ms >"$work/kept-daemon.log" 2>&1 &
+dpid=$!
+i=0
+while [ ! -f "$kept_home/daemon.pid" ] && [ "$i" -lt 10 ]; do sleep 1; i=$((i + 1)); done
+[ -f "$kept_home/daemon.pid" ] || { echo "M2: daemon without the flag did not start"; cat "$work/kept-daemon.log"; exit 1; }
+rm -rf "$kept_home" 2>/dev/null || { sleep 1; rm -rf "$kept_home" 2>/dev/null || true; }
+sleep 2
+kill -0 "$dpid" 2>/dev/null || { echo "M2: a daemon without -stop-without-store stopped when its store was removed"; cat "$work/kept-daemon.log"; exit 1; }
+kill "$dpid" 2>/dev/null || true
+wait "$dpid" 2>/dev/null || true
+dpid=""
+echo "[m2] daemon stop on a removed store verified"
 
 echo "M2: met"
