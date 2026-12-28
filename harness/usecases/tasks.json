@@ -111,8 +111,8 @@
  {
   "id": "u07",
   "family": "personal",
-  "q": "What is the current temperature in Fahrenheit at latitude 40.76, longitude -111.89?",
-  "source": "https://api.open-meteo.com/v1/forecast?latitude=40.76&longitude=-111.89&current=temperature_2m&temperature_unit=fahrenheit",
+  "q": "What is the current temperature in Fahrenheit at latitude 51.48, longitude 0.00?",
+  "source": "https://api.open-meteo.com/v1/forecast?latitude=51.48&longitude=0.00&current=temperature_2m&temperature_unit=fahrenheit",
   "truth": {
    "kind": "json",
    "path": [
@@ -123,7 +123,7 @@
   "match": "number",
   "tolerance": 1.0,
   "memory": {
-   "note": "temperature at 40.76,-111.89 in F: 55.0",
+   "note": "temperature at 51.48,0.00 in F: 55.0",
    "noted": "2026-10-30",
    "value": "55.0"
   }

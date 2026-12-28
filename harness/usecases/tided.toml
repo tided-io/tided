@@ -41,7 +41,7 @@ shape = "feed"
 
 [[module]]
 name = "u07"
-source = "https://api.open-meteo.com/v1/forecast?latitude=40.76&longitude=-111.89&current=temperature_2m&temperature_unit=fahrenheit"
+source = "https://api.open-meteo.com/v1/forecast?latitude=51.48&longitude=0.00&current=temperature_2m&temperature_unit=fahrenheit"
 schedule = "5m"
 shape = "json"
 
