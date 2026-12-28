@@ -14,7 +14,7 @@ import (
 )
 
 func TestDriverValidationAndResolution(t *testing.T) {
-	for _, good := range []string{"", "http", "chrome", "playwright", "selenium", "deep-spider_2"} {
+	for _, good := range []string{"", "http", "chrome", "playwright", "selenium", "my-engine_2"} {
 		if err := ValidateDriver(good); err != nil {
 			t.Fatalf("ValidateDriver(%q) unexpected err: %v", good, err)
 		}

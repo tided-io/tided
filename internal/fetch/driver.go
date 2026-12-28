@@ -56,7 +56,7 @@ func IsExternalDriver(name string) bool {
 }
 
 // DriverEnvVar returns the operator environment variable used to register an external driver slug.
-// Example: "playwright" -> "TIDED_DRIVER_PLAYWRIGHT", "deep-spider" -> "TIDED_DRIVER_DEEP_SPIDER".
+// Example: "playwright" -> "TIDED_DRIVER_PLAYWRIGHT", "my-engine" -> "TIDED_DRIVER_MY_ENGINE".
 func DriverEnvVar(name string) string {
 	norm := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(name), "-", "_"))
 	return "TIDED_DRIVER_" + norm
