@@ -94,10 +94,10 @@ ranks, answers or chats. The facts the design rests on:
 
 ## 3. Architecture
 
-> **Status.** `tided daemon` exists today as a foreground loop (`tided daemon [-project P] [-tick 10s]`),
-> and `tided mcp` currently reads the store directly, in process. The unix socket, the socket API,
-> the thin MCP client and the launchd agent drawn below are planned (M3) and not yet implemented;
-> see `docs/PHASES.md`.
+> **Status.** `tided daemon` exists today as a foreground loop
+> (`tided daemon [-project P] [-tick 10s] [-stop-without-store]`), and `tided mcp` currently reads
+> the store directly, in process. The unix socket, the socket API, the thin MCP client and the
+> launchd agent drawn below are planned (M3) and not yet implemented; see `docs/PHASES.md`.
 
 ```
 harness (Claude Code · Cursor · Codex · a local-model loop · the reference harness in harness/)
