@@ -69,7 +69,7 @@ Adopt a five-part scale engine inside the existing `CGO_ENABLED=0` Go binary:
   reserve rendering strictly for pages that require JavaScript execution.
 - **Single-IP egress and managed WAFs:** high-volume polling against aggressive bot-management
   origins from one residential or office IP remains bounded by network politeness and origin policy;
-  multi-egress routing belongs in external `tided-driver-*` plugins or commercial tiers (`DR-003`).
+  multi-egress routing belongs in external `tided-driver-*` plugins (`DR-003`).
 
 ## Verification
 
