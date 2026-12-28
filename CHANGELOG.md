@@ -5,6 +5,9 @@ This repository follows Conventional Commits and authoritative milestone trackin
 
 ## [Unreleased]
 
+### Fixed
+- **A daemon that a command started for you stops when its store is removed:** `tided add`, `tided sync` and `tided upkeep register` now start the daemon with `-stop-without-store`. It holds open the store directory and the `daemon.lock` the command left in it, and checks between passes that both are still the ones it started with. When the directory was removed or replaced, or the lock file is gone or is another file (a removal that ran into a pass that was writing leaves the directory without it), it says so in `daemon.log` and exits; when the store is already gone as it starts, it does not start and makes nothing. Before, such a daemon on a scratch `TIDED_HOME` kept running after that directory was deleted, until it was signalled or the machine restarted. A daemon registered with `tided install`, or started without the flag, behaves as before ([limitations](docs/user/limitations.md)).
+
 ## [0.1.0-rc.2] — 2026-12-26
 
 Second pre-release candidate of the Apache-2.0 TIDED open-source core (`M0`–`M2.12` done; `M3` packaging as in `0.1.0-rc.1`: the source-build Homebrew formula is the install path, and the signed macOS Developer ID cask still awaits the lab gate). It carries the agent work: typed fetch results, `tided fetch -auto`, the keeper-side driver gate, opt-in `tided_fetch` over MCP and `tided agent install`.
