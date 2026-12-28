@@ -84,6 +84,25 @@ unfinished phase item so readers can judge what works today versus what remains 
   atomically (temp file, `fsync`, rename), so concurrent updates are not lost and a crash
   mid-write leaves the previous file intact. The budget check before a read and the charge after
   it are separate steps, so concurrent reads can overshoot `tokens_per_day` by the reads in flight.
+- **A daemon that a command started for you stops when its store is removed.** `tided add`,
+  `tided sync` and `tided upkeep register` start the daemon with `-stop-without-store` and
+  return, so nobody supervises it. It holds open the store directory and the `daemon.lock` that
+  command left in it, and checks between passes that both are still the ones it started with.
+  When the directory was removed or replaced, or the lock file is gone or is another file, it
+  says so in one line and exits; when either is missing as it starts, it does not start and
+  makes nothing. That line goes to `daemon.log` in the store, so it is removed with the store.
+  The check does not ask why: deleting or replacing `daemon.lock` in a store that is otherwise
+  whole stops the daemon too, and so does putting another directory in the store's place.
+  Nothing starts it again until the next `tided add`, `tided sync` or `tided upkeep register`.
+  Stop the daemon before you remove its store when you can: a removal that runs while a pass is
+  writing can fail with "Directory not empty" and leave the directory behind, holding what the
+  pass wrote. A remover that carries on past that error, as `rm -rf` does, has taken the lock
+  file, so the daemon stops after its current pass and the directory can then be removed. A
+  remover that stops at its first error can leave the lock file, and the daemon with it. On
+  Windows the files the daemon holds open keep the store from being removed or renamed while it
+  runs, so the daemon is stopped first there. A daemon registered with `tided install`, or
+  started without the flag, keeps running and uses the path again once a store is there. To
+  stop a daemon a command started, end the process whose PID is in `daemon.pid` in the store.
 - **Local CLI, daemon, MCP server, and open `fetch-worker` drivers only.** External UI clients,
   cross-device sync, and custom drivers live outside this repository and attach strictly over the
   documented wire contracts ([DR-003](../decisions/DR-003-open-source-scope-and-contracts.md)).
