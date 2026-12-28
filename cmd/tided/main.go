@@ -32,7 +32,7 @@ const usage = `tided — TIDED keeper CLI and MCP server
   tided fetch [-project P] [-force] [-concurrency N] [-shard i/N] [-quiet]   fetch every module whose schedule is due
   tided fetch <url> [-driver D] [-shape S] [-render-wait D] [-capture M] [-tools LIST] [-screenshot-out FILE.png] [-full-page] [-viewport W,H] [-wait-selector CSS] [-out PATH] [-json]  one-shot isolated fetch or PNG snapshot without declaring a module
   tided fetch <url> -auto [-graph FILE] [-json]                           one-shot fetch that takes the one next step the escalation policy names (browser driver, probe)
-  tided daemon [-project P] [-tick 10s]                                      keep fetching on schedule until stopped
+  tided daemon [-project P] [-tick 10s] [-stop-without-store]                keep fetching on schedule until stopped
   tided status [-project P] [-json]                                          modules, last fetch, fresh or stale, versions
   tided read <module> [-project P] [-path P] [-version N | -as-of RFC3339] [-start 0] [-max-bytes N] [-harness H]  the envelope for a bounded slice, under the project's budget
   tided versions <module> [-project P] [-limit N] [-json]                    list retained snapshot versions (R-58)
@@ -149,7 +149,7 @@ func ensureDaemon(project string) (started bool, pid int, err error) {
 	if err := os.MkdirAll(store.Root(), 0o755); err != nil {
 		return false, 0, err
 	}
-	unlock, lerr := store.LockPath(filepath.Join(store.Root(), "daemon.lock"))
+	unlock, lerr := store.LockPath(filepath.Join(store.Root(), daemonLockName))
 	if lerr != nil {
 		return false, 0, lerr
 	}
@@ -166,7 +166,9 @@ func ensureDaemon(project string) (started bool, pid int, err error) {
 	if err != nil {
 		return false, 0, err
 	}
-	c := exec.Command(self, "daemon")
+	// Nobody supervises this daemon once the command returns, so it is told to stop when the
+	// store it was started for goes away. The lock file taken above is part of what it watches.
+	c := exec.Command(self, "daemon", "-stop-without-store")
 	c.Stdout, c.Stderr = logf, logf
 	detach(c)
 	if err := c.Start(); err != nil {
@@ -499,6 +501,7 @@ func main() {
 		conc := fs.Int("concurrency", envConcurrency(), "max concurrent fetches across distinct origins")
 		shardSpec := fs.String("shard", envShard(), "optional origin-hash shard i/N (for example 1/4)")
 		quiet := fs.Bool("quiet", false, "emit one summary line per pass instead of per-module lines")
+		stopWithoutStore := fs.Bool("stop-without-store", false, "stop when the store is removed, emptied or replaced; for the daemon a command starts for you (tided add, tided sync, tided upkeep register), which leaves the daemon.lock this needs")
 		_ = fs.Parse(args)
 		sh, serr := store.ParseShard(*shardSpec)
 		if serr != nil {
@@ -512,8 +515,45 @@ func main() {
 			}
 		})
 		fmt.Fprintf(os.Stderr, "tided daemon: projects %q, tick %s, concurrency %d, shard %q, store %s\n", scope, *tick, normalizeConcurrency(*conc), *shardSpec, store.Root())
-		_ = os.MkdirAll(store.Root(), 0o755)
-		_ = os.WriteFile(pidFile(scope), []byte(strconv.Itoa(os.Getpid())), 0o644)
+		var watch *storeWatch
+		if *stopWithoutStore {
+			// The command that started this daemon made the store and left its lock file there.
+			// A store that is already gone is not made again: there is nothing to serve.
+			w, werr := watchStore(store.Root())
+			switch {
+			case werr == nil:
+				watch = w
+				defer watch.close()
+			case storeMissing(werr):
+				fmt.Fprintf(os.Stderr, "tided daemon: store %s is gone (%v); not starting\n", store.Root(), werr)
+				return
+			default:
+				fmt.Fprintf(os.Stderr, "tided daemon: store %s cannot be watched (%v); running without the check\n", store.Root(), werr)
+			}
+		} else {
+			_ = os.MkdirAll(store.Root(), 0o755)
+		}
+		storeGone := func() bool {
+			if watch == nil {
+				return false
+			}
+			what := watch.lost()
+			if what == "" {
+				return false
+			}
+			fmt.Fprintf(os.Stderr, "tided daemon: store %s %s; stopping\n", watch.root, what)
+			return true
+		}
+		if storeGone() {
+			return
+		}
+		// The command that started this daemon has written the pid file already, and a file that
+		// names this process is left as it is: writing it again puts a file back into a store
+		// that is being removed. A removal that has taken the pid file and not yet the lock file
+		// still gets one back here, and the check before the next pass stops the daemon then.
+		if pid, ok := daemonPID(scope); !ok || pid != os.Getpid() {
+			_ = os.WriteFile(pidFile(scope), []byte(strconv.Itoa(os.Getpid())), 0o644)
+		}
 		var pool *fetch.WorkerPool
 		if strings.TrimSpace(os.Getenv("TIDED_WORKER_BIN")) == "" {
 			slots, perSlot := poolShapeFor(*conc)
@@ -541,12 +581,18 @@ func main() {
 				Quiet:       *quiet,
 			})
 		}
+		if storeGone() {
+			return
+		}
 		runTick()
 		for {
 			select {
 			case <-sigCh:
 				return
 			case <-ticker.C:
+				if storeGone() {
+					return
+				}
 				runTick()
 			}
 		}
