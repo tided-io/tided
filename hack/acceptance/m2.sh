@@ -16,13 +16,17 @@ export TIDED_ALLOW_LOOPBACK=1
 export TIDED_TICK=1s
 
 cleanup() {
+  # A signal runs this once and the exit that follows runs it again. A process stopped the first
+  # time is forgotten, so the second pass never signals a pid the system has handed to another.
   if [ -n "${dpid:-}" ]; then
     kill "$dpid" 2>/dev/null || true
     wait "$dpid" 2>/dev/null || true
+    dpid=""
   fi
   if [ -n "${httpd:-}" ]; then
     kill "$httpd" 2>/dev/null || true
     wait "$httpd" 2>/dev/null || true
+    httpd=""
   fi
   for pf in "$TIDED_HOME"/daemon*.pid; do
     if [ -f "$pf" ]; then
