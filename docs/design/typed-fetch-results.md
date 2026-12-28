@@ -271,11 +271,11 @@ Every step is recorded:
 `-auto` chooses the driver itself, so it is used without `-driver`, `-render`, `-capture`, `-tools`,
 `-reader` or `-screenshot-out`.
 
-**Open core and tuned policy.** The shipped graph and its Go mirror are the open default. The graph
-format is the extension point: an operator, or a commercial policy pack, supplies a different
-`graphula/v1` graph with `-graph` and the keeper acts on the same closed set of actions. An action
-outside that set, or one that is not a lowercase symbol, is reported as `next = "stop"` and never
-acted on; so is `adopt_page` for a fetch that did not succeed.
+**Supplying another graph.** The shipped graph and its Go mirror are the default. The graph format
+is the extension point: an operator supplies a different `graphula/v1` graph with `-graph` and the
+keeper acts on the same closed set of actions. An action outside that set, or one that is not a
+lowercase symbol, is reported as `next = "stop"` and never acted on; so is `adopt_page` for a fetch
+that did not succeed.
 
 ### 3.7 Kept modules
 
