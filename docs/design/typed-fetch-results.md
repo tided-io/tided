@@ -98,7 +98,7 @@ callers use `errors.As` and never parse the message. The message text is unchang
 | `blocked_host` | config | the SSRF guard (`netguard.BlockedError`) |
 | `too_large` | config | body above `bytes_per_fetch`, in the worker or at the keeper's own ceiling |
 | `no_browser` | config | `errored: no browser` (R-20) |
-| `driver_unavailable` | config | external driver not installed |
+| `driver_unavailable` | config | external driver not installed, or a file that cannot be started |
 | `invalid_request` | config | a request the keeper or the worker refuses before any fetch: a source that is not a web address (one that carries a user name is none, as the target of a redirect too), an unknown shape, a reader that is not installed, a parser that does not exist, an invalid `TIDED_ROBOTS_OPT_OUT`, a graph that cannot be evaluated, an element to wait for with no driver that can wait (§3.6) |
 | `render_failed` | retryable | the browser process failed |
 | `thin_spa_shell` | incomplete | §3.4 |
@@ -164,7 +164,7 @@ nothing is left that could build the page.
 | `reshape:raw` | `content_type_mismatch` on other bytes | `tided fetch '<url>' -shape raw -out <file>` |
 | `wait` | `rate_limited`, `too_early`; `retry_after_s` says how long when the source said | |
 | `retry` | any other retryable failure, a `robots.txt` that answered with a server error included | |
-| `fix_config` | a config failure, or a page that needs a browser on a machine with none and no feed or sitemap | |
+| `fix_config` | a config failure, or a page that needs a browser on a machine with none that can answer and no feed or sitemap | |
 | `stop` | a refusal the source or its `robots.txt` stated, a `403` with no other route, and an `incomplete` page the browser did not improve | |
 
 `tided fetch <url> -json` prints the response with `driver`, `next`, and `next_command` when the
@@ -246,6 +246,18 @@ inputs, and against a real binary when `TIDED_REAL_GRAPHULA_BIN` names one.
   result is then `fetched`. The policy sees `browser_tried` and decides again.
 - Any other action ends the run and becomes `next` (§3.5).
 
+**A driver that is set aside.** A driver that turns the request down before it asks the site for
+anything has not made the one browser fetch: `failed_config` with `invalid_request`,
+`driver_unavailable` or `no_browser`, and no `status`. It does not serve what was asked, or it cannot
+start. A driver that breaks off has not made it either: it ended by itself without an answer the
+keeper reads ([pluggable-drivers.md](pluggable-drivers.md)). It may have asked the site already, so
+the site can see the same request again from the next driver. After a `403` that is one request too
+many, and there a driver that breaks off has made the fetch. The hop of a driver that is set aside
+says so and quotes the driver, on one line and cut at 240 letters, and the next driver is started. A
+driver that answered with any other failure, or that was stopped at its time limit, has made the
+fetch. When every driver is set aside, no browser has read the page, and the decision goes on as it
+does without one.
+
 **Two readings of one page.** An external driver lays a page out its own way (a heading as
 `# Title`), so two readings of a page's text are compared by their words, never by their layout.
 More content is more words: a longer layout of a page is not more of it. The same page is the same
@@ -268,11 +280,12 @@ starts (DR-011), the same per-origin pacing, and the TIDED user agent. A second 
 **An element to wait for.** `-wait-selector` names an element the page has to show before it is
 read. Under `-auto` the selector travels with the browser fetch, and only a driver that can wait for
 an element is started. The built-in `chrome` driver prints the document once, so it is left out, and
-with no other driver installed the decision goes on as it does without a browser. When the run
-started no driver that can wait, because the plain fetch read the page or because none is installed,
-the first hop says in its `note` that the element was not waited for. Without `-auto` the flag needs
-an external driver (`-driver`). With the built-in browser or a plain fetch it is `failed_config` with
-`invalid_request`, before any request: the selector is never dropped without a word.
+with no other driver installed the decision goes on as it does without a browser. When no driver
+that can wait made the fetch (the plain fetch read the page, none is installed, or each one was set
+aside), the first hop says in its `note` that the element was not waited for. Without
+`-auto` the flag needs an external driver (`-driver`). With the built-in browser or a plain fetch it
+is `failed_config` with `invalid_request`, before any request: the selector is never dropped without
+a word.
 
 **What is never escalated.** A `429` or a `425` is a wait the source asked for, and it belongs to
 the schedule. An empty file of a shape that is not a rendered document (`raw`, `json`, `feed`) ends
@@ -282,7 +295,9 @@ at the fetch: a browser has nothing to add to it.
 runs in its own child process, so the keeper keeps the gap between them itself: the default host
 interval, or the `Crawl-delay` the first fetch reported in `crawl_delay_ms` when that is longer.
 Under the operator opt-out (DR-011) the probe reports the listed host as allowed, so the two robots
-actions do not arise for it.
+actions do not arise for it. A driver that was set aside adds one `robots.txt` read, which the
+keeper makes before it starts any driver, and a page request only when it broke off after it had
+asked.
 
 Every step is recorded:
 
@@ -388,8 +403,10 @@ answering `unchanged` until that page changes: the `304` carries no document to 
   `TIDED_REAL_GRAPHULA_BIN` the real binary is run on the same rows. The graph's declared reasons
   equal the fetcher's reason set.
 - `-auto` flow with stubbed workers: clean page, shell with a browser, `403` twice, no browser with
-  a feed, the one-request stops, a browser that adds nothing, conflicting flags, a named graph with
-  no binary, pacing by host interval and by `Crawl-delay`.
+  a feed, the one-request stops, a browser that adds nothing, one that reads the same page in its own
+  layout, one that only lost the loading note, each way a driver is set aside, an element to wait for
+  with and without a driver that can, conflicting flags, a named graph with no binary, pacing by host
+  interval and by `Crawl-delay`.
 - An instant refresh: how the declaration is read, which one counts, the base address, the rules of a
   redirect for its target, and the shapes that keep the response.
 - `hack/acceptance/fetch_outcomes.sh` (gate M2.10): a loopback site with a refusing path, a
