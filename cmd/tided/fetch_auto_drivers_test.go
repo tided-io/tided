@@ -13,6 +13,7 @@ import (
 	"github.com/tided-io/tided/internal/discover"
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/policy"
+	"github.com/tided-io/tided/internal/store"
 )
 
 func TestAvailableBrowserDriversStartWithTheOwnDriver(t *testing.T) {
@@ -254,5 +255,30 @@ func TestFetchAutoEndsWithADriverThatFetched(t *testing.T) {
 	}
 	if len(fx.fetches) != 2 || fx.fetches[1].Driver != "browser" {
 		t.Fatalf("fetches = %+v, want the plain fetch and the own driver", fx.fetches)
+	}
+}
+
+// The own driver holds a page until it settles, and a wait it is given is the most it waits. The
+// wait a fallback gets when the module names none is for the drivers that wait that long and read.
+func TestFallbackWaitLeavesTheOwnDriverToItself(t *testing.T) {
+	named, ownWait := keptPage("browser"), keptPage("browser")
+	named.RenderWait = "4s"
+	ownWait.RenderWait, ownWait.FallbackRenderWait = "4s", "6s"
+	for _, tc := range []struct {
+		driver string
+		module store.Module
+		want   string
+	}{
+		{"browser", keptPage("browser"), ""},
+		{"browser", named, "4s"},
+		{"browser", ownWait, "6s"},
+		{"chrome", keptPage("chrome"), "2s"},
+		{"cdp", keptPage("cdp"), "2s"},
+		{"playwright", keptPage("playwright"), "2s"},
+		{"http", named, ""},
+	} {
+		if got := fallbackWaitForDriver(tc.module, tc.driver); got != tc.want {
+			t.Errorf("%s with render_wait %q and fallback_render_wait %q: wait = %q, want %q", tc.driver, tc.module.RenderWait, tc.module.FallbackRenderWait, got, tc.want)
+		}
 	}
 }

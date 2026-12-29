@@ -181,6 +181,9 @@ func fallbackWaitForDriver(m store.Module, drv string) string {
 	if strings.TrimSpace(m.RenderWait) != "" {
 		return strings.TrimSpace(m.RenderWait)
 	}
+	if drv == ownBrowserDriver {
+		return "" // it holds a page until it settles, and a wait it is given is the most it waits
+	}
 	return "2s"
 }
 
