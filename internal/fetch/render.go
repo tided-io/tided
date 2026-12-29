@@ -99,7 +99,8 @@ func FindBrowser(explicit string) (string, error) {
 // chromeCommand starts Chrome for one fetch: headless, under TIDED's User-Agent, in a profile that
 // is new and is removed afterwards. Chrome brings a new profile up to date when it starts, its
 // components, its extensions and its list of trials. Two switches stop that, so that a fetch does
-// not ask for Chrome's own updates each time.
+// not ask for Chrome's own updates each time. Two more give it a stand-in for the key it keeps in
+// the keychain or keyring of the person who runs it: a profile that is thrown away holds no password.
 func chromeCommand(ctx context.Context, bin, profileDir string, waitMS int, more ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, bin, append([]string{
 		"--headless",
@@ -108,6 +109,8 @@ func chromeCommand(ctx context.Context, bin, profileDir string, waitMS int, more
 		"--no-default-browser-check",
 		"--disable-background-networking",
 		"--disable-component-update",
+		"--use-mock-keychain",
+		"--password-store=basic",
 		"--user-data-dir=" + profileDir,
 		"--user-agent=" + UserAgent,
 		"--virtual-time-budget=" + strconv.Itoa(waitMS),

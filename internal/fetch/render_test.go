@@ -11,9 +11,10 @@ import (
 	"testing"
 )
 
-// Chrome brings a new profile up to date when it starts, and every fetch has a new profile. Both
-// uses of the built-in browser start it without that.
-func TestBuiltInBrowserStartsWithoutItsOwnUpdates(t *testing.T) {
+// Chrome brings a new profile up to date when it starts, and every fetch has a new profile. It also
+// looks for its own key in the user's keychain. Both uses of the built-in browser start it without
+// the one and the other.
+func TestBuiltInBrowserStartsWithoutUpdatesOrAKeychainKey(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fixture is a shell script")
 	}
@@ -51,7 +52,8 @@ echo '<p>page</p>'
 			t.Fatal(err)
 		}
 		given := strings.Split(strings.TrimSpace(string(written)), "\n")
-		for _, want := range []string{"--headless", "--user-agent=" + UserAgent, "--disable-background-networking", "--disable-component-update", page} {
+		for _, want := range []string{"--headless", "--user-agent=" + UserAgent, "--disable-background-networking", "--disable-component-update",
+			"--use-mock-keychain", "--password-store=basic", page} {
 			if !slices.Contains(given, want) {
 				t.Errorf("%s: Chrome is started without %s: %q", name, want, given)
 			}
