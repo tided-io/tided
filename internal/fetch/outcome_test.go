@@ -388,6 +388,16 @@ func TestParseRetryAfter(t *testing.T) {
 			t.Errorf("parseRetryAfter(%q) = %d, want %d", raw, got, want)
 		}
 	}
+	// A date has no fraction of a second and the clock has one: the wait ends at the date or after.
+	const date = "Tue, 01 Dec 2026 00:00:45 GMT"
+	for _, late := range []time.Duration{time.Nanosecond, 300 * time.Millisecond, 700 * time.Millisecond, time.Second - 1} {
+		if got := parseRetryAfter(date, now.Add(late)); got != 45 {
+			t.Errorf("parseRetryAfter(%q) %s after the full second = %d, want 45", date, late, got)
+		}
+	}
+	if got := parseRetryAfter(date, now.Add(time.Second)); got != 44 {
+		t.Errorf("parseRetryAfter(%q) a full second later = %d, want 44", date, got)
+	}
 }
 
 func TestWorkerReportsCrawlDelay(t *testing.T) {

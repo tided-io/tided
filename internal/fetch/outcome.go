@@ -204,7 +204,8 @@ func statusError(status int, hdr http.Header, now time.Time, err error) error {
 // maxRetryAfterS bounds a server-supplied Retry-After to one day.
 const maxRetryAfterS = 24 * 60 * 60
 
-// parseRetryAfter reads a Retry-After value (delta-seconds or an HTTP date, RFC 9110 §10.2.3).
+// parseRetryAfter reads a Retry-After value (delta-seconds or an HTTP date, RFC 9110 §10.2.3) as
+// whole seconds from now. A date is rounded up: a request a moment before it is refused again.
 func parseRetryAfter(raw string, now time.Time) int {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -214,7 +215,7 @@ func parseRetryAfter(raw string, now time.Time) int {
 	if n, err := strconv.Atoi(raw); err == nil {
 		secs = n
 	} else if t, err := http.ParseTime(raw); err == nil {
-		secs = int(t.Sub(now).Round(time.Second) / time.Second)
+		secs = int((t.Sub(now) + time.Second - 1) / time.Second)
 	}
 	if secs < 0 {
 		return 0
