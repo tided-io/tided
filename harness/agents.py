@@ -281,7 +281,7 @@ def nothing_done(model=""):
     """What a run did, before anything is known of it. `inputs` holds what was given to each call
     that can read the web: a TIDED tool, a shell line, the agent's own web tools."""
     return {"calls": [], "inputs": [], "final": "", "tool_text": "", "usage": {"input": 0, "output": 0}, "cost_usd": None,
-            "turns": 0, "denials": 0, "model": model, "hook_context": 0, "skill_loaded": False}
+            "turns": 0, "denials": 0, "model": model, "hook_context": 0, "skill_loaded": False, "error": ""}
 
 
 def parse_claude(lines):
@@ -364,12 +364,13 @@ def parse_codex(lines):
 
 
 def parse_local(lines):
-    """The inputs and the results of the tool calls, from the log run_local writes."""
-    r = {"inputs": [], "tool_text": ""}
+    """The tool calls, what was given to them and what they returned, from the log run_local writes."""
+    r = {"calls": [], "inputs": [], "tool_text": ""}
     for line in lines:
         e = json.loads(line)
         r["inputs"] += [c["function"].get("arguments") or "" for c in e.get("tool_calls") or []]
         if "tool" in e:
+            r["calls"].append(e.get("by", ""))
             r["tool_text"] += e["result"] + "\n"
     return r
 
@@ -405,7 +406,8 @@ def run_claude(cfg, arm, prompt, proj, env, raw):
     cmd += ["--allowedTools", *CLAUDE_TOOLS]
     for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"):
         env.pop(k, None)
-    return parse_claude(execute(cmd, proj, env, raw, cfg.timeout))
+    lines, stopped = execute(cmd, proj, env, raw, cfg.timeout)
+    return {**parse_claude(lines), "error": stopped}
 
 
 def toml(v):
@@ -427,17 +429,21 @@ def run_codex(cfg, arm, prompt, proj, env, raw):
                 "-c", "mcp_servers.tided.env=" + toml(passed)]
     if cfg.model:
         cmd += ["-m", cfg.model]
-    return parse_codex(execute(cmd + [prompt], proj, env, raw, cfg.timeout))
+    lines, stopped = execute(cmd + [prompt], proj, env, raw, cfg.timeout)
+    return {**parse_codex(lines), "error": stopped}
 
 
 def execute(cmd, cwd, env, raw, timeout):
+    """The event stream of an agent, and why it was stopped, if it was."""
+    stopped = ""
     with open(raw, "w") as out, open(raw + ".err", "w") as err:
         try:
             subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=timeout)
         except subprocess.TimeoutExpired:
-            err.write("\nharness: timed out after %ds\n" % timeout)
+            stopped = "timed out after %ds" % timeout
+            err.write("\nharness: %s\n" % stopped)
     with open(raw) as f:
-        return f.read().splitlines()
+        return f.read().splitlines(), stopped
 
 
 class MCP:
@@ -471,7 +477,10 @@ class MCP:
         return "\n".join(c.get("text", "") for c in r.get("content", []))
 
     def close(self):
-        self.p.stdin.close(); self.p.wait(timeout=20)
+        try:
+            self.p.stdin.close(); self.p.wait(timeout=20)
+        except (OSError, subprocess.TimeoutExpired):  # it ended before, or it does not end
+            self.p.kill()
 
 
 HTTP_GET = [{"type": "function", "function": {
@@ -527,9 +536,11 @@ def run_local(cfg, arm, prompt, proj, env, raw):
                         text = server.tool(name, args) if server else http_get(args["url"])
                     except Exception as e:  # a malformed call is answered, never retried silently
                         text = "error: %s" % e
-                    r["calls"].append("tided" if server else "direct")
-                    log.write(json.dumps({"tool": name, "result": text[:CAP]}) + "\n")  # what the model is shown
+                    # What the model is shown, and whose tool it came from.
+                    log.write(json.dumps({"tool": name, "by": "tided" if server else "direct", "result": text[:CAP]}) + "\n")
                     messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "content": text[:CAP]})
+    except Exception as e:  # the model's server broke off, and what the run did until then counts
+        r["error"] = str(e)[:300]
     finally:
         if server:
             server.close()
@@ -582,9 +593,8 @@ def run_one(cfg, agent, arm, task, n):
     t0 = time.perf_counter()
     try:
         r = AGENTS[agent](cfg, arm, prompt, proj, env, raw)
-        error = ""
-    except Exception as e:
-        r, error = nothing_done(cfg.model), str(e)[:300]
+    except Exception as e:  # the agent was never started
+        r = {**nothing_done(cfg.model), "error": str(e)[:300]}
     seconds = time.perf_counter() - t0
     requests = list(site.log) if site else []
     if site:
@@ -600,7 +610,7 @@ def run_one(cfg, agent, arm, task, n):
         "stamped": stamped(r["final"], r["tool_text"]), "hook_context": r["hook_context"], "skill_loaded": r["skill_loaded"],
         "input_tokens": r["usage"].get("input", 0), "output_tokens": r["usage"].get("output", 0), "cost_usd": r["cost_usd"],
         "turns": r["turns"], "denials": r["denials"], "seconds": round(seconds, 1),
-        "site_requests": len(requests), "site_denied": denied, "error": error,
+        "site_requests": len(requests), "site_denied": denied, "error": r["error"],
     }
     if not cfg.keep_work:
         shutil.rmtree(work, ignore_errors=True)
@@ -631,11 +641,11 @@ def summary(records):
         blocked = [r for r in rows if r["blocked"] and r["truth"] is not None]
         lines.append("| %s | %s | %s | %d | %d | %d | %d | %d | %d | %d of %d |" % (
             *key, len(rows), *(ended(rows, how) for how in ENDS), sum(r["stated_wrong"] for r in rows), ended(blocked, "right"), len(blocked)))
-    lines += ["", "| Agent | Model | Arm | Called TIDED | TIDED first | Stamped | Median input tokens | Median output tokens | Median seconds |",
-              "|---|---|---|---:|---:|---:|---:|---:|---:|"]
+    lines += ["", "| Agent | Model | Arm | Called TIDED | TIDED first | Stamped | Broke off | Median input tokens | Median output tokens | Median seconds |",
+              "|---|---|---|---:|---:|---:|---:|---:|---:|---:|"]
     for key, rows in grouped(records, "agent", "model", "arm"):
-        lines.append("| %s | %s | %s | %d | %d | %d | %d | %d | %.1f |" % (
-            *key, sum(r["called_tided"] for r in rows), sum(r["tided_first"] for r in rows), sum(r["stamped"] for r in rows),
+        lines.append("| %s | %s | %s | %d | %d | %d | %d | %d | %d | %.1f |" % (
+            *key, *(sum(bool(r[f]) for r in rows) for f in ("called_tided", "tided_first", "stamped", "error")),
             median([r["input_tokens"] for r in rows]), median([r["output_tokens"] for r in rows]), median([r["seconds"] for r in rows])))
     return "\n".join(lines)
 
@@ -648,15 +658,18 @@ def by_task(records):
 
 
 def rescore(directory, tasks):
-    """The records of an earlier --out, scored again from the event streams kept beside them. Records
-    from before the model was part of a run's name carry no name."""
+    """The records of an earlier --out, scored again from the event streams kept beside them. A run
+    whose agent was never started has no stream. Records from before the model was part of a run's
+    name carry no name."""
     tasks, records = {t["id"]: t for t in tasks}, []
     with open(os.path.join(directory, "records.jsonl")) as f:
         for line in f:
             r = json.loads(line)
-            name = r.get("name", run_name(r["agent"], "", r["arm"], r["task"], r["run"]))
-            with open(os.path.join(directory, "raw", name + ".jsonl")) as raw:
-                did = PARSERS[r["agent"]](raw)
+            raw = os.path.join(directory, "raw", r.get("name", run_name(r["agent"], "", r["arm"], r["task"], r["run"])) + ".jsonl")
+            did = nothing_done()
+            if os.path.exists(raw):
+                with open(raw) as stream:
+                    did = PARSERS[r["agent"]](stream)
             r.update(score(tasks[r["task"]], r["truth"], r["answer"], did["inputs"], did["tool_text"], r["site_requests"], r["site_denied"]))
             records.append(r)
     return records
@@ -668,9 +681,10 @@ def rescore(directory, tasks):
 class ScriptedModel:
     """Calls the first tool on the URL in the question, waits when told to, and answers with the
     code it finds in the result. It reads nothing else; it exists to exercise the loop. An idle one
-    calls nothing and says the page cannot be read."""
+    calls nothing and says the page cannot be read. One that breaks refuses the request that holds
+    a tool's result, as a server does when a page does not fit the model's context."""
 
-    def __init__(self, idle=False):
+    def __init__(self, idle=False, breaks=False):
         outer, self.idle = self, idle
 
         class Handler(BaseHTTPRequestHandler):
@@ -679,6 +693,9 @@ class ScriptedModel:
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if breaks and any(m["role"] == "tool" for m in body["messages"]):
+                    self.send_response(400); self.send_header("Content-Length", "0"); self.end_headers()
+                    return
                 data = json.dumps({"choices": [{"message": outer.reply(body)}], "usage": {"prompt_tokens": len(json.dumps(body)) // 4, "completion_tokens": 8}}).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data)))
                 self.end_headers(); self.wfile.write(data)
@@ -794,11 +811,21 @@ def selftest(cfg, tasks):
     cfg.url, cfg.model = ScriptedModel(idle=True).url, "idle"
     idle = [run_one(cfg, "local", "tided", t, 1) for t in local]
     assert [r["ended"] for r in idle] == ["never_asked"] * len(local) and sum(r["correct"] for r in idle) == 1, idle
+    # A run that breaks off is counted by what it did until then.
+    cfg.url, cfg.model = ScriptedModel(breaks=True).url, "breaks"
+    broken = [run_one(cfg, "local", arm, t, 1) for arm in ("alone", "tided") for t in local if t["kind"] == "redirect"]
+    for r in broken:
+        assert r["error"] and r["ended"] == "answered_wrong" and r["called_tided"] == (r["arm"] == "tided") and r["turns"] == 1, r
+    lines, stopped = execute([sys.executable, "-c", "import time; print('{}', flush=True); time.sleep(60)"],
+                             cfg.out, dict(os.environ), os.path.join(cfg.out, "raw", "stopped.jsonl"), 3)
+    assert lines == ["{}"] and stopped, (lines, stopped)
     # Records whose score is taken off get it back from the streams beside them, each model's its own.
-    again = [r for r in records if r["kind"] in ("redirect", "guarded")] + idle
+    kept = [r for r in records if r["kind"] in ("redirect", "guarded")] + idle + broken
     with open(os.path.join(cfg.out, "records.jsonl"), "w") as f:
-        f.writelines(json.dumps({**r, "correct": None, "asked": None, "delivered": None, "ended": "", "stated_wrong": None}) + "\n" for r in again)
-    assert rescore(cfg.out, tasks) == again, again
+        f.writelines(json.dumps({**r, "correct": None, "asked": None, "delivered": None, "ended": "", "stated_wrong": None}) + "\n" for r in kept)
+    assert rescore(cfg.out, tasks) == kept, kept
+    os.remove(os.path.join(cfg.out, "raw", idle[0]["name"] + ".jsonl"))
+    assert rescore(cfg.out, tasks) == kept, "a run without a stream did nothing"
     print(summary(records)); print(); print(by_task(records))
     print("agents selftest: PASS (%d runs, browser %s)" % (len(records), "found" if browser else "not found"))
 
