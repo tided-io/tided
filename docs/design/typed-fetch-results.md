@@ -94,12 +94,12 @@ callers use `errors.As` and never parse the message. The message text is unchang
 | `robots_disallow` | permanent | `robots.txt` disallows the path |
 | `robots_unreachable` | retryable (`5xx`), permanent (other `4xx`) | `robots.txt` answered with a status that is not `2xx`, `404` or `410` |
 | `crawl_delay_over_limit` | config | `Crawl-delay` above the accepted maximum |
-| `redirect_refused` | permanent | loop, limit, missing `Location`, `https` to `http`, blocked target, redirect outside the origin of a `pages` walk |
+| `redirect_refused` | permanent | loop, limit, missing `Location`, `https` to `http`, blocked target, redirect outside the origin of a `pages` walk; the same for the target of an instant HTML refresh (§3.8) |
 | `blocked_host` | config | the SSRF guard (`netguard.BlockedError`) |
 | `too_large` | config | body above `bytes_per_fetch`, in the worker or at the keeper's own ceiling |
 | `no_browser` | config | `errored: no browser` (R-20) |
 | `driver_unavailable` | config | external driver not installed |
-| `invalid_request` | config | a request the keeper or the worker refuses before any fetch: a source that is not a web address, an unknown shape, a reader that is not installed, a parser that does not exist, an invalid `TIDED_ROBOTS_OPT_OUT`, a graph that cannot be evaluated |
+| `invalid_request` | config | a request the keeper or the worker refuses before any fetch: a source that is not a web address (one that carries a user name is none, as the target of a redirect too), an unknown shape, a reader that is not installed, a parser that does not exist, an invalid `TIDED_ROBOTS_OPT_OUT`, a graph that cannot be evaluated |
 | `render_failed` | retryable | the browser process failed |
 | `thin_spa_shell` | incomplete | §3.4 |
 | `empty_body` | incomplete | §3.4 |
@@ -222,7 +222,8 @@ inputs, and against a real binary when `TIDED_REAL_GRAPHULA_BIN` names one.
 **The loop.** Decide; then:
 
 - An unresolved decision runs the probe once: `tided discover -mode probe` in the isolated discover
-  worker (one `robots.txt` lookup, one request). It supplies `feed_count`, `sitemap_count` and
+  worker (one `robots.txt` lookup, one request), for the fetch's `final_url`, or for the address
+  that was asked when a failed fetch has none. It supplies `feed_count`, `sitemap_count` and
   `robots_outcome`, and the feeds and sitemaps it found are returned as `candidates`. The decision
   is taken again.
 - `escalate_browser_driver` makes one fetch with the first installed browser driver that can
@@ -233,14 +234,6 @@ inputs, and against a real binary when `TIDED_REAL_GRAPHULA_BIN` names one.
   unrendered, and the plain result is then `fetched`. The policy sees `browser_tried` and decides
   again.
 - Any other action ends the run and becomes `next` (§3.5).
-
-**A `403`.** A refusal from the HTTP driver gets one browser attempt from a driver that reports
-the HTTP status of the page it loaded. The built-in `chrome` driver reads the rendered DOM and has
-no status channel: it would return the text of a refusal page as if it were the page, so it is not
-started after a failed fetch. With no driver that can answer, the probe looks for a feed or a
-sitemap, and without one the answer is `stop_refused`. A browser fetch is the same client in every
-respect a site's policy speaks to: the same `robots.txt` check in the keeper before the driver
-starts (DR-011), the same per-origin pacing, and the TIDED user agent. A second refusal is final.
 
 **What is never escalated.** A `429` or a `425` is a wait the source asked for, and it belongs to
 the schedule. An empty file of a shape that is not a rendered document (`raw`, `json`, `feed`) ends
@@ -295,6 +288,39 @@ typed data:
 - Attempts on one origin keep the host interval between them.
 - A thin shell is the `thin_spa_shell` signal from §3.4.
 
+### 3.8 A redirect written in HTML
+
+A page whose first readable `<meta http-equiv="refresh">` sends its reader to another document with
+a delay of zero is a redirect, and the built-in HTTP fetch follows it as one more hop. The hop obeys
+every rule a `3xx` does: the five-hop limit, the loop check, `robots.txt` for the target, no step
+from `https` to `http`, the host guard and the fetch's `redirect_hosts`. `final_url` is the page it
+led to. A target that is refused fails the fetch with the reason of the refusal (`redirect_refused`,
+`robots_disallow`, `blocked_host`, or `invalid_request` for an address with a user name). Validators
+are kept only from a response that arrived on the first hop, as before, so a page reached through a
+refresh is fetched again each time.
+
+The declaration is read the way the HTML standard's
+[refresh steps](https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-refresh)
+read it, against the address of the first `<base href>` before it, with a backslash in front of the
+query taken for a slash. The declaration is not followed when it has a delay of a second or more (a
+page with a timer: it is read as it stands), when it names the document itself, however the address
+is spelled (a reload), when it sits inside `<template>` (a part a script may copy, not part of the
+page), or when it sits inside `<noscript>` (that one is for readers without scripts; the keeper
+reads the page a browser with scripts is sent to). Neither is one whose address the keeper's own
+reader does not take, also where a browser would follow it: `/100%`, whose `%` starts no escape.
+
+No script runs in an HTTP fetch, so a redirect a script makes is not followed. A page that holds
+nothing else counts as `thin_spa_shell` (§3.4), and its `next` names a browser driver, or `auto`
+where none can answer.
+
+The rule is for a fetch that reads an HTML document as a page: the shapes `page`, `pages`,
+`components` and `links`. The document is one by its media type, or by how its text starts when the
+source names no type, so a text that shows such a line in an example sends nobody anywhere. A fetch
+that keeps the response itself stays on what the address returned: `shape = "raw"`, `"json"` and
+`"feed"`, `capture = "package"`, and `tools = ["redirect_trace"]`, which records the declaration in
+`meta_refresh_targets`. A module stored before this rule with validators from such a page keeps
+answering `unchanged` until that page changes: the `304` carries no document to read.
+
 ## 4. Compatibility
 
 - All wire additions are optional fields. A driver that omits them keeps working.
@@ -325,6 +351,8 @@ typed data:
 - `-auto` flow with stubbed workers: clean page, shell with a browser, `403` twice, no browser with
   a feed, the one-request stops, a browser that adds nothing, conflicting flags, a named graph with
   no binary, pacing by host interval and by `Crawl-delay`.
+- An instant refresh: how the declaration is read, which one counts, the base address, the rules of a
+  redirect for its target, and the shapes that keep the response.
 - `hack/acceptance/fetch_outcomes.sh` (gate M2.10): a loopback site with a refusing path, a
   rate-limited path, a missing path, a failing path, a script-only shell, a PDF and a page; `tided
   fetch -json` and `-auto` end to end with a fixture browser driver, request and driver-start
