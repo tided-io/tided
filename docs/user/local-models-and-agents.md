@@ -33,6 +33,11 @@ tided agent uninstall all            # take TIDED's entries out again
 `.claude/skills/` for Claude Code, `.agents/mcp_config.json` and `.agents/skills/` for Antigravity.
 Codex reads one user-level file.
 
+Codex may ask you before it runs a TIDED tool. A scripted `codex exec` cannot ask and cancels the
+call. Codex's own settings decide it: `default_tools_approval_mode` in the table
+`[mcp_servers.tided]`, for one. Another `tided agent install codex` keeps what you set there:
+`enabled`, `enabled_tools`, `disabled_tools`, `default_tools_approval_mode` and `tools`.
+
 These files belong to other programs, so the installer holds itself to a few rules. It prints the
 diff before it writes. It changes TIDED's own entry and no other byte. It keeps the file as it was
 beside it as `<file>.tided-bak-<time>`. A file it does not fully understand (a comment in JSON, a
