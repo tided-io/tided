@@ -248,6 +248,12 @@ launchctl`, macOS 26, 2026-11-08. No LaunchDaemon, no root, no privileged helper
 never worth a privilege. `tided uninstall` removes the agent and stops the running daemon while
 leaving the store intact unless `--purge` is passed.
 
+The service file sets `MaterializeDatalessFiles`, because a folder the daemon reads can be a cloud
+folder. macOS refuses a background service a file whose content is only in the cloud
+(`resource deadlock avoided`); with the key it brings the content back before the read. ✅
+`man launchd.plist`, and `getiopolicy_np` in two test jobs: off without the key, on with it; macOS
+26, 2026-12-28.
+
 ## 6. Schemas and contracts, written out
 
 ### 6.1 The manifest, `tided.toml`
