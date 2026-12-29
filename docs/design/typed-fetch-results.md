@@ -155,7 +155,7 @@ nothing is left that could build the page.
 | `next` | When | `next_command` |
 |---|---|---|
 | `done` | `fetched` or `unchanged` | |
-| `render` | a shell or an empty page from the HTTP driver, and the built-in browser is the first one available | `tided fetch '<url>' -driver chrome -json` |
+| `render` | a shell or an empty page from the HTTP driver, and the built-in browser is the first one that can answer | `tided fetch '<url>' -driver chrome -json` |
 | `driver:<slug>` | the same, or a `403`, when an installed external browser driver is the first one that can answer (§3.6: after a failed fetch only a driver that reports the page's HTTP status counts) | `tided fetch '<url>' -driver <slug> -json` |
 | `auto` | the same with no such browser: the feed and sitemap counts decide, and `-auto` reads them | `tided fetch '<url>' -auto -json` |
 | `discover_surface` | the probe found a feed or a sitemap for the page | `tided discover -mode surface '<url>'` |
@@ -195,7 +195,7 @@ compiled into the binary. Its inputs:
 | `fetch_outcome` | circumstance | §3.2 |
 | `fetch_reason` | circumstance | §3.3 |
 | `robots_outcome` | circumstance | the probe's vocabulary ([discovery.md](discovery.md)) |
-| `browser_available` | circumstance | a browser driver that can answer for this result is installed: any of them after an `incomplete` page, and after a failed fetch one that reports the HTTP status of the page it loaded; when the caller named an element to wait for, one that can wait for it |
+| `browser_available` | circumstance | a browser driver that can answer for this result is installed: after a failed fetch one that reports the HTTP status of the page it loaded; when the caller named an element to wait for, one that can wait for it; for `shape = "components"` or `"links"`, one besides TIDED's own |
 | `browser_tried` | circumstance | a browser fetch of this page already ran in this attempt |
 | `feed_count`, `sitemap_count` | parameter | from the probe; JSON `null` until the probe has run |
 
@@ -239,12 +239,17 @@ inputs, and against a real binary when `TIDED_REAL_GRAPHULA_BIN` names one.
   `robots_outcome`, and the feeds and sitemaps it found are returned as `candidates`. The decision
   is taken again.
 - `escalate_browser_driver` makes one fetch with the first installed browser driver that can
-  answer: built-in `chrome`, then `cdp`, `playwright`, `browser`. The result replaces the HTTP
+  answer: `browser`, then built-in `chrome`, `cdp`, `playwright`. The result replaces the HTTP
   result only when it is a fetched page with content, and then on one more condition: after an
   `incomplete` page it carries more content, and after a failed fetch it carries a `2xx` status of
   its own. A browser that read the same page shows that it is short, not unrendered, and the plain
   result is then `fetched`. The policy sees `browser_tried` and decides again.
 - Any other action ends the run and becomes `next` (§3.5).
+
+**The order of the drivers.** TIDED's own driver, `browser`, is started first. It reports the HTTP
+status and the address of the page it loaded and holds the page until it settles, and the built-in
+driver can do neither. It reads a page as text, so it is left out for `shape = "components"` and
+`"links"`.
 
 **A driver that is set aside.** A driver that turns the request down before it asks the site for
 anything has not made the one browser fetch: `failed_config` with `invalid_request`,
@@ -276,6 +281,11 @@ started after a failed fetch. With no driver that can answer, the probe looks fo
 sitemap, and without one the answer is `stop_refused`. A browser fetch is the same client in every
 respect a site's policy speaks to: the same `robots.txt` check in the keeper before the driver
 starts (DR-011), the same per-origin pacing, and the TIDED user agent. A second refusal is final.
+
+**What the built-in browser cannot report.** The built-in `chrome` driver prints the DOM once. It
+has no HTTP status to give, and no address: its `final_url` is the address that was asked for, also
+when a script on the page moved the reader on. A driver that watches the page (`browser`, `cdp`,
+`playwright`) reports both.
 
 **An element to wait for.** `-wait-selector` names an element the page has to show before it is
 read. Under `-auto` the selector travels with the browser fetch, and only a driver that can wait for
@@ -339,6 +349,8 @@ typed data:
   nothing about the source, so any fallback may take its place.
 - A page a browser read the same (§3.6) is recorded with recipe origin `render_checked`,
   so the next sync does not start the browser for it again.
+- A fallback driver the module names no wait for gets two seconds to render. TIDED's own `browser`
+  driver gets none: it holds a page until it settles, and a wait it is given is the most it waits.
 - Attempts on one origin keep the host interval between them.
 - A thin shell is the `thin_spa_shell` signal from §3.4.
 
