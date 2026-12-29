@@ -11,9 +11,9 @@
 ## 1. Problem and Goal
 
 `shape = "page"` strips HTML to flat visible text and drops `<script>`, `<style>`, `<nav>`,
-`<footer>`, `<aside>`, `<noscript>`, and `<template>` subtrees (`internal/fetch/fetch.go`). That
-works well for boilerplate-resilient text change detection, but loses document structure needed by
-richer local workflows:
+`<footer>`, `<noscript>`, and `<template>` subtrees, and an `<aside>` beside the main part of the
+page (`internal/fetch/fetch.go`). That works well for boilerplate-resilient text change detection,
+but loses document structure needed by richer local workflows:
 
 - Structured documentation and API changelog monitoring (sections, headings, code blocks, tables).
 - Catalog, fare, or price tables where values are split across inline markup (`<span>`, `<b>`).
