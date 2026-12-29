@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -83,6 +84,10 @@ func TestFetchAutoTakesTheSecondRefusalAsTheAnswer(t *testing.T) {
 	}
 	if hopSteps(res.Hops) != "fetch:http:failed_retryable fetch:http:failed_retryable decide:backoff_retry" {
 		t.Fatalf("hops=%q", hopSteps(res.Hops))
+	}
+	var refusal *fetch.FetchError
+	if !errors.As(err, &refusal) || refusal.RetryAfterS != 3 {
+		t.Fatalf("err=%#v, want the second refusal", err)
 	}
 
 	// Without -json the pause is told on stderr.
