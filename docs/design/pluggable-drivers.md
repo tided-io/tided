@@ -93,6 +93,9 @@ single-document HTTP validators):
 }
 ```
 
+- A process ends with exit status `0` once it has written its answer, also when the answer is a
+  failure. The output of a process that ends with another status is not read: it gave no answer,
+  and neither did one whose output is no JSON object. Both are `failed_retryable`.
 - `outcome`, `status`, `reason`, `retry_after_s` and `signals` say what happened as data
   ([typed-fetch-results.md](typed-fetch-results.md)). `outcome` is one of `fetched`, `unchanged`,
   `incomplete`, `failed_retryable`, `failed_permanent`, `failed_config`; `status` is the HTTP status
