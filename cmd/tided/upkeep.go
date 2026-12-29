@@ -8,10 +8,70 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/tided-io/tided/internal/store"
 	"github.com/tided-io/tided/internal/upkeep"
 )
+
+// upkeepStopWait is how long a daemon that stops waits for a reference upkeep pass to finish
+// what it is writing. A service manager ends a program that takes longer to stop than it allows.
+const upkeepStopWait = 10 * time.Second
+
+// upkeepSlow is how long an upkeep pass runs before the daemon says that it is still waiting.
+const upkeepSlow = 5 * time.Minute
+
+// upkeepRunner runs the reference upkeep of a daemon beside its fetches, one pass at a time. A
+// pass reads files in folders the keeper does not own, and opening one can wait without end: for
+// a permission a person has to give, or for a cloud folder to bring the file back. No fetch waits
+// for it.
+type upkeepRunner struct {
+	pass  func() error
+	log   io.Writer
+	turn  chan struct{} // holds a token while a pass runs
+	last  string        // what the pass before failed with; belongs to the pass that runs
+	began time.Time     // when the running pass started; belongs to the daemon's loop, as told does
+	told  bool          // whether the running pass has been reported as slow
+	slow  time.Duration
+}
+
+func newUpkeepRunner(pass func() error, log io.Writer) *upkeepRunner {
+	return &upkeepRunner{pass: pass, log: log, turn: make(chan struct{}, 1), slow: upkeepSlow}
+}
+
+// start begins a pass and returns at once. While the pass before is still running it begins none.
+func (u *upkeepRunner) start() {
+	select {
+	case u.turn <- struct{}{}:
+	default:
+		if !u.told && time.Since(u.began) > u.slow {
+			u.told = true
+			fmt.Fprintf(u.log, "upkeep: the pass that began at %s is still running; it may be waiting for a file to open\n", u.began.UTC().Format(time.RFC3339))
+		}
+		return
+	}
+	u.began, u.told = time.Now(), false
+	go func() {
+		defer func() { <-u.turn }()
+		failed := ""
+		if err := u.pass(); err != nil {
+			failed = err.Error()
+		}
+		// The same fault in passes that follow each other is written once.
+		if failed != "" && failed != u.last {
+			fmt.Fprintln(u.log, "upkeep:", failed)
+		}
+		u.last = failed
+	}()
+}
+
+// stop waits for the running pass, at most for the time given, and lets no other pass begin.
+func (u *upkeepRunner) stop(limit time.Duration) {
+	select {
+	case u.turn <- struct{}{}:
+	case <-time.After(limit):
+	}
+}
 
 func upkeepWorkerCommand() error {
 	raw, err := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))

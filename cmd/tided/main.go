@@ -566,11 +566,11 @@ func main() {
 		defer ticker.Stop()
 		leadTime := (*tick * 9) / 10
 		upkeep.UseIsolatedWorker("")
+		references := newUpkeepRunner(func() error { return upkeep.Tick(store.Root()) }, os.Stderr)
+		defer references.stop(upkeepStopWait)
 		runTick := func() {
 			if scope == "" {
-				if err := upkeep.Tick(store.Root()); err != nil {
-					fmt.Fprintln(os.Stderr, "upkeep:", err)
-				}
+				references.start()
 			}
 			_ = fetchDueWithOptions(FetchOptions{
 				Project:     scope,

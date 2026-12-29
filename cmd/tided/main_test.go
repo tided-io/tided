@@ -21,6 +21,8 @@ func TestMain(m *testing.M) {
 			err = newsWorkerCommand()
 		case "upkeep-worker":
 			err = upkeepWorkerCommand()
+		case "daemon":
+			main()
 		default:
 			os.Exit(m.Run())
 		}
