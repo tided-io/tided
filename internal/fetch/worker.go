@@ -608,6 +608,9 @@ func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, pr
 	req.Source = check.URL
 	resp, err := runWorkerProcess(ctx, workerBin, req)
 	if external {
+		if start := (startError{}); errors.As(err, &start) {
+			err = failedConfig(ReasonDriverMissing, err)
+		}
 		resp, err = holdDriverResponse(req, resp, err)
 		// The robots facts belong to the keeper: whatever a driver put there is replaced.
 		resp.RobotsPolicy = check.Policy
@@ -626,6 +629,21 @@ func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, pr
 	}
 	return resp, err
 }
+
+// startError is a fetcher process that could not be started: nothing ran and no site was asked.
+type startError struct{ error }
+
+func (e startError) Unwrap() error { return e.error }
+
+// ErrNoAnswer is what the error of a fetcher process says when the process ended by itself
+// without an answer that is read: its output is no response, or its exit status is not zero.
+// Whether it asked the site is not known.
+var ErrNoAnswer = errors.New("the fetcher process gave no answer")
+
+type noAnswerError struct{ error }
+
+func (e noAnswerError) Unwrap() error        { return e.error }
+func (e noAnswerError) Is(target error) bool { return target == ErrNoAnswer }
 
 // runWorkerProcess starts workerBin as a `fetch-worker` child, feeds it one request on stdin and
 // decodes one response from stdout under the output ceiling.
@@ -682,7 +700,7 @@ func runWorkerProcess(ctx context.Context, workerBin string, req WorkerRequest) 
 	cmd.Stderr = stderr
 
 	if err := cmd.Start(); err != nil {
-		return WorkerResponse{}, fmt.Errorf("start fetcher process: %w", err)
+		return WorkerResponse{}, startError{fmt.Errorf("start fetcher process: %w", err)}
 	}
 
 	maxOut := int64(req.MaxBytes)
@@ -725,15 +743,19 @@ func runWorkerProcess(ctx context.Context, workerBin string, req WorkerRequest) 
 		if len(msg) > 240 {
 			msg = msg[:240]
 		}
+		crash := fmt.Errorf("fetcher process crashed: %w", waitErr)
 		if msg != "" {
-			return WorkerResponse{}, fmt.Errorf("fetcher process crashed (%v): %s", waitErr, msg)
+			crash = fmt.Errorf("fetcher process crashed (%v): %s", waitErr, msg)
 		}
-		return WorkerResponse{}, fmt.Errorf("fetcher process crashed: %w", waitErr)
+		if wctx.Err() != nil {
+			return WorkerResponse{}, crash // it was stopped, and might have answered
+		}
+		return WorkerResponse{}, noAnswerError{crash}
 	}
 
 	var resp WorkerResponse
 	if err := json.Unmarshal(outBytes, &resp); err != nil {
-		return WorkerResponse{}, fmt.Errorf("fetcher process returned malformed output: %w", err)
+		return WorkerResponse{}, noAnswerError{fmt.Errorf("fetcher process returned malformed output: %w", err)}
 	}
 	resp = normalizeResponse(resp)
 	if resp.Error != "" {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -329,5 +330,55 @@ func TestCrawlerCoreTemplateDriverExecutesCleanly(t *testing.T) {
 	}
 	if len(resp.Files) != 1 || resp.Files[0].Path != "index" {
 		t.Fatalf("unexpected template driver files: %+v", resp.Files)
+	}
+}
+
+// A driver that cannot be started asked no site, and the answer says so. One that starts and
+// breaks off is told apart from one that answers, and from one that was stopped.
+func TestExternalDriverThatGivesNoAnswer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fixtures are shell scripts")
+	}
+	freshPacer(t)
+	c, _, _ := newTestClient(func(r *http.Request) (*http.Response, error) { return textResponse(404, "text/plain", ""), nil })
+	clientPrecheck(t, c)
+	run := func(ctx context.Context, script string) error {
+		t.Helper()
+		drv := filepath.Join(t.TempDir(), "tided-driver-gatedemo")
+		if err := os.WriteFile(drv, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+		_, err := RunWorker(ctx, "", WorkerRequest{Source: "https://example.org/open", Shape: "page", Driver: "gatedemo"})
+		if err == nil {
+			t.Fatalf("%q was taken for an answer", script)
+		}
+		return err
+	}
+	for name, script := range map[string]string{
+		"its interpreter is missing": "#!/absent/interpreter\n",
+		"it is no program":           "\x00not a program\n",
+	} {
+		class, reason, _, _ := ClassifyError(run(context.Background(), script))
+		if class != OutcomeFailedConfig || reason != ReasonDriverMissing {
+			t.Errorf("%s: %s %s, want %s %s", name, class, reason, OutcomeFailedConfig, ReasonDriverMissing)
+		}
+	}
+	for name, script := range map[string]string{
+		"it breaks off":               "#!/bin/sh\ncat >/dev/null\necho 'out of luck' >&2\nexit 134\n",
+		"it says nothing":             "#!/bin/sh\ncat >/dev/null\n",
+		"what it says cannot be read": "#!/bin/sh\ncat >/dev/null\necho hello\n",
+	} {
+		if err := run(context.Background(), script); !errors.Is(err, ErrNoAnswer) {
+			t.Errorf("%s: %v, want it to be ErrNoAnswer", name, err)
+		}
+	}
+	if err := run(context.Background(), "#!/bin/sh\ncat >/dev/null\necho '{\"error\":\"the page did not load\"}'\n"); errors.Is(err, ErrNoAnswer) {
+		t.Errorf("a driver that answered with an error was called one without an answer: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if err := run(ctx, "#!/bin/sh\nexec sleep 20\n"); errors.Is(err, ErrNoAnswer) {
+		t.Errorf("a driver that was stopped was called one that broke off: %v", err)
 	}
 }
