@@ -434,11 +434,12 @@ def run_codex(cfg, arm, prompt, proj, env, raw):
 
 
 def execute(cmd, cwd, env, raw, timeout):
-    """The event stream of an agent, and why it was stopped, if it was."""
-    stopped = ""
+    """The event stream of an agent, and why it broke off, if it did: it ended with an error of its
+    own, or it was stopped."""
     with open(raw, "w") as out, open(raw + ".err", "w") as err:
         try:
-            subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=timeout)
+            status = subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=timeout).returncode
+            stopped = "exit status %d" % status if status else ""
         except subprocess.TimeoutExpired:
             stopped = "timed out after %ds" % timeout
             err.write("\nharness: %s\n" % stopped)
@@ -816,9 +817,21 @@ def selftest(cfg, tasks):
     broken = [run_one(cfg, "local", arm, t, 1) for arm in ("alone", "tided") for t in local if t["kind"] == "redirect"]
     for r in broken:
         assert r["error"] and r["ended"] == "answered_wrong" and r["called_tided"] == (r["arm"] == "tided") and r["turns"] == 1, r
-    lines, stopped = execute([sys.executable, "-c", "import time; print('{}', flush=True); time.sleep(60)"],
-                             cfg.out, dict(os.environ), os.path.join(cfg.out, "raw", "stopped.jsonl"), 3)
-    assert lines == ["{}"] and stopped, (lines, stopped)
+    # So is the run of a program that ends with an error, or that has to be stopped: this one makes
+    # one call first, in the words of either agent.
+    cfg.claude_bin = cfg.codex_bin = os.path.join(cfg.out, "agent")
+    cfg.timeout = 3
+    call = [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "curl -s http://x"}}]}},
+            {"type": "item.completed", "item": {"type": "command_execution", "command": "curl -s http://x", "aggregated_output": ""}}]
+    for n, (does, error) in enumerate((("exit 3", "exit status 3"), ("exec sleep 60", "timed out after 3s")), 1):
+        with open(cfg.claude_bin, "w") as f:
+            f.write("\n".join(["#!/bin/sh", "cat <<'END'", *map(json.dumps, call), "END", does, ""]))
+        os.chmod(cfg.claude_bin, 0o755)
+        for agent in ("claude", "codex"):
+            broken.append(run_one(cfg, agent, "alone", local[0], n))
+            assert broken[-1]["error"] == error and broken[-1]["direct_calls"] == 1, broken[-1]
+    head, _, *rows = [[c.strip() for c in line.split("|")] for line in summary(records + broken).split("\n\n")[1].splitlines()]
+    assert [row[head.index("Broke off")] for row in rows] == ["2", "2", "1", "1", "0", "0"], rows
     # Records whose score is taken off get it back from the streams beside them, each model's its own.
     kept = [r for r in records if r["kind"] in ("redirect", "guarded")] + idle + broken
     with open(os.path.join(cfg.out, "records.jsonl"), "w") as f:
