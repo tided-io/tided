@@ -245,7 +245,7 @@ func runAgentInstall(sub string, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if sub == "install" && *fetchOn && total.Changed > 0 {
-		fmt.Fprintln(stdout, "note: -fetch gives the agent a tool that makes outbound requests. It is bounded per call and per day, and -fetch-allow limits it to hosts you name.")
+		fmt.Fprintln(stdout, "note: with -fetch the server has a tool that makes outbound requests. It is bounded per call and per day, and -fetch-allow limits it to hosts you name.")
 	}
 	if total.LeftAlone+total.Failed > 0 {
 		return 1

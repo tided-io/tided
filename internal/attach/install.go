@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
-
-	"github.com/BurntSushi/toml"
 )
 
 // Harnesses are the agent harnesses the installer knows, in the order `all` runs them.
@@ -254,9 +252,17 @@ func Install(harness string, o Options) Report {
 			return oneStep(SetMember(was, path, r.entry()))
 		})
 	case l.mcpTOML != "":
+		var entry codexServer
 		r.editFile("registration", l.mcpTOML, 0o600, false, func(was []byte) ([]byte, [][]byte, error) {
-			return oneStep(setCodexServer(was, r.o.Bin, r.o.Args))
+			out, changed, err := setCodexServer(was, r.o.Bin, r.o.Args)
+			if err == nil {
+				entry, _ = codexEntry(out)
+			}
+			return oneStep(out, changed, err)
 		})
+		if entry.off() {
+			r.say("    switched off in that file by `enabled = false`: Codex starts TIDED when you take that line out")
+		}
 	}
 	for _, s := range o.Skills {
 		r.installSkill(l, s)
@@ -435,7 +441,7 @@ func Status(harness string, o Options) {
 		return // a scope the harness does not have
 	}
 	fmt.Fprintf(o.Out, "%s:\n", l.title)
-	entry, present := serverEntry{}, false
+	entry, present, off := serverEntry{}, false, ""
 	switch {
 	case l.claudeCLI:
 		entry, present = claudeState(l.state)
@@ -450,16 +456,16 @@ func Status(harness string, o Options) {
 		}
 	case l.mcpTOML != "":
 		if data, err := os.ReadFile(l.mcpTOML); err == nil {
-			var doc codexConfig
-			if _, err := toml.Decode(string(data), &doc); err == nil {
-				if e, ok := doc.Servers[ServerName]; ok {
-					entry, present = serverEntry{Command: e.Command, Args: e.Args}, true
-				}
+			var e codexServer
+			e, present = codexEntry(data)
+			entry = serverEntry{Command: e.Command, Args: e.Args}
+			if e.off() {
+				off = ", switched off by `enabled = false`"
 			}
 		}
 	}
 	if present {
-		fmt.Fprintf(o.Out, "  registration: present (%s)\n", joinCommand(append([]string{entry.Command}, entry.Args...)))
+		fmt.Fprintf(o.Out, "  registration: present%s (%s)\n", off, joinCommand(append([]string{entry.Command}, entry.Args...)))
 	} else {
 		fmt.Fprintf(o.Out, "  registration: absent\n")
 	}

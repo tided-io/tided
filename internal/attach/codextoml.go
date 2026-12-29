@@ -3,6 +3,7 @@ package attach
 import (
 	"bytes"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -14,12 +15,33 @@ import (
 // finds its table by the header, changes those lines alone, and writes only when the file decodes
 // to the same values for everyone else before and after.
 
-// codexConfig is the part of config.toml that status reads.
+// codexConfig is the part of config.toml that the installer reports on. The entries are decoded one
+// by one: what another server's says, and in which types, is not TIDED's to judge.
 type codexConfig struct {
-	Servers map[string]struct {
-		Command string   `toml:"command"`
-		Args    []string `toml:"args"`
-	} `toml:"mcp_servers"`
+	Servers map[string]toml.Primitive `toml:"mcp_servers"`
+}
+
+type codexServer struct {
+	Command string   `toml:"command"`
+	Args    []string `toml:"args"`
+	Enabled any      `toml:"enabled"`
+}
+
+// off reports whether the person has switched the server off: Codex then starts none for it.
+func (s codexServer) off() bool { return s.Enabled == false }
+
+// codexEntry reads TIDED's table from the file.
+func codexEntry(doc []byte) (entry codexServer, present bool) {
+	var cfg codexConfig
+	md, err := toml.Decode(string(doc), &cfg)
+	if err != nil {
+		return codexServer{}, false
+	}
+	own, present := cfg.Servers[ServerName]
+	if !present || md.PrimitiveDecode(own, &entry) != nil {
+		return codexServer{}, false
+	}
+	return entry, true
 }
 
 // tomlString writes s as a TOML basic string.
@@ -178,11 +200,70 @@ func serversBeforeTables(doc []byte) (bool, error) {
 	return defined, nil
 }
 
+// limitKeys are the keys of a server's table with which a person limits what Codex does with it:
+// whether it is started, which of its tools the model gets, and which of them run without asking.
+// They are set in the file, or by an answer Codex asked for, so an install keeps them.
+var limitKeys = []string{"enabled", "enabled_tools", "disabled_tools", "default_tools_approval_mode", "tools"}
+
+// limits returns the limits of a decoded table.
+func limits(own any) map[string]any {
+	out := map[string]any{}
+	table, _ := own.(map[string]any)
+	for _, key := range limitKeys {
+		if value, ok := table[key]; ok {
+			out[key] = value
+		}
+	}
+	return out
+}
+
+// limitLines returns the text of TIDED's table that holds its limits: the lines that set one in
+// the table itself, then the tables under it that do, after a blank line. lines are those of
+// ownLines. The text is trimmed line by line, which can change a string that goes over several:
+// setCodexServer compares the limits and leaves such a file alone.
+func limitLines(lines []textLine, nl string) string {
+	var keys, tables strings.Builder
+	under, keep := false, false // past the first header under the table; in a table that is kept
+	for i := 1; i < len(lines); i++ {
+		l := lines[i]
+		if path, ok := headerPath(l.text); ok {
+			under, keep = true, slices.Contains(limitKeys, path[2])
+			if keep {
+				tables.WriteString(nl)
+			}
+		}
+		if keep && l.text != "" {
+			tables.WriteString(l.text + nl)
+		}
+		if !under {
+			text, set, n := settingAt(lines[i:], nl)
+			if len(limits(set)) > 0 {
+				keys.WriteString(text)
+			}
+			i += n - 1
+		}
+	}
+	return keys.String() + tables.String()
+}
+
+// settingAt reads the setting that begins at the first of the lines, and says how many lines it
+// goes over: an array can be written with a line for every element.
+func settingAt(lines []textLine, nl string) (text string, set map[string]any, n int) {
+	for i, l := range lines {
+		text += l.text + nl
+		var read map[string]any
+		if _, err := toml.Decode(text, &read); err == nil {
+			return text, read, i + 1
+		}
+	}
+	return "", nil, 1
+}
+
 // isCodexEntry reports whether a decoded table is the entry the installer writes: the command,
-// the arguments, and no other key.
+// the arguments, and no other key but the person's limits.
 func isCodexEntry(own any, bin string, args []string) bool {
 	table, ok := own.(map[string]any)
-	if !ok || len(table) != 2 || table["command"] != bin {
+	if !ok || len(table)-len(limits(table)) != 2 || table["command"] != bin {
 		return false
 	}
 	list, ok := table["args"].([]any)
@@ -199,7 +280,8 @@ func isCodexEntry(own any, bin string, args []string) bool {
 
 // setCodexServer returns the file with TIDED's table holding the command and arguments given. A
 // table that already says so is left as it is written; one that says something else is replaced
-// where it sits; a file without one gets it at its end, after one blank line.
+// where it sits, and keeps the person's limits; a file without one gets it at its end, after one
+// blank line.
 func setCodexServer(was []byte, bin string, args []string) ([]byte, bool, error) {
 	before, own, present, servers, err := codexTree(was)
 	if err != nil {
@@ -221,7 +303,7 @@ func setCodexServer(was []byte, bin string, args []string) ([]byte, bool, error)
 		if err != nil {
 			return nil, false, err
 		}
-		out = splice(was, lines[first].start, lines[last].end, []byte(table))
+		out = splice(was, lines[first].start, lines[last].end, []byte(table+limitLines(lines[first:last+1], nl)))
 	} else {
 		if servers {
 			closed, err := serversBeforeTables(was)
@@ -242,12 +324,15 @@ func setCodexServer(was []byte, bin string, args []string) ([]byte, bool, error)
 		out = append(out, table...)
 	}
 	// The result has to read back as the entry asked for, with every other value as it was.
-	after, own, present, _, err := codexTree(out)
+	after, entry, present, _, err := codexTree(out)
 	if err != nil {
 		return nil, false, leftAlone("the edit would not leave a file that parses as TOML")
 	}
-	if !present || !isCodexEntry(own, bin, args) {
+	if !present || !isCodexEntry(entry, bin, args) {
 		return nil, false, leftAlone("the edit would not leave the entry as written")
+	}
+	if !reflect.DeepEqual(limits(entry), limits(own)) {
+		return nil, false, leftAlone("the edit would change what you allow Codex to do with TIDED's tools")
 	}
 	if !reflect.DeepEqual(after, before) {
 		return nil, false, leftAlone("the edit would change another entry")

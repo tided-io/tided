@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/BurntSushi/toml"
 )
 
 var testSkills = []SkillFile{{Name: "tided-fetch", Content: []byte("---\nname: tided-fetch\n---\nbody\n")}}
@@ -166,9 +164,8 @@ func TestCodexInstallWritesItsOwnTableAndTakesItOutAgain(t *testing.T) {
 	if !strings.HasPrefix(got, was) || strings.Contains(out.String(), "s3cret-value") {
 		t.Fatalf("config.toml or output:\n%s\n%s", got, out)
 	}
-	var cfg codexConfig
-	if _, err := toml.Decode(got, &cfg); err != nil || cfg.Servers["tided"].Command != o.Bin || strings.Join(cfg.Servers["tided"].Args, " ") != "mcp -default-project notes" || cfg.Servers["other"].Command != "o" {
-		t.Fatalf("decoded: %+v err=%v\n%s", cfg, err, got)
+	if own, present := codexEntry([]byte(got)); !present || own.Command != o.Bin || strings.Join(own.Args, " ") != "mcp -default-project notes" {
+		t.Fatalf("TIDED's entry reads as %+v (present: %v)\n%s", own, present, got)
 	}
 	if read(t, filepath.Join(o.Home, ".codex", "skills", "tided-fetch", "SKILL.md")) == "" {
 		t.Fatal("skill missing")
@@ -216,6 +213,75 @@ func TestCodexInstallWritesItsOwnTableAndTakesItOutAgain(t *testing.T) {
 	}
 	if !strings.Contains(read(t, filepath.Join(moved, "config.toml")), "[mcp_servers.tided]") {
 		t.Fatal("CODEX_HOME was not used")
+	}
+}
+
+// A server the person switched off in Codex's file stays off, and the install and the status say
+// so.
+func TestCodexInstallLeavesAServerSwitchedOff(t *testing.T) {
+	const off = "switched off"
+	o, out := options(t, "user")
+	config := filepath.Join(o.Home, ".codex", "config.toml")
+	install := func() string {
+		t.Helper()
+		out.Reset()
+		if rep := Install("codex", o); rep.LeftAlone+rep.Failed != 0 {
+			t.Fatalf("report = %+v\n%s", rep, out)
+		}
+		return out.String()
+	}
+	if said := install(); strings.Contains(said, off) {
+		t.Errorf("the first install:\n%s", said)
+	}
+	write(t, config, strings.Replace(read(t, config), "command = ", "enabled = false\ncommand = ", 1))
+	if said := install(); !strings.Contains(said, off) || !strings.Contains(said, "unchanged") {
+		t.Errorf("the same registration, switched off:\n%s", said)
+	}
+	o.Bin = "/elsewhere/tided"
+	if said := install(); !strings.Contains(said, off) || !strings.Contains(read(t, config), "enabled = false\n") {
+		t.Errorf("another registration, switched off:\n%s\n%s", said, read(t, config))
+	}
+	out.Reset()
+	if Status("codex", o); !strings.Contains(out.String(), "registration: present, switched off") {
+		t.Errorf("status of a server that is switched off:\n%s", out)
+	}
+	write(t, config, strings.Replace(read(t, config), "enabled = false\n", "enabled = true\n", 1))
+	out.Reset()
+	if Status("codex", o); !strings.Contains(out.String(), "registration: present (") {
+		t.Errorf("status of a server that is switched on:\n%s", out)
+	}
+}
+
+// What another server's entry says is not TIDED's to judge: the status finds its own beside values
+// of a type Codex does not take.
+func TestCodexStatusReadsPastAnotherServersMistake(t *testing.T) {
+	o, out := options(t, "user")
+	if rep := Install("codex", o); rep.LeftAlone+rep.Failed != 0 {
+		t.Fatalf("report = %+v\n%s", rep, out)
+	}
+	config := filepath.Join(o.Home, ".codex", "config.toml")
+	was := read(t, config)
+	for _, entry := range []string{
+		"command = \"gh\"\nenabled = \"no\"\n",
+		"command = [\"npx\", \"gh\"]\n",
+		"command = \"gh\"\nargs = \"stdio\"\n",
+	} {
+		write(t, config, was+"\n[mcp_servers.github]\n"+entry)
+		out.Reset()
+		if Status("codex", o); !strings.Contains(out.String(), "registration: present (") {
+			t.Errorf("status beside another server's\n%s%s", entry, out)
+		}
+	}
+	write(t, config, "[mcp_servers]\ngithub = \"gh\"\n\n"+was)
+	out.Reset()
+	if Status("codex", o); !strings.Contains(out.String(), "registration: present (") {
+		t.Errorf("status beside a server written as a string:\n%s", out)
+	}
+	// A mistake in TIDED's own entry is no registration.
+	write(t, config, strings.Replace(was, "args = [", "args = \"mcp\" # [", 1))
+	out.Reset()
+	if Status("codex", o); !strings.Contains(out.String(), "registration: absent") {
+		t.Errorf("status of an entry Codex cannot read:\n%s\n%s", out, read(t, config))
 	}
 }
 

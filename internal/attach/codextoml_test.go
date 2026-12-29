@@ -116,7 +116,7 @@ func TestCodexTableIsFoundWhereverItSits(t *testing.T) {
 
 	// A table the user or Codex wrote under TIDED's name is TIDED's entry: its keys, a table
 	// under it and a multi-line value go with it, and the neighbours decode as before.
-	doc = "top = 1\n\n[mcp_servers.tided]\ncommand = \"mine\"\nargs = [\n  \"mcp\",\n]\nenabled = false\n\n[mcp_servers.tided.env]\nTIDED_HOME = \"/x\"\n\n[other]\nk = \"v\"\n"
+	doc = "top = 1\n\n[mcp_servers.tided]\ncommand = \"mine\"\nargs = [\n  \"mcp\",\n]\nstartup_timeout_sec = 20\n\n[mcp_servers.tided.env]\nTIDED_HOME = \"/x\"\n\n[other]\nk = \"v\"\n"
 	out, changed, err = setCodexServer([]byte(doc), "/opt/tided", codexArgs)
 	if err != nil || !changed || string(out) != "top = 1\n\n"+codexTable+"\n[other]\nk = \"v\"\n" {
 		t.Fatalf("replace a hand-written table: changed=%v err=%v\n%s", changed, err, out)
@@ -136,6 +136,72 @@ func TestCodexTableIsFoundWhereverItSits(t *testing.T) {
 	spelled := "[ mcp_servers . \"tided\" ] # here\ncommand = \"old\"\n\n[z]\nk = 1\n"
 	if out, changed, err := setCodexServer([]byte(spelled), "/opt/tided", codexArgs); err != nil || !changed || string(out) != codexTable+"\n[z]\nk = 1\n" {
 		t.Errorf("a header spelled another way: changed=%v err=%v\n%s", changed, err, out)
+	}
+}
+
+// What a person lets Codex do with TIDED's tools is in TIDED's own table: whether the server is
+// started, which tools the model gets, and which run without asking. An install that leaves the
+// registration as it is leaves the file; one that changes it keeps these limits, however they are
+// written, and drops every other key as before.
+func TestCodexInstallKeepsThePersonsLimits(t *testing.T) {
+	const answers = "default_tools_approval_mode = \"approve\" # mine\n"
+	const perTool = "\n[mcp_servers.tided.tools.tided_fetch]\napproval_mode = \"approve\"\n\n[mcp_servers.tided.tools.tided_read]\napproval_mode = \"prompt\"\n"
+	const tail = "\n[z]\nk = 1\n"
+	same := codexTable + answers + perTool + tail
+	if out, changed, err := setCodexServer([]byte(same), "/opt/tided", codexArgs); err != nil || changed || string(out) != same {
+		t.Fatalf("the same registration: changed=%v err=%v\n%s", changed, err, out)
+	}
+	for name, c := range map[string]struct{ doc, want string }{
+		"the same registration with a key that is not kept": {
+			codexTable + "startup_timeout_sec = 20\n" + answers + tail,
+			codexTable + answers + tail,
+		},
+		"a key and tables": {
+			"[mcp_servers.tided]\n" + answers + "command = \"old\"\nstartup_timeout_sec = 20\n" + perTool + tail,
+			codexTable + answers + perTool + tail,
+		},
+		"switched off": {
+			"[mcp_servers.tided]\ncommand = \"old\"\nenabled = false # for now\n" + tail,
+			codexTable + "enabled = false # for now\n" + tail,
+		},
+		"some of the tools, over several lines": {
+			"[mcp_servers.tided]\nenabled_tools = [\n  \"tided_list\",\n  \"tided_read\",\n]\ncommand = \"old\"\nargs = [\n  \"mcp\",\n]\ndisabled_tools = [\"tided_fetch\"]\n" + tail,
+			codexTable + "enabled_tools = [\n\"tided_list\",\n\"tided_read\",\n]\ndisabled_tools = [\"tided_fetch\"]\n" + tail,
+		},
+		"a line in a string is not a limit": {
+			"[mcp_servers.tided]\ncommand = \"old\"\ncwd = \"\"\"\nenabled = false\n\"\"\"\n" + tail,
+			codexTable + tail,
+		},
+		"a server elsewhere is not a limit": {
+			"[mcp_servers.tided]\nurl = \"https://example.org/mcp\"\nbearer_token_env_var = \"T\"\nenabled = true\n" + tail,
+			codexTable + "enabled = true\n" + tail,
+		},
+		"between other tables": {
+			"[mcp_servers.tided]\ncommand = \"old\"\n\n[mcp_servers.tided.env]\ntools = \"1\"\n\n[mcp_servers.tided.tools.tided_fetch]\napproval_mode = \"approve\"\n\n\n[mcp_servers.tided.http_headers]\nB = \"2\"\n" + tail,
+			codexTable + "\n[mcp_servers.tided.tools.tided_fetch]\napproval_mode = \"approve\"\n" + tail,
+		},
+		"dotted, at the end of the file": {
+			"[mcp_servers.tided]\ncommand = \"old\"\ntools.tided_fetch.approval_mode = \"approve\"",
+			codexTable + "tools.tided_fetch.approval_mode = \"approve\"\n",
+		},
+		"inline, with CR LF": {
+			"a = 1\r\n\r\n[mcp_servers.tided]\r\ncommand = \"old\"\r\ntools = { tided_fetch = { approval_mode = \"approve\" } }\r\n",
+			"a = 1\r\n\r\n" + strings.ReplaceAll(codexTable, "\n", "\r\n") + "tools = { tided_fetch = { approval_mode = \"approve\" } }\r\n",
+		},
+	} {
+		out, changed, err := setCodexServer([]byte(c.doc), "/opt/tided", codexArgs)
+		if err != nil || !changed || string(out) != c.want {
+			t.Errorf("%s: changed=%v err=%v\nwant %q\n got %q", name, changed, err, c.want, out)
+		}
+	}
+	// A setting the installer cannot carry over is not dropped without a word.
+	spread := "[mcp_servers.tided]\ncommand = \"old\"\nenabled_tools = [\"\"\"\n  tided_read\"\"\"]\n"
+	if out, changed, err := setCodexServer([]byte(spread), "/opt/tided", codexArgs); !errors.Is(err, errLeftAlone) || changed {
+		t.Errorf("a setting over two lines: changed=%v err=%v\n%s", changed, err, out)
+	}
+	// Uninstall takes the whole table, the answers included.
+	if back, _, err := deleteCodexServer([]byte("a = 1\n\n" + same)); err != nil || string(back) != "a = 1\n"+tail {
+		t.Errorf("uninstall: %v\n%q", err, back)
 	}
 }
 
