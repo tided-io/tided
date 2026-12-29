@@ -16,5 +16,6 @@
    "truth": {"url": "https://go.dev/dl/?mode=json", "json": [0, "version"], "strip_prefix": "go"}},
   {"id": "a08", "kind": "live",
    "question": "Which version does https://www.kernel.org/ show under 'Latest Release'?",
+   "beside": ["Latest Release"],
    "truth": {"url": "https://www.kernel.org/releases.json", "json": ["latest_stable", "version"]}}
 ]

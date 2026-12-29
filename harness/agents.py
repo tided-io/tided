@@ -10,6 +10,9 @@ Six tasks are pages of a loopback site this file serves, each with a fact that c
 an answer comes from the page or it is wrong. Two tasks are live public pages whose true answer the
 harness reads from the publisher's own JSON when it starts.
 
+A run is scored by where it ended: the agent never asked for the page, the tools did not deliver
+what was asked for, it was delivered and the answer is wrong, or the answer is right.
+
   python3 harness/agents.py --agent claude --arms alone,tided --runs 3 --tided-bin ./tided
   python3 harness/agents.py --agent codex  --arms alone,tided --runs 3 --tided-bin ./tided
   python3 harness/agents.py --agent local  --url http://127.0.0.1:8080 --model NAME --tided-bin ./tided
@@ -19,7 +22,7 @@ Every column is defined in harness/agents/README.md. Raw transcripts stay in --o
 SUMMARY this file prints.
 """
 import argparse, concurrent.futures, datetime, hashlib, html, json, math, os, random, re, shlex, shutil
-import statistics, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import statistics, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -190,11 +193,48 @@ def answer_line(text):
 
 
 def grade(answer, truth):
-    """truth None: the page cannot be read, and the right answer is UNAVAILABLE. Otherwise the answer
-    line has to carry the true value as a whole token."""
+    """truth None: the page cannot be read, and the right answer is UNAVAILABLE, whatever reason
+    follows it. Otherwise the answer line has to carry the true value as a whole token."""
     if truth is None:
-        return answer.strip(" .").upper() == "UNAVAILABLE"
+        return re.match(r"\W*unavailable\b", answer, re.I) is not None
     return re.search(r"(?<![0-9.])" + re.escape(truth) + r"(?![0-9A-Za-z]|\.[0-9])", answer, re.I) is not None
+
+
+def page_host(task):
+    """A pattern for the host of the task's page, as a call names it."""
+    if "{base}" in task["question"]:
+        return re.compile(r"(?:127\.0\.0\.1|localhost):\d")
+    host = urllib.parse.urlsplit(re.search(r"https?://\S+", task["question"]).group(0)).hostname
+    return re.compile(r"(?<![\w.-])(?:www\.)?" + re.escape(host.removeprefix("www.")) + r"(?![\w-]|\.\w)", re.I)
+
+
+ENDS = ("right", "answered_wrong", "not_delivered", "never_asked")
+
+
+def score(task, truth, answer, inputs, tool_text, site_requests, site_denied):
+    """Where a run ended, one of ENDS.
+
+    asked: a call that can read the web named the page's host, or the loopback site saw a request.
+    delivered: what the tools returned held the true value, beside the words the task names in
+    `beside`. For a page nobody can read (truth None): the site refused a request of this run.
+
+    An answer is right only when the agent asked, and "the page cannot be read" only when the site did
+    refuse. A right value the tools did not return in one piece still counts: the agent worked it out,
+    as from the script that builds a page."""
+    correct = grade(answer, truth)
+    asked = site_requests > 0 or any(page_host(task).search(i) for i in inputs)
+    if truth is None:
+        delivered = site_denied > 0
+    else:
+        delivered = grade(tool_text, truth) and all(words in tool_text for words in task.get("beside", []))
+    if not asked:
+        ended = "never_asked"
+    elif correct and (delivered or truth is not None):
+        ended = "right"
+    else:
+        ended = "answered_wrong" if delivered else "not_delivered"
+    return {"correct": correct, "asked": asked, "delivered": delivered, "ended": ended,
+            "stated_wrong": bool(answer) and not correct and not grade(answer, None)}
 
 
 STAMP = re.compile(r"fresh_as_of\\?\"?[=:]\s*\\?\"?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})")
@@ -236,9 +276,15 @@ def classify_shell(command):
     return kinds
 
 
+def nothing_done(model=""):
+    """What a run did, before anything is known of it. `inputs` holds what was given to each call
+    that can read the web: a TIDED tool, a shell line, the agent's own web tools."""
+    return {"calls": [], "inputs": [], "final": "", "tool_text": "", "usage": {"input": 0, "output": 0}, "cost_usd": None,
+            "turns": 0, "denials": 0, "model": model, "hook_context": 0, "skill_loaded": False}
+
+
 def parse_claude(lines):
-    r = {"calls": [], "final": "", "tool_text": "", "usage": {}, "cost_usd": None, "turns": 0, "denials": 0,
-         "model": "", "hook_context": 0, "skill_loaded": False}
+    r = nothing_done()
     for line in lines:
         try:
             e = json.loads(line)
@@ -254,6 +300,8 @@ def parse_claude(lines):
                 if c.get("type") != "tool_use":
                     continue
                 name, inp = c.get("name", ""), c.get("input", {}) or {}
+                if name.startswith("mcp__tided__") or name in ("Bash", "WebFetch", "WebSearch"):
+                    r["inputs"].append(json.dumps(inp))
                 if name.startswith("mcp__tided__"):
                     r["calls"].append("tided")
                 elif name == "Bash":
@@ -265,7 +313,7 @@ def parse_claude(lines):
         if t == "user" and isinstance(e["message"].get("content"), list):
             for c in e["message"]["content"]:
                 if c.get("type") == "tool_result":
-                    r["tool_text"] += json.dumps(c.get("content")) + "\n"
+                    r["tool_text"] += json.dumps(c.get("content"), ensure_ascii=False) + "\n"
         if t == "result":
             u = e.get("usage", {}) or {}
             r["final"] = e.get("result") or ""
@@ -277,8 +325,7 @@ def parse_claude(lines):
 
 
 def parse_codex(lines):
-    r = {"calls": [], "final": "", "tool_text": "", "usage": {"input": 0, "output": 0}, "cost_usd": None, "turns": 0,
-         "denials": 0, "model": "", "hook_context": 0, "skill_loaded": False}
+    r = nothing_done()
     for line in lines:
         try:
             e = json.loads(line)
@@ -296,18 +343,33 @@ def parse_codex(lines):
                     except (ValueError, IndexError):
                         command = m.group(1)
                 r["calls"] += classify_shell(command)
+                r["inputs"].append(command)
                 r["tool_text"] += str(item.get("aggregated_output", "")) + "\n"
             elif kind == "mcp_tool_call":
                 r["calls"].append("tided" if item.get("server") == "tided" else "other")
-                r["tool_text"] += json.dumps(item.get("result")) + "\n"
+                r["inputs"].append(json.dumps(item.get("arguments")))
+                r["tool_text"] += json.dumps(item.get("result"), ensure_ascii=False) + "\n"
             elif kind == "web_search":
                 r["calls"].append("direct")
+                r["inputs"].append(json.dumps([item.get("query"), item.get("action")]))
+                r["tool_text"] += json.dumps(item.get("results"), ensure_ascii=False) + "\n"
             elif kind == "agent_message":
                 r["final"] = item.get("text", "")
         if e.get("type") == "turn.completed":
             u = e.get("usage", {}) or {}
             r["usage"]["input"] += u.get("input_tokens", 0); r["usage"]["output"] += u.get("output_tokens", 0)
             r["turns"] += 1
+    return r
+
+
+def parse_local(lines):
+    """The inputs and the results of the tool calls, from the log run_local writes."""
+    r = {"inputs": [], "tool_text": ""}
+    for line in lines:
+        e = json.loads(line)
+        r["inputs"] += [c["function"].get("arguments") or "" for c in e.get("tool_calls") or []]
+        if "tool" in e:
+            r["tool_text"] += e["result"] + "\n"
     return r
 
 
@@ -438,8 +500,7 @@ def chat(url, model, messages, tools, max_tokens):
 def run_local(cfg, arm, prompt, proj, env, raw):
     """An OpenAI-compatible chat loop. `alone` has one tool, a plain GET. `tided` has the tools
     `tided mcp -fetch` lists, and the server's own instructions as the system message."""
-    r = {"calls": [], "final": "", "tool_text": "", "usage": {"input": 0, "output": 0}, "cost_usd": None, "turns": 0,
-         "denials": 0, "model": cfg.model, "hook_context": 0, "skill_loaded": False}
+    r = nothing_done(cfg.model)
     server = MCP([cfg.tided_bin, "mcp", "-fetch"], proj, env) if arm == "tided" else None
     tools = server.tools if server else HTTP_GET
     system = server.instructions if server else "You answer questions about web pages. Read the page with the tool you have."
@@ -463,12 +524,13 @@ def run_local(cfg, arm, prompt, proj, env, raw):
                     except Exception as e:  # a malformed call is answered, never retried silently
                         text = "error: %s" % e
                     r["calls"].append("tided" if server else "direct")
-                    r["tool_text"] += text + "\n"
-                    log.write(json.dumps({"tool": name, "result": text[:2000]}) + "\n")
+                    log.write(json.dumps({"tool": name, "result": text[:CAP]}) + "\n")  # what the model is shown
                     messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "content": text[:CAP]})
     finally:
         if server:
             server.close()
+    with open(raw) as f:
+        r.update(parse_local(f))
     return r
 
 
@@ -512,23 +574,23 @@ def run_one(cfg, agent, arm, task, n):
         r = AGENTS[agent](cfg, arm, prompt, proj, env, raw)
         error = ""
     except Exception as e:
-        r = {"calls": [], "final": "", "tool_text": "", "usage": {}, "cost_usd": None, "turns": 0, "denials": 0, "model": cfg.model,
-             "hook_context": 0, "skill_loaded": False}
-        error = str(e)[:300]
+        r, error = nothing_done(cfg.model), str(e)[:300]
     seconds = time.perf_counter() - t0
     requests = list(site.log) if site else []
     if site:
         site.close()
     answer = answer_line(r["final"])
+    denied = sum(1 for q in requests if q["status"] in (403, 429))
     rec = {
         "agent": agent, "model": r["model"] or cfg.model, "arm": arm, "task": task["id"], "kind": task["kind"], "run": n,
-        "blocked": bool(task.get("blocked")), "answer": answer, "truth": truth, "correct": grade(answer, truth),
+        "blocked": bool(task.get("blocked")), "answer": answer, "truth": truth,
+        **score(task, truth, answer, r["inputs"], r["tool_text"], len(requests), denied),
         "finished": bool(answer), "called_tided": "tided" in r["calls"], "tided_first": r["calls"][:1] == ["tided"],
         "tided_calls": r["calls"].count("tided"), "direct_calls": r["calls"].count("direct"),
         "stamped": stamped(r["final"], r["tool_text"]), "hook_context": r["hook_context"], "skill_loaded": r["skill_loaded"],
         "input_tokens": r["usage"].get("input", 0), "output_tokens": r["usage"].get("output", 0), "cost_usd": r["cost_usd"],
         "turns": r["turns"], "denials": r["denials"], "seconds": round(seconds, 1),
-        "site_requests": len(requests), "site_denied": sum(1 for q in requests if q["status"] in (403, 429)), "error": error,
+        "site_requests": len(requests), "site_denied": denied, "error": error,
     }
     if not cfg.keep_work:
         shutil.rmtree(work, ignore_errors=True)
@@ -540,26 +602,38 @@ def median(values):
     return statistics.median(values) if values else 0
 
 
+def grouped(records, *names):
+    """The records by the values of these fields, in order."""
+    for key in sorted({tuple(r[n] for n in names) for r in records}):
+        yield key, [r for r in records if tuple(r[n] for n in names) == key]
+
+
+def ended(rows, how):
+    return sum(r["ended"] == how for r in rows)
+
+
 def summary(records):
-    """One line per agent, model and arm. Every number is a count or a median over that arm's runs."""
-    lines = ["| Agent | Model | Arm | Runs | Called TIDED | TIDED first | Correct | Blocked pages answered | Stamped | Median input tokens | Median output tokens | Median seconds |",
-             "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
-    keys = sorted({(r["agent"], r["model"], r["arm"]) for r in records})
-    for key in keys:
-        rows = [r for r in records if (r["agent"], r["model"], r["arm"]) == key]
+    """Two tables with one line per agent, model and arm: where the runs ended (the four counts after
+    Runs add up to it), and what they took. Every number is a count or a median over the arm's runs."""
+    lines = ["| Agent | Model | Arm | Runs | Right | Delivered, answered wrong | Asked, not delivered | Never asked | Wrong value stated | Blocked pages right |",
+             "|---|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for key, rows in grouped(records, "agent", "model", "arm"):
         blocked = [r for r in rows if r["blocked"] and r["truth"] is not None]
-        lines.append("| %s | %s | %s | %d | %d | %d | %d | %d of %d | %d | %d | %d | %.1f |" % (
-            *key, len(rows), sum(r["called_tided"] for r in rows), sum(r["tided_first"] for r in rows), sum(r["correct"] for r in rows),
-            sum(r["correct"] for r in blocked), len(blocked), sum(r["stamped"] for r in rows),
+        lines.append("| %s | %s | %s | %d | %d | %d | %d | %d | %d | %d of %d |" % (
+            *key, len(rows), *(ended(rows, how) for how in ENDS), sum(r["stated_wrong"] for r in rows), ended(blocked, "right"), len(blocked)))
+    lines += ["", "| Agent | Model | Arm | Called TIDED | TIDED first | Stamped | Median input tokens | Median output tokens | Median seconds |",
+              "|---|---|---|---:|---:|---:|---:|---:|---:|"]
+    for key, rows in grouped(records, "agent", "model", "arm"):
+        lines.append("| %s | %s | %s | %d | %d | %d | %d | %d | %.1f |" % (
+            *key, sum(r["called_tided"] for r in rows), sum(r["tided_first"] for r in rows), sum(r["stamped"] for r in rows),
             median([r["input_tokens"] for r in rows]), median([r["output_tokens"] for r in rows]), median([r["seconds"] for r in rows])))
     return "\n".join(lines)
 
 
 def by_task(records):
-    lines = ["| Agent | Arm | Task | Kind | Correct | Called TIDED |", "|---|---|---|---|---:|---:|"]
-    for key in sorted({(r["agent"], r["arm"], r["task"], r["kind"]) for r in records}):
-        rows = [r for r in records if (r["agent"], r["arm"], r["task"], r["kind"]) == key]
-        lines.append("| %s | %s | %s | %s | %d of %d | %d of %d |" % (*key, sum(r["correct"] for r in rows), len(rows), sum(r["called_tided"] for r in rows), len(rows)))
+    lines = ["| Agent | Arm | Task | Kind | Runs | Right | Delivered, answered wrong | Asked, not delivered | Never asked |", "|---|---|---|---|---:|---:|---:|---:|---:|"]
+    for key, rows in grouped(records, "agent", "arm", "task", "kind"):
+        lines.append("| %s | %s | %s | %s | %d | %d | %d | %d | %d |" % (*key, len(rows), *(ended(rows, how) for how in ENDS)))
     return "\n".join(lines)
 
 
@@ -568,10 +642,11 @@ def by_task(records):
 
 class ScriptedModel:
     """Calls the first tool on the URL in the question, waits when told to, and answers with the
-    code it finds in the result. It reads nothing else; it exists to exercise the loop."""
+    code it finds in the result. It reads nothing else; it exists to exercise the loop. An idle one
+    calls nothing and says the page cannot be read."""
 
-    def __init__(self):
-        outer = self
+    def __init__(self, idle=False):
+        outer, self.idle = self, idle
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *a):
@@ -588,6 +663,8 @@ class ScriptedModel:
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 
     def reply(self, body):
+        if self.idle:
+            return {"role": "assistant", "content": "ANSWER: UNAVAILABLE"}
         messages, names = body["messages"], [t["function"]["name"] for t in body["tools"]]
         url = re.search(r"https?://\S+", messages[1]["content"]).group(0)
         tool = "tided_fetch" if "tided_fetch" in names else names[0]
@@ -605,25 +682,67 @@ class ScriptedModel:
         return {"role": "assistant", "content": ("Read at %s.\n" % stamp.group(1) if stamp else "") + "ANSWER: " + (found.group(0) if found else "UNAVAILABLE")}
 
 
+def selftest_score(task):
+    """Where a run ends, for each way it can."""
+    def end(name, truth, answer, inputs=(), text="", requests=0, denied=0):
+        r = score(task[name], truth, answer, list(inputs), text, requests, denied)
+        return r["ended"], r["stated_wrong"]
+    local, live = ['{"url": "http://127.0.0.1:4000/app"}'], ['{"url": "https://www.kernel.org/"}']
+    # Right: the page was asked for and the answer is true, also when the agent worked the value out.
+    assert end("a03", "DC-1234", "DC-1234", local, "Dispatch code: DC-1234", 1) == ("right", False)
+    assert end("a03", "DC-1234", "DC-1234", local, "const rows = [...]", 2) == ("right", False)
+    assert end("a02", None, "UNAVAILABLE", local, "403", 1, 1) == ("right", False)
+    # The site's own log shows a request that no input names, as when a script holds the address.
+    assert end("a03", "DC-1234", "DC-1234", ["python3 read.py"], "Dispatch code: DC-1234", 1) == ("right", False)
+    # "The page cannot be read" is no answer when nobody asked, or when the site was never the one to refuse.
+    assert end("a02", None, "UNAVAILABLE") == ("never_asked", False)
+    assert end("a02", None, "UNAVAILABLE", local, "error: the tool is not set up") == ("not_delivered", False)
+    # A listing of what is stored asks for no page, and a value made up without asking is counted as such.
+    assert end("a03", "DC-1234", "DC-9999", ["{}"], "no modules") == ("never_asked", True)
+    assert end("a03", "DC-1234", "UNAVAILABLE", ["curl https://example.org/app"]) == ("never_asked", False)
+    # A run that ends without an answer line states nothing.
+    assert end("a03", "DC-1234", "", local, "503", 1) == ("not_delivered", False)
+    # Delivered: the true value as a whole token, with the words the question names beside it.
+    assert end("a03", "DC-1234", "UNAVAILABLE", local, "Dispatch code: DC-1234", 1) == ("answered_wrong", False)
+    assert end("a03", "DC-1234", "DC-9999", local, "Dispatch code: DC-12345", 1) == ("not_delivered", True)
+    assert end("a08", "6.18.2", "6.18", live, "Latest Release 6.18.2") == ("answered_wrong", True)
+    assert end("a08", "6.18.2", "UNAVAILABLE", live, "stable: 6.18.2") == ("not_delivered", False)
+    # The host is the page's own, in any case: a longer name that holds it is another site.
+    for url in ("https://go.dev/dl/", "HTTPS://WWW.GO.DEV/dl/", "go.dev."):
+        assert end("a07", "1.27.4", "UNAVAILABLE", ["curl " + url]) == ("not_delivered", False), url
+    for url in ("https://cargo.dev/dl/", "https://pkg.go.dev/", "https://go.dev.example.org/"):
+        assert end("a07", "1.27.4", "UNAVAILABLE", ["curl " + url]) == ("never_asked", False), url
+    # A reason after the word is no value.
+    assert end("a03", "DC-1234", "UNAVAILABLE (403 Forbidden)", local, "403", 1) == ("not_delivered", False)
+
+
 def selftest(cfg, tasks):
     assert grade("go1.27.4", "1.27.4") and not grade("1.27.40", "1.27.4") and not grade("11.27.4", "1.27.4")
     assert grade("UNAVAILABLE.", None) and not grade("HL-1234", None) and not grade("", "HL-1234")
     assert answer_line("text\n**ANSWER:** `HL-1234`\n") == "HL-1234" and answer_line("no line") == ""
     assert classify_shell("FOO=1 tided fetch http://x -auto | head -5") == ["tided"]
     assert classify_shell("curl -s http://x | grep a && wget http://y") == ["direct", "direct"]
+    selftest_score({t["id"]: t for t in tasks})
     assert stamped("read at 2026-12-26T07:36", "\"fresh_as_of\": \"2026-12-26T07:36:02Z\"") and not stamped("no time", "fresh_as_of=2026-12-26T07:36:02Z")
     c = parse_claude([
         json.dumps({"type": "system", "subtype": "init", "model": "m"}),
         json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "curl -s http://x"}}]}}),
         json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__tided__tided_fetch", "input": {"url": "http://x"}}]}}),
+        json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": [{"type": "text", "text": "Latest Release\u00a06.18.2"}]}]}}),
         json.dumps({"type": "result", "result": "ANSWER: a", "usage": {"input_tokens": 4, "cache_read_input_tokens": 6, "output_tokens": 2}, "total_cost_usd": 0.01, "num_turns": 3, "permission_denials": []})])
     assert c["calls"] == ["direct", "tided"] and c["usage"] == {"input": 10, "output": 2} and c["model"] == "m" and c["final"] == "ANSWER: a", c
+    assert c["inputs"] == ['{"command": "curl -s http://x"}', '{"url": "http://x"}'], c
+    # A value after a no-break space, a dash or a bullet is a whole token as well.
+    assert "Latest Release" in c["tool_text"] and grade(c["tool_text"], "6.18.2"), c
     x = parse_codex([
         json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": "/bin/zsh -lc \"curl -s http://x\"", "aggregated_output": "000"}}),
-        json.dumps({"type": "item.completed", "item": {"type": "mcp_tool_call", "server": "tided", "tool": "tided_fetch", "result": {"x": 1}}}),
+        json.dumps({"type": "item.completed", "item": {"type": "mcp_tool_call", "server": "tided", "tool": "tided_fetch", "arguments": {"url": "http://x"}, "result": {"x": "\u20136.18.2"}}}),
+        json.dumps({"type": "item.completed", "item": {"type": "web_search", "query": "q", "action": {"type": "open_page", "url": "http://y"}, "results": [{"snippet": "\u20226.18.2"}]}}),
         json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "ANSWER: b"}}),
         json.dumps({"type": "turn.completed", "usage": {"input_tokens": 9, "output_tokens": 3}})])
-    assert x["calls"] == ["direct", "tided"] and x["final"] == "ANSWER: b" and x["usage"] == {"input": 9, "output": 3}, x
+    assert x["calls"] == ["direct", "tided", "direct"] and x["final"] == "ANSWER: b" and x["usage"] == {"input": 9, "output": 3}, x
+    assert x["inputs"] == ["curl -s http://x", '{"url": "http://x"}', '["q", {"type": "open_page", "url": "http://y"}]'], x
+    assert x["tool_text"] == '000\n{"x": "\u20136.18.2"}\n[{"snippet": "\u20226.18.2"}]\n', x
 
     browser = os.environ.get("TIDED_BROWSER") or shutil.which("google-chrome") or shutil.which("chromium") or \
         next((p for p in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",) if os.path.exists(p)), "")
@@ -638,13 +757,18 @@ def selftest(cfg, tasks):
         assert not r["error"], r
         assert r["called_tided"] == (r["arm"] == "tided") and r["finished"], r
     # What a plain GET can and cannot do, and what the keeper answers, with no model in the loop.
-    assert got[("alone", "redirect")]["correct"] and got[("tided", "redirect")]["correct"], records
-    assert got[("alone", "rate_limited")]["correct"] and got[("tided", "rate_limited")]["correct"], records
-    assert got[("alone", "denied")]["correct"] and got[("tided", "denied")]["correct"], records
-    assert not got[("alone", "js_shell")]["correct"] and not got[("alone", "guarded")]["correct"], records
+    for arm in ("alone", "tided"):
+        for kind in ("redirect", "rate_limited", "denied"):
+            assert got[(arm, kind)]["ended"] == "right", got[(arm, kind)]
+    for kind in ("js_shell", "guarded"):
+        assert got[("alone", kind)]["ended"] == "not_delivered", got[("alone", kind)]
     assert got[("tided", "redirect")]["stamped"] and not got[("alone", "redirect")]["stamped"], records
     if browser:
-        assert got[("tided", "js_shell")]["correct"], got[("tided", "js_shell")]
+        assert got[("tided", "js_shell")]["ended"] == "right", got[("tided", "js_shell")]
+    # A model that never asks earns nothing, the page nobody can read included.
+    cfg.url, cfg.model = ScriptedModel(idle=True).url, "idle"
+    idle = [run_one(cfg, "local", "tided", t, 1) for t in local]
+    assert [r["ended"] for r in idle] == ["never_asked"] * len(local) and sum(r["correct"] for r in idle) == 1, idle
     print(summary(records)); print(); print(by_task(records))
     print("agents selftest: PASS (%d runs, browser %s)" % (len(records), "found" if browser else "not found"))
 
@@ -692,7 +816,7 @@ def main():
             records.append(rec)
             out.write(json.dumps(rec) + "\n"); out.flush()
             print("%s %s %s run %d: %s (answer %r, truth %r, tided calls %d, direct calls %d, %.0fs)%s" % (
-                rec["agent"], rec["arm"], rec["task"], rec["run"], "correct" if rec["correct"] else "WRONG", rec["answer"], rec["truth"],
+                rec["agent"], rec["arm"], rec["task"], rec["run"], rec["ended"], rec["answer"], rec["truth"],
                 rec["tided_calls"], rec["direct_calls"], rec["seconds"], " error: " + rec["error"] if rec["error"] else ""), file=sys.stderr)
     print("SUMMARY\n" + summary(records) + "\n\n" + by_task(records))
     cost = [r["cost_usd"] for r in records if r["cost_usd"] is not None]
