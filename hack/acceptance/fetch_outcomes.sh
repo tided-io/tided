@@ -2,13 +2,13 @@
 # Offline loopback acceptance proof for typed fetch results and `tided fetch -auto`
 # (R-61, R-62, docs/design/typed-fetch-results.md):
 #   1. `tided fetch <url> -json` answers every result as data: a clean page, a 403, a 429 with
-#      Retry-After, a 404, a 503, a script-only shell, a PDF asked for as a page and a robots
+#      Retry-After, a 404, a 503, a script-only shell with a sidebar, a PDF asked for as a page and a robots
 #      refusal each carry outcome, reason, status and one next step; a failed fetch still prints
 #      the object and exits non-zero; without -json the same answer is one line on stderr.
 #      A page that sends its reader on at once (an instant HTML refresh) is followed as one more
 #      redirect hop; a refresh on a timer or inside a template, shape=raw and a target robots.txt
 #      disallows are not. What a page marks hidden is not in its text, unless the page holds a
-#      script, which can show it.
+#      script, which can show it. A note in the main part of a page is in its text, a sidebar is not.
 #   2. `tided fetch <url> -auto` with a browser driver installed: the shell is rendered by one
 #      browser fetch and returned; a clean page costs one page request and starts no driver; a 404,
 #      a 429 and a robots refusal cost one request and start no driver; a 403 gets one browser
@@ -111,7 +111,8 @@ RICH = ("<!doctype html><html><head><title>Fixture</title></head><body><main><h1
         + "<p>Kept paragraph of page text that a reader would want to see.</p>" * 12
         + '<a href="/one">one</a><a href="/two">two</a><a href="/three">three</a></main></body></html>')
 SHELL = ('<!doctype html><html><head><title>App</title><script src="/app.js"></script>'
-         '<script>window.boot()</script></head><body><div id="root"></div></body></html>')
+         '<script>window.boot()</script></head><body><div id="root"></div><aside>'
+         + "The quay is swept every morning. " * 15 + '</aside></body></html>')
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
@@ -150,6 +151,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(200, html, RICH.replace("<body>", '<body><template><meta http-equiv="refresh" content="0; url=/guide"></template><p hidden>Draft: the last boat leaves at noon.</p>').encode())
         elif self.path == "/folded":
             self.reply(200, html, RICH.replace("<body>", '<body><button>When does it leave?</button><p hidden>The last boat leaves at noon.</p><script src="/fold.js"></script>').encode())
+        elif self.path == "/notes":
+            self.reply(200, html, RICH.replace("<body>", '<body><aside>Sponsored by the quay.</aside><main><aside>Caution: the ramp is steep.</aside></main>').encode())
         elif self.path == "/stub-private":
             self.reply(200, html, b'<html><head><meta http-equiv="refresh" content="0; url=/private/x"></head><body><p>This page has a new address.</p></body></html>')
         elif self.path == "/denied":
@@ -235,6 +238,7 @@ label=plain_refresh_raw want=ok browser=cdp graphula=none run "$base/stub" -shap
 label=plain_timer want=ok browser=cdp graphula=none run "$base/timer" -json
 label=plain_inert want=ok browser=cdp graphula=none run "$base/inert" -json
 label=plain_folded want=ok browser=cdp graphula=none run "$base/folded" -json
+label=plain_notes want=ok browser=cdp graphula=none run "$base/notes" -json
 label=plain_refresh_robots want=fail browser=cdp graphula=none run "$base/stub-private" -json
 label=plain_wait want=fail browser=cdp graphula=none run "$base/page" -wait-selector '#fares' -json
 label=render_wait want=fail browser=cdp graphula=none run "$base/page" -render -wait-selector '#fares' -json
@@ -330,6 +334,9 @@ text = base64.b64decode(r["files"][0]["content"]).decode("utf-8")
 assert "Draft" not in text and len(text) > 400, "what a page without a script marks hidden is not in its text: %.200r" % text
 r = expect("plain_folded", outcome="fetched", status=200, next="done")
 assert "leaves at noon" in base64.b64decode(r["files"][0]["content"]).decode("utf-8"), "a page with a script keeps what it marks hidden: a script can show it"
+r = expect("plain_notes", outcome="fetched", status=200, next="done")
+text = base64.b64decode(r["files"][0]["content"]).decode("utf-8")
+assert "the ramp is steep" in text and "Sponsored" not in text, "a note is read and a sidebar is not: %.200r" % text
 expect("plain_refresh_robots", outcome="failed_permanent", reason="robots_disallow", next="stop")
 assert lines("plain_refresh_robots", "req") == ["/robots.txt", "/stub-private"], "a disallowed refresh target must not be requested: %r" % lines("plain_refresh_robots", "req")
 
