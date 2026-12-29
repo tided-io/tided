@@ -109,6 +109,11 @@ unfinished phase item so readers can judge what works today versus what remains 
   runs, so the daemon is stopped first there. A daemon registered with `tided install`, or
   started without the flag, keeps running and uses the path again once a store is there. To
   stop a daemon a command started, end the process whose PID is in `daemon.pid` in the store.
+- **A folder in iCloud is read by bringing its files back.** macOS can keep the content of a file in
+  iCloud only. The service `tided install` registers asks for it when it reads such a file, so a
+  folder module or a connected notes folder there is downloaded as it is read. A service that
+  `v0.1.0-rc.2` or an earlier version registered does not ask, and the read fails with
+  `resource deadlock avoided`: run `tided install` once more.
 - **Local CLI, daemon, MCP server, and open `fetch-worker` drivers only.** External UI clients,
   cross-device sync, and custom drivers live outside this repository and attach strictly over the
   documented wire contracts ([DR-003](../decisions/DR-003-open-source-scope-and-contracts.md)).
