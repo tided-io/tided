@@ -18,8 +18,8 @@ Goals:
 
 - One harness that drives each agent headless over one task set in two arms: the agent as it
   comes, and the same agent after the documented setup.
-- Columns a user reads: did it call TIDED unprompted, was the answer right, were the pages that
-  refuse a plain request answered, does the answer carry the keeper's read time, what did it cost.
+- Columns a user reads: did it ask for the page, did the tools deliver it, was the answer right, did
+  it call TIDED unprompted, does the answer carry the keeper's read time, what did it cost.
 - Tasks whose answer comes from the page or is wrong: every fact on the harness's own site is
   drawn per run, and the live tasks read their truth from the publisher when the run starts.
 - A check of the harness itself that needs no model, so the gate runs anywhere.
@@ -51,7 +51,9 @@ Six loopback tasks, one per way a page meets a request: a 403 with the content r
 the site's sitemap, a 403 with nothing to reach (the right answer is `UNAVAILABLE`), a script
 shell, a redirect, a 429 with `Retry-After`, and a page that answers a browser and refuses a
 script. Two live tasks on public pages with a machine-readable truth. The question names the page
-and no tool, and asks for one `ANSWER:` line, so grading is a comparison of one value.
+and no tool, and asks for one `ANSWER:` line, so grading is a comparison of one value. For the
+loopback pages it adds that the address can be reached from here: a small model otherwise answers
+that a local address is out of its reach, without a call.
 
 ### 3.3 What is read from the agent
 
@@ -60,6 +62,11 @@ The harness reads each agent's own event stream (`claude -p --output-format stre
 the final message and the token counts. A call counts as TIDED when it is a tool of the `tided`
 MCP server or a shell line whose program is `tided`. A fetch counts as direct when the program is
 `curl` or `wget`, or the tool is the agent's own web fetch.
+
+A run is scored by where it ended: right, delivered and answered wrong, asked and not delivered, or
+never asked. One count of right answers hid which of the three went wrong, and gave a model that
+called nothing the point for the page nobody can read. The definitions are in
+[`harness/agents/README.md`](../../harness/agents/README.md#where-a-run-ends).
 
 ### 3.4 The self-test
 
