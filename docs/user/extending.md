@@ -131,7 +131,8 @@ open-source projects into TIDED's open contracts:
 
 1. Copy [examples/crawler-core-template/drivers/template-driver.sh](../../examples/crawler-core-template/drivers/template-driver.sh).
 2. Read one `WorkerRequest` JSON object from `stdin` and write one `WorkerResponse` JSON object to
-   `stdout` ([pluggable-drivers.md](../design/pluggable-drivers.md)).
+   `stdout` ([pluggable-drivers.md](../design/pluggable-drivers.md)). Then end with exit status `0`,
+   also when the answer is a failure: the output of a process that ends otherwise is not read.
 3. Select `driver = "<slug>"` in `tided.toml` (strict slug `^[a-z0-9][a-z0-9_-]{0,31}$`) and
    register the executable via `$TIDED_DRIVER_<UPPER_SLUG>` or `tided-driver-<slug>` on `PATH`.
    TIDED runs your driver inside the same stripped-env (`$TIDED_HOME` withheld), empty temp-dir,
