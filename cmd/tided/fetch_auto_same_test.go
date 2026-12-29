@@ -83,6 +83,9 @@ func TestPageWords(t *testing.T) {
 		if strings.Join(got, "|") != want {
 			t.Errorf("pageWords(%q) = %q, want %q", text, got, want)
 		}
+		if n := countWords([]byte(text)); n != len(got) {
+			t.Errorf("countWords(%q) = %d, want %d", text, n, len(got))
+		}
 	}
 }
 

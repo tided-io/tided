@@ -111,7 +111,7 @@ func browserDriversFor(resp fetch.WorkerResponse, shape string) []string {
 // page. It has to be a fetched page with content. After a failed fetch it also has to carry a
 // 2xx status of its own; after an incomplete one it has to carry more content. note says why a
 // fetched page was set aside.
-func browserResultReplaces(prev, next fetch.WorkerResponse, nextErr error) (replaces bool, note string) {
+func browserResultReplaces(prev, next fetch.WorkerResponse, nextErr error, shape string) (replaces bool, note string) {
 	if nextErr != nil || next.Outcome != fetch.OutcomeFetched || indexContentBytes(next) == 0 {
 		return false, ""
 	}
@@ -121,13 +121,37 @@ func browserResultReplaces(prev, next fetch.WorkerResponse, nextErr error) (repl
 		}
 		return true, ""
 	}
-	return indexContentBytes(next) > indexContentBytes(prev), ""
+	return carriesMore(prev, next, shape), ""
 }
 
 // readAsText reports whether a shape keeps a page as its text. Two drivers lay the same text out
 // differently (one writes a heading as "# Title", another as "Title" over a blank line), so two
 // readings of it are compared by their words. What the other shapes keep is data.
 func readAsText(shape string) bool { return shape == "" || shape == "page" }
+
+// carriesMore reports whether next holds more of a page than prev: more words of its text, for
+// the longer layout of a page is not more of it. Data, and text without a word, is measured in
+// bytes.
+func carriesMore(prev, next fetch.WorkerResponse, shape string) bool {
+	if readAsText(shape) {
+		if was, now := contentWords(prev), contentWords(next); was > 0 || now > 0 {
+			return now > was
+		}
+	}
+	return indexContentBytes(next) > indexContentBytes(prev)
+}
+
+// contentWords counts the words in the content indexContentBytes measures.
+func contentWords(resp fetch.WorkerResponse) int {
+	if c, ok := indexContent(resp); ok {
+		return countWords(c)
+	}
+	total := 0
+	for _, f := range resp.Files {
+		total += countWords(f.Content)
+	}
+	return total
+}
 
 // indexContent returns the response's page content, and whether it has any file for it.
 func indexContent(resp fetch.WorkerResponse) ([]byte, bool) {
@@ -201,6 +225,14 @@ func pageWords(text []byte) iter.Seq[[]byte] {
 			yield(text[start:])
 		}
 	}
+}
+
+func countWords(text []byte) int {
+	n := 0
+	for range pageWords(text) {
+		n++
+	}
+	return n
 }
 
 // emptyNonPage reports an empty result for a shape no browser or feed leads to more of.
@@ -489,7 +521,7 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 			req.Driver, req.Render = drv, drv == "chrome"
 			req.ETag, req.LastModified = "", ""
 			second, serr := fetchHopFor(req)
-			replaces, note := browserResultReplaces(final, second, serr)
+			replaces, note := browserResultReplaces(final, second, serr, base.Shape)
 			switch {
 			case final.Reason == fetch.ReasonThinShell && plainIsComplete(final, second, serr, base.Shape):
 				// The browser read the same page: it is short, not unrendered.

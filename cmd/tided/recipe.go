@@ -323,7 +323,7 @@ func runFetchWithRecipeEscalation(
 				sameRender = true
 				continue
 			}
-			if indexContentBytes(candResp) <= indexContentBytes(resp) {
+			if !carriesMore(resp, candResp, m.Shape) {
 				continue
 			}
 		}
