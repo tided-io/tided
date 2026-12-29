@@ -828,7 +828,7 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 				RedirectTrace: trace,
 			}, nil
 		}
-		if followRefresh && isHTMLDocument(normCT, body) {
+		if followRefresh && IsHTMLDocument(ct, body) {
 			// A page that sends its reader on at once is a redirect written in HTML. The target is
 			// one more hop: the same hop limit, loop check, robots.txt check and target rules.
 			if target, ok := instantRefreshTarget(body, u); ok {

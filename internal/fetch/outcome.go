@@ -455,18 +455,18 @@ func (s HTMLSignals) IsThinShell() bool {
 
 // observe builds the signals for a single-document response.
 func observe(body []byte, contentType string) *Signals {
-	ct := normalizeMediaType(contentType)
-	sig := &Signals{SourceContentType: ct}
-	if isHTMLDocument(ct, body) {
+	sig := &Signals{SourceContentType: normalizeMediaType(contentType)}
+	if IsHTMLDocument(contentType, body) {
 		counts := CountHTML(body)
 		sig.HTML = &counts
 	}
 	return sig
 }
 
-// isHTMLDocument reports whether a response is an HTML document: by its normalised media type, or
-// by how its body starts when the source sent no type.
-func isHTMLDocument(ct string, body []byte) bool {
+// IsHTMLDocument reports whether a response is an HTML document: by its media type, or by how its
+// body starts when the source sent no type.
+func IsHTMLDocument(contentType string, body []byte) bool {
+	ct := normalizeMediaType(contentType)
 	return isHTMLType(ct) || (ct == "" && looksLikeHTML(body))
 }
 

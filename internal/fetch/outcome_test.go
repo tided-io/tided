@@ -434,3 +434,23 @@ func TestExternalDriverCannotSetRobotsFacts(t *testing.T) {
 		t.Fatalf("driver-supplied robots facts were kept: policy=%q robots=%+v crawl_delay_ms=%d", resp.RobotsPolicy, resp.Robots, resp.CrawlDelayMS)
 	}
 }
+
+func TestAnHTMLDocumentIsKnownByItsTypeOrWithoutOneByItsStart(t *testing.T) {
+	const page = "<!doctype html><p>Open day</p>"
+	for _, tc := range []struct {
+		contentType, body string
+		want              bool
+	}{
+		{"text/html", page, true},
+		{"Text/HTML; charset=UTF-8", page, true},
+		{"application/xhtml+xml; charset=utf-8", page, true},
+		{"", page, true},
+		{"", "Open day", false},
+		{"text/markdown; charset=utf-8", page, false},
+		{"image/svg+xml", page, false},
+	} {
+		if got := IsHTMLDocument(tc.contentType, []byte(tc.body)); got != tc.want {
+			t.Errorf("type %q, body %q: %v, want %v", tc.contentType, tc.body, got, tc.want)
+		}
+	}
+}

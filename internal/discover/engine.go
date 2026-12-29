@@ -725,7 +725,7 @@ func (s *session) runProbe() {
 	}
 
 	doc, meta, visBytes, linkCount := s.analyzeHTML(res.Body, res.FinalURL, res.ContentType)
-	thinSPA := detectThinSPA(doc, meta, visBytes, linkCount)
+	thinSPA := detectThinSPA(res.ContentType, res.Body, visBytes, linkCount)
 	s.rep.Diagnosis.VisibleTextBytes = visBytes
 	s.rep.Diagnosis.StaticLinkCount = linkCount
 	s.rep.Diagnosis.FrameGapCount = len(doc.Frames)
@@ -890,7 +890,7 @@ func (s *session) runSurfaceSeed(seed string, primary bool) error {
 
 	// HTML structural analysis via M2.5 pagecomp + HTML link relations.
 	doc, meta, visBytes, linkCount := s.analyzeHTML(res.Body, res.FinalURL, res.ContentType)
-	thinSPA := detectThinSPA(doc, meta, visBytes, linkCount)
+	thinSPA := detectThinSPA(res.ContentType, res.Body, visBytes, linkCount)
 	if primary {
 		s.rep.Diagnosis.VisibleTextBytes = visBytes
 		s.rep.Diagnosis.StaticLinkCount = linkCount
@@ -1077,11 +1077,11 @@ func (s *session) runRelocate() {
 
 	needRecovery := res.StatusCode == 404 || res.StatusCode == 410
 	if res.StatusCode >= 200 && res.StatusCode < 300 && (res.ContentType == "" || strings.Contains(res.ContentType, "html")) {
-		doc, meta, visBytes, linkCount := s.analyzeHTML(res.Body, res.FinalURL, res.ContentType)
+		doc, _, visBytes, linkCount := s.analyzeHTML(res.Body, res.FinalURL, res.ContentType)
 		s.rep.Diagnosis.VisibleTextBytes = visBytes
 		s.rep.Diagnosis.StaticLinkCount = linkCount
 		s.rep.Diagnosis.FrameGapCount = len(doc.Frames)
-		s.rep.Diagnosis.ThinSPAShell = detectThinSPA(doc, meta, visBytes, linkCount)
+		s.rep.Diagnosis.ThinSPAShell = detectThinSPA(res.ContentType, res.Body, visBytes, linkCount)
 		if s.req.BaselineLinks > 0 && linkCount == 0 {
 			needRecovery = true
 			s.addEscalation("link_collapse_detected")
@@ -1406,7 +1406,7 @@ func (s *session) runDig() {
 		if s.matchesQuery(node.URL, meta.Title) {
 			node.Matched = true
 		}
-		thinSPA := detectThinSPA(doc, meta, visBytes, linkCount)
+		thinSPA := detectThinSPA(res.ContentType, res.Body, visBytes, linkCount)
 		if item.depth == 0 {
 			s.rep.Diagnosis.VisibleTextBytes = visBytes
 			s.rep.Diagnosis.StaticLinkCount = linkCount

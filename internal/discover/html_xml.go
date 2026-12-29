@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/pagecomp"
 )
 
@@ -38,12 +39,11 @@ type htmlAnchor struct {
 }
 
 type htmlDiscoveryMeta struct {
-	Title       string
-	Canonical   string
-	Alternates  []htmlAltLink
-	NextLinks   []string
-	Anchors     []htmlAnchor
-	HasRootNode bool
+	Title      string
+	Canonical  string
+	Alternates []htmlAltLink
+	NextLinks  []string
+	Anchors    []htmlAnchor
 }
 
 func extractHTMLDiscoveryMeta(body []byte, pageURL string) htmlDiscoveryMeta {
@@ -98,18 +98,6 @@ func extractHTMLDiscoveryMeta(body []byte, pageURL string) htmlDiscoveryMeta {
 				inTable = true
 			case "nav", "footer", "aside":
 				inBoilerplate = true
-			case "div", "app-root":
-				if tag == "app-root" {
-					meta.HasRootNode = true
-				}
-				for _, a := range n.Attr {
-					if strings.EqualFold(a.Key, "id") {
-						id := strings.ToLower(strings.TrimSpace(a.Val))
-						if id == "root" || id == "app" || id == "__next" || id == "__nuxt" {
-							meta.HasRootNode = true
-						}
-					}
-				}
 			case "link":
 				rel := strings.ToLower(attrVal(n, "rel"))
 				href := strings.TrimSpace(attrVal(n, "href"))
@@ -687,14 +675,14 @@ func parseFeedSitemapEntries(body []byte, format string, maxEntries int) ([]stri
 	return urls, titles
 }
 
-func detectThinSPA(doc pagecomp.Document, meta htmlDiscoveryMeta, visibleTextBytes, staticLinkCount int) bool {
-	if visibleTextBytes >= 400 || staticLinkCount > 2 {
+// detectThinSPA reports whether a page is a script shell that still has to be rendered. Only a
+// script that runs can build the page, and the fetch worker's own functions say whether the
+// response is an HTML document and whether it has such a script.
+func detectThinSPA(contentType string, body []byte, visibleTextBytes, staticLinkCount int) bool {
+	if visibleTextBytes >= fetch.ThinShellMaxVisibleBytes || staticLinkCount > fetch.ThinShellMaxLinks {
 		return false
 	}
-	if len(doc.Scripts) > 0 || meta.HasRootNode {
-		return true
-	}
-	return false
+	return fetch.IsHTMLDocument(contentType, body) && fetch.CountHTML(body).ScriptCount > 0
 }
 
 var reScriptEndpoint = regexp.MustCompile(`(?i)(?:^|['"\x60])((?:https?://[^\s'"\x60<>]+|/[a-z0-9._~/-]+)(?:\.(?:json|xml|rss|atom)|/(?:api|rss|feed|feeds|graphql|v[0-9]+)/[^\s'"\x60<>]*)|/(?:api|rss|feed|feeds|graphql|v[0-9]+)(?:/[^\s'"\x60<>]*)?)(?:['"\x60]|$)`)

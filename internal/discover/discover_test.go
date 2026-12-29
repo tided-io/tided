@@ -1464,3 +1464,48 @@ func TestDiscoveryReportIsMarkedForAnyOptedOutSeed(t *testing.T) {
 		t.Errorf("feature row robots_policy = %q, want enforced", row.Circumstances["robots_policy"])
 	}
 }
+
+func TestDiscoverSurfaceNeedsAScriptThatRunsForAScriptShell(t *testing.T) {
+	page := func(script string) string {
+		return `<!doctype html><html><head><title>Open day</title>` + script +
+			`</head><body><h1>Open day</h1><p>Saturday, ten to four.</p></body></html>`
+	}
+	for _, tc := range []struct {
+		name, contentType, script string
+		want                      bool
+	}{
+		{"a data block only", "text/html", `<script type="application/ld+json">{"@type":"Event","name":"Open day"}</script>`, false},
+		{"a script a browser runs", "text/html", `<script>render()</script>`, true},
+		{"a script in a template", "text/html", `<template><script>render()</script></template>`, false},
+		{"a script for readers without scripts", "text/html", `<noscript><script>render()</script></noscript>`, false},
+		{"a script in a part marked inert, which runs", "text/html", `</head><body><div inert><script>render()</script></div>`, true},
+		{"an empty root and no script to fill it", "text/html", `</head><body><div id="root"></div>`, false},
+		{"a page sent without a type", "", `<script>render()</script>`, true},
+		{"an XHTML page", "application/xhtml+xml; charset=utf-8", `<script>render()</script>`, true},
+		{"a text that shows how a page loads a script", "text/markdown", `<script>render()</script>`, false},
+		{"a drawing with a script", "image/svg+xml", `<script>render()</script>`, false},
+	} {
+		c := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Host + r.URL.Path {
+			case "hall.invalid/robots.txt":
+				return mkResp(200, "text/plain", "User-agent: *\nAllow: /\n", nil), nil
+			case "hall.invalid/open-day":
+				return mkResp(200, tc.contentType, page(tc.script), nil), nil
+			default:
+				return mkResp(404, "text/plain", "not found", nil), nil
+			}
+		})
+		rep, err := ExecuteWithClient(context.Background(), c, Request{
+			Mode:        ModeSurface,
+			SeedURLs:    []string{"https://hall.invalid/open-day"},
+			MaxPages:    5,
+			MaxSitemaps: 2,
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if rep.Diagnosis.ThinSPAShell != tc.want {
+			t.Errorf("%s: thin_spa_shell = %v, want %v (%+v)", tc.name, rep.Diagnosis.ThinSPAShell, tc.want, rep.Diagnosis)
+		}
+	}
+}
