@@ -109,10 +109,11 @@ Given a seed URL or domain root, the isolated discovery worker executes one poli
 3. **Alternate & machine-readable discovery:** collect `<link rel="alternate">` (RSS, Atom, JSON
    Feed), `<link rel="canonical">`, `rel="next"` pagination, and optional well-known endpoints
    (`/llms.txt`, `/openapi.json`, `/.well-known/security.txt`) when permitted by `robots.txt`.
-4. **Thin JS-shell diagnosis & conditional-GET probe:** flag `thin_spa_shell: true` when HTML
-   contains minimal visible text alongside heavy script/root-mount indicators and zero primary
-   links (for example client-rendered collection portals), and record whether candidate endpoints
-   return `ETag` or `Last-Modified` on `hop == 0`.
+4. **Thin JS-shell diagnosis & conditional-GET probe:** flag `thin_spa_shell: true` when an HTML
+   page has less than 400 bytes of visible text, at most two links and a script a browser runs (for
+   example a client-rendered collection portal), and record whether candidate endpoints return
+   `ETag` or `Last-Modified` on `hop == 0`. The scripts are counted as in
+   [typed-fetch-results.md](typed-fetch-results.md) §3.4.
 5. **Candidate ranking & `tided.toml` synthesis:** classify each candidate (`feed`, `sitemap`,
    `links_index`, `page`, `pages_prefix`, `raw_artifact`, `api_hint`), recommend the lowest-noise
    TIDED `shape`, and optionally print reviewable `[[module]]` blocks with `-emit-toml`.

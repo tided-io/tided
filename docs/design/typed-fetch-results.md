@@ -136,6 +136,16 @@ A rendered document is never marked `thin_spa_shell`: the browser has already ru
 reported as it is. A page with scripts that also lists links, or a short page with no script, is
 `fetched`.
 
+`script_count` counts the scripts of a type a browser runs. Those are a `<script>` with no `type` or
+an empty one, `module`, and the sixteen JavaScript media types of the
+[MIME Sniffing standard](https://mimesniff.spec.whatwg.org/#javascript-mime-type), compared as a
+whole: the [HTML standard](https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element)
+takes any other value for data. `text/javascript; charset=utf-8` is such a value. A data block
+(`application/json`, `application/ld+json`, any `+json` type, an import map, speculation rules) is
+content the document already holds, so a short page that carries its facts as JSON-LD is `fetched`.
+`tided discover` takes the same count for `diagnosis.thin_spa_shell`: without a script that runs,
+nothing is left that could build the page.
+
 ### 3.5 `next`
 
 `next` is computed by the keeper, which knows what was tried and what is installed. It is one token:
@@ -340,7 +350,7 @@ answering `unchanged` until that page changes: the `304` carries no document to 
   over the limit, the redirect refusals, no browser, missing driver.
 - Signals: thin shell, rich page, short page without scripts, script page with links, empty body,
   whitespace body, JSON and a feed served to `shape = "page"`, a PDF as page and as raw, a rendered
-  short page.
+  short page, a page with data blocks, a template with scripts and links, every script type.
 - Wire: a driver returning only `error`; only `error` and `status`; a typed failure; an `outcome`
   outside the set; a success outcome with an error; out-of-range `retry_after_s`; a driver that
   sets the robots facts.
