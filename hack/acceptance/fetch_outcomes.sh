@@ -6,7 +6,9 @@
 #      refusal each carry outcome, reason, status and one next step; a failed fetch still prints
 #      the object and exits non-zero; without -json the same answer is one line on stderr.
 #      A page that sends its reader on at once (an instant HTML refresh) is followed as one more
-#      redirect hop; a refresh on a timer, shape=raw and a target robots.txt disallows are not.
+#      redirect hop; a refresh on a timer or inside a template, shape=raw and a target robots.txt
+#      disallows are not. What a page marks hidden is not in its text, unless the page holds a
+#      script, which can show it.
 #   2. `tided fetch <url> -auto` with a browser driver installed: the shell is rendered by one
 #      browser fetch and returned; a clean page costs one page request and starts no driver; a 404,
 #      a 429 and a robots refusal cost one request and start no driver; a 403 gets one browser
@@ -110,6 +112,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(200, html, RICH.encode())
         elif self.path == "/timer":
             self.reply(200, html, RICH.replace("<head>", '<head><meta http-equiv="refresh" content="30; url=/guide">').encode())
+        elif self.path == "/inert":
+            self.reply(200, html, RICH.replace("<body>", '<body><template><meta http-equiv="refresh" content="0; url=/guide"></template><p hidden>Draft: the last boat leaves at noon.</p>').encode())
+        elif self.path == "/folded":
+            self.reply(200, html, RICH.replace("<body>", '<body><button>When does it leave?</button><p hidden>The last boat leaves at noon.</p><script src="/fold.js"></script>').encode())
         elif self.path == "/stub-private":
             self.reply(200, html, b'<html><head><meta http-equiv="refresh" content="0; url=/private/x"></head><body><p>This page has a new address.</p></body></html>')
         elif self.path == "/denied":
@@ -176,6 +182,8 @@ label=plain_nobrow want=ok browser=none graphula=none run "$base/shell" -json
 label=plain_refresh want=ok browser=cdp graphula=none run "$base/old" -json
 label=plain_refresh_raw want=ok browser=cdp graphula=none run "$base/stub" -shape raw -json
 label=plain_timer want=ok browser=cdp graphula=none run "$base/timer" -json
+label=plain_inert want=ok browser=cdp graphula=none run "$base/inert" -json
+label=plain_folded want=ok browser=cdp graphula=none run "$base/folded" -json
 label=plain_refresh_robots want=fail browser=cdp graphula=none run "$base/stub-private" -json
 
 # 2. -auto with a browser driver installed.
@@ -191,7 +199,7 @@ label=auto_text want=ok browser=cdp graphula=none run "$base/shell" -auto
 label=auto_nobrow want=ok browser=none graphula=none run "$base/shell" -auto -json
 
 python3 - "$work" "$base" <<'PY'
-import json, os, sys
+import base64, json, os, sys
 
 work, base = sys.argv[1], sys.argv[2]
 
@@ -248,14 +256,20 @@ r = expect("plain_robots", outcome="failed_permanent", reason="robots_disallow",
 assert "status" not in r, r
 assert lines("plain_robots", "req") == ["/robots.txt"], "a disallowed path must not be requested: %r" % lines("plain_robots", "req")
 
-# An instant HTML refresh is one more redirect hop; a timer, shape=raw and a disallowed target
-# are not.
+# An instant HTML refresh is one more redirect hop; a timer, a declaration inside a template,
+# shape=raw and a disallowed target are not.
 r = expect("plain_refresh", outcome="fetched", status=200, next="done", driver="http", final_url=base + "/guide")
 assert lines("plain_refresh", "req") == ["/robots.txt", "/old", "/stub", "/guide"], lines("plain_refresh", "req")
 expect("plain_refresh_raw", outcome="fetched", status=200, final_url=base + "/stub")
 assert lines("plain_refresh_raw", "req") == ["/robots.txt", "/stub"], lines("plain_refresh_raw", "req")
 expect("plain_timer", outcome="fetched", status=200, final_url=base + "/timer")
 assert lines("plain_timer", "req") == ["/robots.txt", "/timer"], lines("plain_timer", "req")
+r = expect("plain_inert", outcome="fetched", status=200, next="done", final_url=base + "/inert")
+assert lines("plain_inert", "req") == ["/robots.txt", "/inert"], lines("plain_inert", "req")
+text = base64.b64decode(r["files"][0]["content"]).decode("utf-8")
+assert "Draft" not in text and len(text) > 400, "what a page without a script marks hidden is not in its text: %.200r" % text
+r = expect("plain_folded", outcome="fetched", status=200, next="done")
+assert "leaves at noon" in base64.b64decode(r["files"][0]["content"]).decode("utf-8"), "a page with a script keeps what it marks hidden: a script can show it"
 expect("plain_refresh_robots", outcome="failed_permanent", reason="robots_disallow", next="stop")
 assert lines("plain_refresh_robots", "req") == ["/robots.txt", "/stub-private"], "a disallowed refresh target must not be requested: %r" % lines("plain_refresh_robots", "req")
 
@@ -276,7 +290,6 @@ r = expect("auto_shell", outcome="fetched", next="done", driver="cdp")
 assert steps(r) == "fetch:http:incomplete decide:escalate_browser_driver fetch:cdp:fetched decide:adopt_page", steps(r)
 assert lines("auto_shell", "drv") == [base + "/shell"], lines("auto_shell", "drv")
 assert all(h.get("by") == "table" for h in r["hops"] if h["step"] == "decide"), r["hops"]
-import base64
 assert base64.b64decode(r["files"][0]["content"]).decode().startswith("Rendered fares table"), r["files"][0]
 # The keeper checked robots.txt before the driver ran, in its own child: two robots.txt reads.
 assert lines("auto_shell", "req") == ["/robots.txt", "/shell", "/robots.txt"], lines("auto_shell", "req")
