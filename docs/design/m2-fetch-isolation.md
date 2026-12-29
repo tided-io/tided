@@ -22,6 +22,12 @@ Network fetching and HTML/feed/JSON parsing for standard HTTP module shapes (`pa
 
 For HTML modules (`page` and `pages`), `HTMLToText` parses HTML5 with `golang.org/x/net/html.Parse` and drops HTML comments (`<!-- ... -->`), `<script>`, `<style>`, `<noscript>`, `<svg>`, `<head>`, `<nav>`, `<footer>`, `<aside>`, and `<template>` subtrees before normalizing whitespace and computing the content-addressed SHA-256 hash. Changes restricted to script nonces, comments, navigation bars, or footer timestamps hash identically to the previous version, store no new version directory, and leave `changed_since` unchanged while advancing `fresh_as_of`.
 
+An element the document marks `hidden` is left out as well, with everything in it, when the page has no means to show it: a draft, a message for an error that has not happened. A browser does not show it either.
+
+A script can show any part of a page. The answer under a question and the panel of a tab are often marked `hidden` until a reader asks for them, and a framework that streams a page sends the article itself in a hidden element and moves it into place. Which part a script showed only a browser knows, so a page that holds a script keeps all of its text: a `<script>` of a type a browser runs, an event handler (`onclick` and its like) or a `javascript:` link. On a page without one, an element stays when a link (whatever stands before the `#` of its address) or an `aria-controls` names its `id` or that of an element around it, and so do `hidden="until-found"` and a `<body>` or `<html>` marked `hidden`.
+
+Only the mark in the document is read. A plain fetch loads no stylesheet, so what only a stylesheet hides stays in the text, and what a stylesheet alone shows again is not in it. The rule holds for every text the keeper takes from HTML, the entries of a feed included.
+
 ## 4. Optional Headless Browser Render Tier (R-20, §5.2)
 
 Modules may opt into JavaScript rendering with `render = true` in `tided.toml` (or `-render` on `tided add`):

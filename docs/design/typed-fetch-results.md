@@ -120,8 +120,10 @@ For a single-document fetch the worker reports what it counted:
 }
 ```
 
-`html` is present only when the response was parsed as HTML. The `incomplete` reasons are computed
-from these counts and nothing else, in this order:
+`html` is present only when the response was parsed as HTML. `visible_text_bytes` is the length of
+the text `shape = "page"` keeps ([m2-fetch-isolation.md](m2-fetch-isolation.md) §3). What a
+`<template>` holds is no part of the page, and its links and scripts are not counted. The
+`incomplete` reasons are computed from these counts and nothing else, in this order:
 
 1. `thin_spa_shell`: an unrendered HTML document with `visible_text_bytes < 400`, `link_count <= 2`
    and `script_count >= 1`, for `shape = "page"`, `"components"` or `"links"`. These are the
