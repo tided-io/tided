@@ -462,11 +462,20 @@ func TestScriptKindReadsTheTypeAttributeAsWritten(t *testing.T) {
 		" Text/JavaScript ":        "javascript",
 		"module":                   "javascript",
 		"application/x-javascript": "javascript",
+		"text/x-ecmascript":        "javascript",
+		"text/javascript1.3":       "javascript",
+		"text/jscript":             "javascript",
+		"text/livescript":          "javascript",
 		"application/ld+json":      "data_block",
 		"application/vnd.x+json":   "data_block",
 		"importmap":                "data_block",
 		"speculationrules":         "data_block",
 		"text/template":            "other",
+		// What a browser compares is the whole value, so these name no script it runs.
+		"text/javascript; charset=utf-8": "other",
+		"text/javascript1.6":             "other",
+		"text/x-javascript-template":     "other",
+		"javascript":                     "other",
 	} {
 		if got := ScriptKind(typ); got != want {
 			t.Errorf("ScriptKind(%q) = %q, want %q", typ, got, want)

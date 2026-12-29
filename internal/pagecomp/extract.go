@@ -993,25 +993,28 @@ func classifyTag(tag string) string {
 }
 
 // ScriptKind classifies a <script> element by its type attribute as written: "javascript" for a
-// script a browser runs, "data_block" for data the page only holds (JSON, JSON-LD, an import map,
-// speculation rules) and "other" for a type no browser runs.
+// type a browser runs, "data_block" for data the page only holds (JSON, JSON-LD, an import map,
+// speculation rules) and "other" for any other type, which a browser does not run either.
 func ScriptKind(typeAttr string) string {
 	return classifyScriptKind(strings.ToLower(strings.TrimSpace(typeAttr)))
 }
 
 func classifyScriptKind(declaredType string) string {
 	switch declaredType {
-	case "", "text/javascript", "application/javascript", "application/ecmascript",
-		"text/ecmascript", "module", "application/x-javascript", "text/javascript1.5":
+	case "", "module",
+		// The JavaScript media types of the MIME Sniffing standard. The HTML standard asks for one
+		// of them as it stands: with a parameter behind it a type names data.
+		"application/ecmascript", "application/javascript", "application/x-ecmascript",
+		"application/x-javascript", "text/ecmascript", "text/javascript", "text/javascript1.0",
+		"text/javascript1.1", "text/javascript1.2", "text/javascript1.3", "text/javascript1.4",
+		"text/javascript1.5", "text/jscript", "text/livescript", "text/x-ecmascript",
+		"text/x-javascript":
 		return "javascript"
 	case "application/json", "application/ld+json", "importmap", "speculationrules":
 		return "data_block"
 	default:
 		if strings.HasSuffix(declaredType, "+json") {
 			return "data_block"
-		}
-		if strings.Contains(declaredType, "javascript") || strings.Contains(declaredType, "ecmascript") {
-			return "javascript"
 		}
 		return "other"
 	}
