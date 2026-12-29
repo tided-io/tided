@@ -397,13 +397,17 @@ func normalizeMediaType(ct string) string {
 // CountHTML takes the structural counts for one HTML document in a single tokenizer pass. What a
 // <template> holds is no part of the page, and is not counted.
 func CountHTML(body []byte) HTMLSignals {
-	var sig HTMLSignals
-	z := html.NewTokenizer(strings.NewReader(string(body)))
+	return countHTML(string(body), HTMLToText(string(body)))
+}
+
+// countHTML is CountHTML for a document whose visible text is known.
+func countHTML(body, text string) HTMLSignals {
+	sig := HTMLSignals{VisibleTextBytes: len(strings.TrimSpace(text))}
+	z := html.NewTokenizer(strings.NewReader(body))
 	templates := 0 // how many are open
 	for {
 		switch z.Next() {
 		case html.ErrorToken:
-			sig.VisibleTextBytes = len(strings.TrimSpace(HTMLToText(string(body))))
 			return sig
 		case html.EndTagToken:
 			if name, _ := z.TagName(); string(name) == "template" && templates > 0 {

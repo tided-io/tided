@@ -977,7 +977,7 @@ func ShapeWithContext(ctx context.Context, shape string, body []byte, contentTyp
 
 func isBoilerplateTag(tag string) bool {
 	switch tag {
-	case "script", "style", "noscript", "svg", "head", "nav", "footer", "aside", "template":
+	case "script", "style", "noscript", "svg", "head", "nav", "footer", "template":
 		return true
 	default:
 		return false
@@ -1053,7 +1053,7 @@ func hasPrefixFold(s, prefix string) bool {
 func isBlockTag(tag string) bool {
 	switch tag {
 	case "p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6",
-		"tr", "td", "th", "table", "section", "article", "header", "main", "pre",
+		"tr", "td", "th", "table", "section", "article", "aside", "header", "main", "pre",
 		"blockquote", "hr", "dt", "dd":
 		return true
 	default:
@@ -1062,15 +1062,44 @@ func isBlockTag(tag string) bool {
 }
 
 // HTMLToText parses HTML5 with golang.org/x/net/html, strips dynamic boilerplate
-// (HTML comments, script, style, noscript, svg, head, nav, footer, aside, template) and what
-// the page keeps from its readers (keptFromReaders), and emits normalized visible text so
-// boilerplate-only changes hash identically (R-21).
+// (HTML comments, script, style, noscript, svg, head, nav, footer, template), an <aside> that
+// stands beside the page (asides) and what the page keeps from its readers (keptFromReaders), and
+// emits normalized visible text so boilerplate-only changes hash identically (R-21).
 func HTMLToText(s string) string {
 	doc, err := html.Parse(strings.NewReader(s))
 	if err != nil {
 		return "\n"
 	}
 	page := sync.OnceValue(func() openings { return openingsOf(doc) })
+	marks := sync.OnceValue(func() asides { return asidesOf(doc) })
+	leftOut := func(n *html.Node) bool { return isBoilerplateTag(n.Data) || keptFromReaders(n, page) }
+	unplaced := false // an <aside> is in the text and the page marks no main part
+	text := visibleText(doc, func(n *html.Node) bool {
+		if leftOut(n) {
+			return true
+		}
+		if n.Data != "aside" {
+			return false
+		}
+		beside := marks().beside(n, leftOut)
+		unplaced = unplaced || !beside && marks().part == ""
+		return beside
+	})
+	if unplaced {
+		// While the rest of such a page is still a script's empty shell, its <aside> is no sign that
+		// the page is there: it stands beside what the script will build. A rest without a word is
+		// one whatever the number of links, for they stand in the <aside> or the navigation.
+		rest := visibleText(doc, func(n *html.Node) bool { return leftOut(n) || n.Data == "aside" })
+		if c := countHTML(s, rest); c.IsThinShell() || c.VisibleTextBytes == 0 && c.ScriptCount > 0 {
+			return rest
+		}
+	}
+	return text
+}
+
+// visibleText is the text of a document without the elements that are left out, with a line of its
+// own for each block and no more than one empty line in a row.
+func visibleText(doc *html.Node, leftOut func(*html.Node) bool) string {
 	var out strings.Builder
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
@@ -1078,11 +1107,10 @@ func HTMLToText(s string) string {
 		case html.CommentNode, html.DoctypeNode:
 			return
 		case html.ElementNode:
-			tag := strings.ToLower(n.Data)
-			if isBoilerplateTag(tag) || keptFromReaders(n, page) {
+			if leftOut(n) {
 				return
 			}
-			block := isBlockTag(tag)
+			block := isBlockTag(strings.ToLower(n.Data))
 			if block {
 				out.WriteByte('\n')
 			}
