@@ -426,27 +426,42 @@ func decideFetchEscalation(ctx context.Context, graphPath string, s policy.Fetch
 
 func intRef(v int) *int { return &v }
 
-// runFetchAuto fetches once over HTTP and, when the result is not clean, lets the escalation
-// policy choose the one next step: at most one probe and one browser fetch, each through the
-// existing workers, the keeper gate and per-origin pacing.
+// maxShortPause is the longest pause a run waits out by itself when a source asks for one. A longer
+// one is returned to the caller.
+const maxShortPause = 10 * time.Second
+
+// shortPause is how long to wait before the one more request a source agreed to: it answered 429 or
+// 503 and named a time to come back (Retry-After) that is no longer than maxShortPause. A longer
+// Crawl-delay takes the place of that time, and is held to the same limit.
+func shortPause(answer fetch.WorkerResponse) (time.Duration, bool) {
+	if answer.Outcome != fetch.OutcomeFailedRetryable || answer.RetryAfterS <= 0 {
+		return 0, false
+	}
+	pause := max(time.Duration(answer.RetryAfterS)*time.Second, time.Duration(answer.CrawlDelayMS)*time.Millisecond)
+	return pause, pause <= maxShortPause
+}
+
+// runFetchAuto fetches over HTTP, once more when the source asked for a short pause, and, when the
+// result is not clean, lets the escalation policy choose the one next step: at most one probe and
+// one browser fetch, each through the existing workers, the keeper gate and per-origin pacing.
 func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath string) (fetchResult, error) {
 	var hops []fetchHop
 	// Each hop runs in its own child, so the gap between requests to the origin is kept here:
 	// the default host interval, or the robots.txt Crawl-delay the last fetch reported.
 	var lastNet time.Time
 	gap := fetch.DefaultMinInterval
-	pace := func() error {
+	pace := func(pause time.Duration) error {
 		if lastNet.IsZero() {
 			return nil
 		}
-		wait := gap - autoSince(lastNet)
+		wait := max(gap, pause) - autoSince(lastNet)
 		if wait <= 0 {
 			return nil
 		}
 		return autoSleep(ctx, wait)
 	}
-	fetchHopFor := func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
-		if perr := pace(); perr != nil {
+	fetchHopFor := func(req fetch.WorkerRequest, pause time.Duration) (fetch.WorkerResponse, error) {
+		if perr := pace(pause); perr != nil {
 			return typedResponse(fetch.WorkerResponse{}, perr), perr
 		}
 		start := time.Now()
@@ -473,11 +488,24 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 
 	httpReq := base
 	httpReq.Driver, httpReq.Render = "", false
-	final, finalErr := fetchHopFor(httpReq)
+	final, finalErr := fetchHopFor(httpReq, 0)
 	finalDriver := "http"
+	if pause, short := shortPause(final); short {
+		again, err := fetchHopFor(httpReq, pause)
+		if ctx.Err() != nil {
+			// The run ended before the second answer: the first one is the result, and no graph
+			// can be asked any more.
+			first := resultForSingleFetch(httpReq, final, finalErr)
+			first.Hops = hops
+			return first, finalErr
+		}
+		hops[0].Note = fmt.Sprintf("asked again after %s", pause)
+		final, finalErr = again, err
+	}
+	plain := len(hops) - 1 // the last hop of the plain fetch
 	if base.WaitSelector != "" {
 		// Only a browser driver waits for an element: this stands until one makes the fetch.
-		hops[0].Note = "not waited for " + base.WaitSelector + ": no browser driver that can wait for an element made the fetch"
+		hops[plain].Note = "not waited for " + base.WaitSelector + ": no browser driver that can wait for an element made the fetch"
 	}
 
 	if final.Outcome == fetch.OutcomeFetched || final.Outcome == fetch.OutcomeUnchanged {
@@ -516,7 +544,7 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 
 		if !d.Resolved() && !probed {
 			probed = true
-			if perr := pace(); perr != nil {
+			if perr := pace(0); perr != nil {
 				hops = append(hops, fetchHop{Step: "probe", Note: "probe not run: " + perr.Error()})
 				break
 			}
@@ -580,12 +608,12 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 				req := base
 				req.Driver, req.Render = drv, drv == "chrome"
 				req.ETag, req.LastModified = "", ""
-				second, serr = fetchHopFor(req)
+				second, serr = fetchHopFor(req, 0)
 				if why := setAside(final, second, serr); why != "" {
 					hops[len(hops)-1].Note = why
 				} else {
 					fetched = true
-					hops[0].Note = ""
+					hops[plain].Note = ""
 				}
 			}
 			if !fetched {

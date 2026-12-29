@@ -48,7 +48,7 @@ func newOneShotFlags(stderr io.Writer) (*flag.FlagSet, *oneShotFlags) {
 		fullPage:      fs.Bool("full-page", false, "capture full scrollable page PNG when supported by the driver (sets TIDED_FULL_PAGE=1)"),
 		waitSelector:  fs.String("wait-selector", "", "CSS selector to wait for before capture; needs an external browser driver (-driver) or -auto"),
 		asJSON:        fs.Bool("json", false, "emit the typed result (outcome, status, reason, next, files) as JSON on stdout"),
-		auto:          fs.Bool("auto", false, "fetch over HTTP, then let the escalation policy choose one next step (browser driver, probe)"),
+		auto:          fs.Bool("auto", false, "fetch over HTTP, once more after a short pause the source asks for, then let the escalation policy choose one next step (browser driver, probe)"),
 		graph:         fs.String("graph", "", "graphula/v1 escalation graph for -auto (default: the graph compiled into tided)"),
 	}
 }

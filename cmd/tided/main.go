@@ -41,7 +41,7 @@ const usage = `tided — TIDED keeper CLI and MCP server
   tided grep <module> <pattern> [-project P]                                 matching lines with the freshness line first
   tided sync [-once]                                                         apply the tided.toml found from here and fetch its modules once
   tided mcp [-project P] [-default-project P]                                serve the project over MCP on stdio (read-only)
-  tided mcp -fetch [-fetch-allow HOSTS] [-fetch-per-day N] [-fetch-ttl D] [-fetch-keep N] [-fetch-graph FILE]  also offer tided_fetch: one bounded, typed GET per call
+  tided mcp -fetch [-fetch-allow HOSTS] [-fetch-per-day N] [-fetch-ttl D] [-fetch-keep N] [-fetch-graph FILE]  also offer tided_fetch: one page per call, bounded and typed
   tided agent install|uninstall claude|codex|antigravity|all [-scope user|project] [-fetch] [-hook] [-dry-run]  register the server, skills and hook with an agent harness
   tided agent status | rules [-file PATH] | hook                              show what is registered, print the instruction-file block, answer a Claude Code hook
   tided parse [-url URL] [-representation R] [-content-type CT] [-only LIST] [-jsonl] [FILE...]  extract tided.page-components/v1 offline
@@ -792,7 +792,7 @@ func main() {
 	case "mcp":
 		framing := fs.String("framing", envelope.FramingDelimited, "DR-008 framing mode: delimited (default) or none")
 		defaultProject := fs.String("default-project", "", "project to serve when no tided.toml is found from the working directory upward")
-		fetchOn := fs.Bool("fetch", false, "add the tided_fetch tool: one bounded, typed GET per call (DR-012); the default server has no network path")
+		fetchOn := fs.Bool("fetch", false, "add the tided_fetch tool: one page per call, bounded and typed (DR-012); the default server has no network path")
 		fetchAllow := fs.String("fetch-allow", "", "with -fetch: comma-separated hosts the tool may request (example.org, *.example.org, an IP literal); limits it to the HTTP fetch")
 		fetchPerDay := fs.Int("fetch-per-day", defaultFetchPerDay, "with -fetch: fetches each harness may make per UTC day")
 		fetchTTL := fs.Duration("fetch-ttl", defaultFetchTTL, "with -fetch: how long a fetched page answers repeat calls from the store")

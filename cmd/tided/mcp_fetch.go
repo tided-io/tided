@@ -230,7 +230,8 @@ func (f *mcpFetcher) fetch(ctx context.Context, req mcpserver.FetchRequest) mcps
 	}
 
 	// 7. The fetch: with a host list, the built-in HTTP fetch held to the list; without one, the
-	// -auto flow (the HTTP fetch and at most one browser fetch and one probe).
+	// -auto flow (the HTTP fetch and at most one browser fetch and one probe). Both ask once more
+	// when the source asked for a short pause.
 	base := fetch.WorkerRequest{Source: norm, Shape: "page", MaxBytes: ceilings.BytesPerFetch}
 	if haveStored {
 		base.ETag, base.LastModified = stored.ETag, stored.LastModified
@@ -240,6 +241,11 @@ func (f *mcpFetcher) fetch(ctx context.Context, req mcpserver.FetchRequest) mcps
 	if f.hasAllow {
 		base.RedirectHosts = f.entries
 		resp, werr := f.single(ctx, base)
+		if pause, short := shortPause(typedResponse(resp, werr)); short && f.sleep(ctx, pause) == nil {
+			if again, err := f.single(ctx, base); ctx.Err() == nil {
+				resp, werr = again, err
+			}
+		}
 		res, ferr = resultForSingleFetch(base, resp, werr), werr
 	} else {
 		res, ferr = f.auto(ctx, base, f.cfg.Graph)
