@@ -15,9 +15,10 @@
 #      attempt and the refusal is then reported with the sitemap the probe found. An element to
 #      wait for (-wait-selector) reaches the driver, and a page that needed none says that nothing
 #      waited; without -auto and without an external driver the flag is refused before any
-#      request. A driver that turns the request down before it fetches or that breaks off is set
-#      aside: the next one takes over, and with none left the decision goes on as it does without
-#      a browser. After a 403 a driver that breaks off has had its one attempt.
+#      request. A driver that turns the request down before it fetches, that cannot be started or
+#      that breaks off is set aside: the next one takes over, and with none left the decision goes
+#      on as it does without a browser. After a 403 a driver that breaks off has had its one
+#      attempt. TIDED's own driver is started before the others.
 #   3. `tided fetch <url> -auto` with no browser installed: the shell stays incomplete, the probe
 #      runs once and the next step names the sitemap route.
 #   4. With TIDED_REAL_GRAPHULA_BIN set, the same decisions come from the graph (by = graph) and
@@ -86,13 +87,18 @@ cat > "$work/fake-pages-only.sh" <<EOF
 #!/bin/sh
 FIXTURE_DRIVER=pages-only exec "$work/fake-driver.sh"
 EOF
+cat > "$work/fake-own.sh" <<EOF
+#!/bin/sh
+FIXTURE_DRIVER=own exec "$work/fake-driver.sh"
+EOF
 cat > "$work/broken.sh" <<EOF
 #!/bin/sh
 cat >/dev/null
 echo broken >> "$work/driver-kinds.log"
 exit 134
 EOF
-chmod +x "$work/fake-pages-only.sh" "$work/broken.sh"
+printf '#!/absent/interpreter\n' > "$work/unstartable.sh"
+chmod +x "$work/fake-pages-only.sh" "$work/fake-own.sh" "$work/broken.sh" "$work/unstartable.sh"
 : > "$work/driver-starts.log"
 
 python3 - "$work" <<'PY' &
@@ -174,9 +180,10 @@ port=$(cat "$work/port")
 base="http://127.0.0.1:$port"
 absent="$work/absent-driver"
 
-# label=<name> want=<ok|fail> browser=<none|cdp|pages-only|aside|broken> graphula=<none|real> run <fetch args...>
+# label=<name> want=<ok|fail> browser=<none|cdp|pages-only|aside|broken|own> graphula=<none|real> run <fetch args...>
 # (cdp: the fixture driver is installed as cdp; pages-only: as a cdp that reads pages only; aside:
-# as that, and the serving one as playwright; broken: as playwright, after a cdp that breaks off)
+# as that, and the serving one as playwright; broken: as playwright, after an own driver that cannot
+# be started and a cdp that breaks off; own: as cdp, and as TIDED's own driver)
 # stdout -> <label>.json, stderr -> <label>.err, requests -> <label>.req, driver starts -> <label>.drv,
 # the element each driver start was told to wait for -> <label>.sel, the kind of driver started ->
 # <label>.kind
@@ -185,19 +192,20 @@ run() {
   : > "$work/driver-starts.log"
   : > "$work/driver-selectors.log"
   : > "$work/driver-kinds.log"
-  cdp="$absent"; playwright="$absent"
+  cdp="$absent"; playwright="$absent"; own="$absent"
   case "$browser" in
     none) ;;
     cdp) cdp="$work/fake-driver.sh" ;;
     pages-only) cdp="$work/fake-pages-only.sh" ;;
     aside) cdp="$work/fake-pages-only.sh"; playwright="$work/fake-driver.sh" ;;
-    broken) cdp="$work/broken.sh"; playwright="$work/fake-driver.sh" ;;
+    broken) own="$work/unstartable.sh"; cdp="$work/broken.sh"; playwright="$work/fake-driver.sh" ;;
+    own) cdp="$work/fake-driver.sh"; own="$work/fake-own.sh" ;;
     *) echo "FAIL: $label: no such set of drivers: $browser" >&2; exit 1 ;;
   esac
   gbin="none"
   if [ "$graphula" = "real" ]; then gbin="$TIDED_REAL_GRAPHULA_BIN"; fi
   rc=0
-  TIDED_BROWSER=none TIDED_DRIVER_CDP="$cdp" TIDED_DRIVER_PLAYWRIGHT="$playwright" TIDED_DRIVER_BROWSER="$absent" \
+  TIDED_BROWSER=none TIDED_DRIVER_CDP="$cdp" TIDED_DRIVER_PLAYWRIGHT="$playwright" TIDED_DRIVER_BROWSER="$own" \
     TIDED_GRAPHULA_BIN="$gbin" "$T" fetch "$@" >"$work/$label.json" 2>"$work/$label.err" || rc=$?
   cp "$work/requests.log" "$work/$label.req"
   cp "$work/driver-starts.log" "$work/$label.drv"
@@ -245,6 +253,7 @@ label=auto_unwaited want=ok browser=cdp graphula=none run "$base/page" -auto -wa
 label=auto_aside want=ok browser=aside graphula=none run "$base/shell" -auto -shape components -json
 label=auto_broken want=ok browser=broken graphula=none run "$base/shell" -auto -json
 label=auto_refused want=ok browser=pages-only graphula=none run "$base/shell" -auto -shape components -json
+label=auto_own want=ok browser=own graphula=none run "$base/shell" -auto -json
 
 # 3. -auto with no browser installed.
 label=auto_nobrow want=ok browser=none graphula=none run "$base/shell" -auto -json
@@ -392,15 +401,21 @@ assert lines("auto_aside", "kind") == ["pages-only", "serving"], lines("auto_asi
 set_aside(r)
 # The driver that was set aside cost one robots.txt read and no page request.
 assert lines("auto_aside", "req") == ["/robots.txt", "/shell", "/robots.txt", "/robots.txt"], lines("auto_aside", "req")
-# Neither has one that breaks off without an answer.
+# So has a driver that cannot be started, and one that breaks off gave no answer.
 r = expect("auto_broken", outcome="fetched", next="done", driver="playwright")
-assert steps(r) == "fetch:http:incomplete decide:escalate_browser_driver fetch:cdp:failed_retryable fetch:playwright:fetched decide:adopt_page", steps(r)
-assert r["hops"][2]["note"].startswith("set aside, it gave no answer: "), r["hops"][2]
+assert steps(r) == "fetch:http:incomplete decide:escalate_browser_driver fetch:browser:failed_config fetch:cdp:failed_retryable fetch:playwright:fetched decide:adopt_page", steps(r)
+assert r["hops"][2]["reason"] == "driver_unavailable" and r["hops"][2]["note"].startswith("set aside, the page was not fetched: "), r["hops"][2]
+assert r["hops"][3]["note"].startswith("set aside, it gave no answer: "), r["hops"][3]
 assert lines("auto_broken", "kind") == ["broken", "serving"], "each driver is started once: %r" % lines("auto_broken", "kind")
 # With no other driver no browser read the page, and the decision goes on as it does without one.
 r = expect("auto_refused", outcome="incomplete", reason="thin_spa_shell", driver="http", next="discover_surface")
 assert steps(r) == "fetch:http:incomplete decide:escalate_browser_driver fetch:cdp:failed_config decide:feed_count probe decide:run_surface", steps(r)
 set_aside(r)
+
+# TIDED's own driver is started first.
+r = expect("auto_own", outcome="fetched", next="done", driver="browser")
+assert steps(r) == "fetch:http:incomplete decide:escalate_browser_driver fetch:browser:fetched decide:adopt_page", steps(r)
+assert lines("auto_own", "kind") == ["own"], lines("auto_own", "kind")
 
 err = lines("auto_text", "err")
 assert len(err) == 4, err
