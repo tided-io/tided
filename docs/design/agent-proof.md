@@ -65,7 +65,8 @@ MCP server or a shell line whose program is `tided`. A fetch counts as direct wh
 
 A run is scored by where it ended: right, delivered and answered wrong, asked and not delivered, or
 never asked. One count of right answers hid which of the three went wrong, and gave a model that
-called nothing the point for the page nobody can read. The definitions are in
+called nothing the point for the page nobody can read. A run that breaks off is scored by what it
+did until then and counted in a column of its own. The definitions are in
 [`harness/agents/README.md`](../../harness/agents/README.md#where-a-run-ends).
 
 ### 3.4 The self-test
@@ -75,7 +76,9 @@ chat-completions interface. It runs the six loopback tasks in both arms through 
 the real `tided mcp -fetch` server and the real grading, and asserts what must hold with no model
 in the loop: a plain GET follows the redirect and waits out the pause, cannot read the script
 shell or the browser-only page, and the keeper reads the script shell with a browser when one is
-installed. It also feeds the two stream parsers a recorded sample of each agent's events.
+installed. A stand-in that calls nothing and one whose server breaks off check the other ways a run
+can end, and the kept runs are scored again from their streams. It also feeds the two stream parsers
+a sample of each agent's events.
 
 ## 4. Requirement
 
