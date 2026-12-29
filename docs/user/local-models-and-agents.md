@@ -63,8 +63,8 @@ skill covers one page: which call to make, what each `next` value means, and wha
 
 > **`-fetch` is an outbound channel.** The default server reads the local store and has no network
 > path (`R-18`, `R-64`). With `-fetch` the agent gains a tool that requests URLs it chooses, and a
-> model that has read untrusted text can put that text into a URL. The tool is bounded: one GET per
-> call, `robots.txt` and pacing as for any fetch, no method, header or body argument, and
+> model that has read untrusted text can put that text into a URL. The tool is bounded: one URL per
+> call, `GET` only, `robots.txt` and pacing as for any fetch, no method, header or body argument, and
 > `-fetch-per-day` fetches per harness per day (200 by default). Turn it on for an agent that
 > already has a network tool, or hold it to hosts you name:
 > `tided agent install claude -fetch -fetch-allow 'docs.example.org,*.example.net'`.
@@ -155,9 +155,11 @@ step as a `tided` command when there is one. A failed fetch prints the same obje
 non-zero, so the agent reads the reason in place of guessing from an error line.
 
 `-auto` makes the HTTP fetch and, when the page is a script shell or empty, one fetch with an
-installed browser driver. Each step it took is listed in `hops`. It stops on a `404`, a rate limit
-and a `robots.txt` refusal, and says so. The page content is in `files[0].content` (base64);
-without `-json` the text goes to stdout and the hops to stderr.
+installed browser driver. A site that answers "come back in a few seconds" (a `429` or a `503` with
+a `Retry-After` of at most 10 seconds) is asked once more after that time. `-auto` stops on a `404`,
+on any other `429` or `5xx` and on a `robots.txt` refusal, and says so. Each step it took is listed
+in `hops`. The page content is in `files[0].content` (base64); without `-json` the text goes to
+stdout and the hops to stderr. The tool `tided_fetch` works the same way.
 
 The browser fetch goes to TIDED's own driver (`browser`, from `tided-browser`) when it is installed,
 then to the built-in browser, `cdp` or `playwright`.
