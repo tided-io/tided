@@ -284,6 +284,17 @@ func TestSignalsAndAssessment(t *testing.T) {
 			t.Errorf("script type %q: counted %d, want %d", typ, c.ScriptCount, want)
 		}
 	}
+	// A template is content a page can use later. Its scripts do not run and its links lead nowhere.
+	const stored = `<template><script>x()</script><a href="/t">t</a><template><script>x()</script></template><script>x()</script></template>`
+	for body, want := range map[string]HTMLSignals{
+		stored + `<p>Closed today.</p>`:                                     {VisibleTextBytes: len("Closed today.")},
+		stored + `<script>x()</script><a href="/a">a</a>`:                   {VisibleTextBytes: 1, LinkCount: 1, ScriptCount: 1},
+		`</template><script>x()</script>` + stored + `<script>x()</script>`: {ScriptCount: 2},
+	} {
+		if got := CountHTML([]byte(body)); got != want {
+			t.Errorf("%s: %+v, want %+v", body, got, want)
+		}
+	}
 
 	fetchWith := func(ct, body, shape string, render bool) WorkerResponse {
 		c, _, _ := newTestClient(func(r *http.Request) (*http.Response, error) {

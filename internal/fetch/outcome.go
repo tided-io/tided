@@ -394,17 +394,29 @@ func normalizeMediaType(ct string) string {
 	return strings.ToLower(strings.TrimSpace(ct))
 }
 
-// CountHTML takes the structural counts for one HTML document in a single tokenizer pass.
+// CountHTML takes the structural counts for one HTML document in a single tokenizer pass. What a
+// <template> holds is no part of the page, and is not counted.
 func CountHTML(body []byte) HTMLSignals {
 	var sig HTMLSignals
 	z := html.NewTokenizer(strings.NewReader(string(body)))
+	templates := 0 // how many are open
 	for {
 		switch z.Next() {
 		case html.ErrorToken:
 			sig.VisibleTextBytes = len(strings.TrimSpace(HTMLToText(string(body))))
 			return sig
+		case html.EndTagToken:
+			if name, _ := z.TagName(); string(name) == "template" && templates > 0 {
+				templates--
+			}
 		case html.StartTagToken, html.SelfClosingTagToken:
 			name, hasAttr := z.TagName()
+			if string(name) == "template" {
+				templates++
+			}
+			if templates > 0 {
+				continue
+			}
 			switch string(name) {
 			case "script":
 				// Only a script a browser runs can still build the page. A data block (JSON-LD and
