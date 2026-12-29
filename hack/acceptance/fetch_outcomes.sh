@@ -13,8 +13,11 @@
 #      browser fetch and returned; a clean page costs one page request and starts no driver; a 404,
 #      a 429 and a robots refusal cost one request and start no driver; a 403 gets one browser
 #      attempt and the refusal is then reported with the sitemap the probe found. An element to
-#      wait for (-wait-selector) reaches the driver; without -auto and without an external
-#      driver the flag is refused before any request.
+#      wait for (-wait-selector) reaches the driver, and a page that needed none says that nothing
+#      waited; without -auto and without an external driver the flag is refused before any
+#      request. A driver that turns the request down before it fetches or that breaks off is set
+#      aside: the next one takes over, and with none left the decision goes on as it does without
+#      a browser. After a 403 a driver that breaks off has had its one attempt.
 #   3. `tided fetch <url> -auto` with no browser installed: the shell stays incomplete, the probe
 #      runs once and the next step names the sitemap route.
 #   4. With TIDED_REAL_GRAPHULA_BIN set, the same decisions come from the graph (by = graph) and
@@ -45,6 +48,8 @@ T="$work/tided"
 # Fixture browser driver. It records every source it is started for and the element it was told
 # to wait for. For /denied it reports the refusal the way an older driver does (error text plus
 # the HTTP status, no outcome); for any other page it returns rendered text and no outcome.
+# Started as a driver that reads pages only (fake-pages-only.sh) it turns shape=components down
+# before it fetches.
 cat > "$work/fake-driver.sh" <<EOF
 #!/bin/sh
 set -eu
@@ -56,10 +61,18 @@ with open("$work/driver-starts.log", "a", encoding="utf-8") as f:
     f.write(src + "\n")
 with open("$work/driver-selectors.log", "a", encoding="utf-8") as f:
     f.write(os.environ.get("TIDED_WAIT_SELECTOR", "") + "\n")
+kind = os.environ.get("FIXTURE_DRIVER", "serving")
+with open("$work/driver-kinds.log", "a", encoding="utf-8") as f:
+    f.write(kind + "\n")
+if kind == "pages-only" and req.get("shape") == "components":
+    print(json.dumps({"error": "shape components: this driver reads pages only", "outcome": "failed_config", "reason": "invalid_request"}))
+    sys.exit(0)
 if src.endswith("/denied"):
     print(json.dumps({"error": "navigation refused by the site", "status": 403}))
     sys.exit(0)
 body = ("Rendered fares table for " + src + ". " + "Row of rendered page text. " * 30).encode("utf-8")
+if req.get("shape") == "components":
+    body = json.dumps({"components": [{"id": "c%d" % i, "kind": "text", "text": "Row of rendered page text."} for i in range(200)]}).encode("utf-8")
 print(json.dumps({
     "files": [{"path": "index", "content": base64.b64encode(body).decode("ascii"), "mime_type": "text/plain"}],
     "final_url": src,
@@ -69,6 +82,17 @@ print(json.dumps({
 '
 EOF
 chmod +x "$work/fake-driver.sh"
+cat > "$work/fake-pages-only.sh" <<EOF
+#!/bin/sh
+FIXTURE_DRIVER=pages-only exec "$work/fake-driver.sh"
+EOF
+cat > "$work/broken.sh" <<EOF
+#!/bin/sh
+cat >/dev/null
+echo broken >> "$work/driver-kinds.log"
+exit 134
+EOF
+chmod +x "$work/fake-pages-only.sh" "$work/broken.sh"
 : > "$work/driver-starts.log"
 
 python3 - "$work" <<'PY' &
@@ -150,23 +174,35 @@ port=$(cat "$work/port")
 base="http://127.0.0.1:$port"
 absent="$work/absent-driver"
 
-# label=<name> want=<ok|fail> browser=<none|cdp> graphula=<none|real> run <fetch args...>
+# label=<name> want=<ok|fail> browser=<none|cdp|pages-only|aside|broken> graphula=<none|real> run <fetch args...>
+# (cdp: the fixture driver is installed as cdp; pages-only: as a cdp that reads pages only; aside:
+# as that, and the serving one as playwright; broken: as playwright, after a cdp that breaks off)
 # stdout -> <label>.json, stderr -> <label>.err, requests -> <label>.req, driver starts -> <label>.drv,
-# the element each driver start was told to wait for -> <label>.sel
+# the element each driver start was told to wait for -> <label>.sel, the kind of driver started ->
+# <label>.kind
 run() {
   : > "$work/requests.log"
   : > "$work/driver-starts.log"
   : > "$work/driver-selectors.log"
-  cdp="$absent"
-  if [ "$browser" = "cdp" ]; then cdp="$work/fake-driver.sh"; fi
+  : > "$work/driver-kinds.log"
+  cdp="$absent"; playwright="$absent"
+  case "$browser" in
+    none) ;;
+    cdp) cdp="$work/fake-driver.sh" ;;
+    pages-only) cdp="$work/fake-pages-only.sh" ;;
+    aside) cdp="$work/fake-pages-only.sh"; playwright="$work/fake-driver.sh" ;;
+    broken) cdp="$work/broken.sh"; playwright="$work/fake-driver.sh" ;;
+    *) echo "FAIL: $label: no such set of drivers: $browser" >&2; exit 1 ;;
+  esac
   gbin="none"
   if [ "$graphula" = "real" ]; then gbin="$TIDED_REAL_GRAPHULA_BIN"; fi
   rc=0
-  TIDED_BROWSER=none TIDED_DRIVER_CDP="$cdp" TIDED_DRIVER_PLAYWRIGHT="$absent" TIDED_DRIVER_BROWSER="$absent" \
+  TIDED_BROWSER=none TIDED_DRIVER_CDP="$cdp" TIDED_DRIVER_PLAYWRIGHT="$playwright" TIDED_DRIVER_BROWSER="$absent" \
     TIDED_GRAPHULA_BIN="$gbin" "$T" fetch "$@" >"$work/$label.json" 2>"$work/$label.err" || rc=$?
   cp "$work/requests.log" "$work/$label.req"
   cp "$work/driver-starts.log" "$work/$label.drv"
   cp "$work/driver-selectors.log" "$work/$label.sel"
+  cp "$work/driver-kinds.log" "$work/$label.kind"
   if [ "$want" = "ok" ] && [ "$rc" -ne 0 ]; then
     echo "FAIL: $label: expected exit 0, got $rc" >&2; cat "$work/$label.err" >&2; exit 1
   fi
@@ -206,6 +242,9 @@ label=auto_robots want=fail browser=cdp graphula=none run "$base/private/x" -aut
 label=auto_text want=ok browser=cdp graphula=none run "$base/shell" -auto
 label=auto_wait want=ok browser=cdp graphula=none run "$base/shell" -auto -wait-selector '#fares' -json
 label=auto_unwaited want=ok browser=cdp graphula=none run "$base/page" -auto -wait-selector '#fares' -json
+label=auto_aside want=ok browser=aside graphula=none run "$base/shell" -auto -shape components -json
+label=auto_broken want=ok browser=broken graphula=none run "$base/shell" -auto -json
+label=auto_refused want=ok browser=pages-only graphula=none run "$base/shell" -auto -shape components -json
 
 # 3. -auto with no browser installed.
 label=auto_nobrow want=ok browser=none graphula=none run "$base/shell" -auto -json
@@ -341,6 +380,27 @@ assert "note" not in r["hops"][0], r["hops"][0]
 r = expect("auto_unwaited", outcome="fetched", next="done", driver="http")
 assert steps(r) == "fetch:http:fetched" and lines("auto_unwaited", "drv") == [], (steps(r), lines("auto_unwaited", "drv"))
 assert r["hops"][0]["note"].startswith("not waited for #fares: "), r["hops"][0]
+
+# A driver that does not serve the request has fetched nothing, and the next one makes the one
+# browser fetch.
+def set_aside(r):
+    notes = [h.get("note", "") for h in r["hops"] if h.get("driver") == "cdp"]
+    assert len(notes) == 1 and notes[0].startswith("set aside") and "this driver reads pages only" in notes[0], notes
+r = expect("auto_aside", outcome="fetched", next="done", driver="playwright")
+assert steps(r) == "fetch:http:incomplete decide:escalate_browser_driver fetch:cdp:failed_config fetch:playwright:fetched decide:adopt_page", steps(r)
+assert lines("auto_aside", "kind") == ["pages-only", "serving"], lines("auto_aside", "kind")
+set_aside(r)
+# The driver that was set aside cost one robots.txt read and no page request.
+assert lines("auto_aside", "req") == ["/robots.txt", "/shell", "/robots.txt", "/robots.txt"], lines("auto_aside", "req")
+# Neither has one that breaks off without an answer.
+r = expect("auto_broken", outcome="fetched", next="done", driver="playwright")
+assert steps(r) == "fetch:http:incomplete decide:escalate_browser_driver fetch:cdp:failed_retryable fetch:playwright:fetched decide:adopt_page", steps(r)
+assert r["hops"][2]["note"].startswith("set aside, it gave no answer: "), r["hops"][2]
+assert lines("auto_broken", "kind") == ["broken", "serving"], "each driver is started once: %r" % lines("auto_broken", "kind")
+# With no other driver no browser read the page, and the decision goes on as it does without one.
+r = expect("auto_refused", outcome="incomplete", reason="thin_spa_shell", driver="http", next="discover_surface")
+assert steps(r) == "fetch:http:incomplete decide:escalate_browser_driver fetch:cdp:failed_config decide:feed_count probe decide:run_surface", steps(r)
+set_aside(r)
 
 err = lines("auto_text", "err")
 assert len(err) == 4, err
