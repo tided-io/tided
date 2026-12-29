@@ -1,6 +1,6 @@
 # M2 Design — Fetch Isolation, Politeness, Boilerplate Stripping, and Render Tier
 
-> Status: In progress (M2.0 complete; M2.1-a1 verified 2026-12-02 via full host `sh hack/ci.sh` / `hack/acceptance/m2.sh`: `M2: met`; open M2 follow-ups listed in §5). Governs M2 in [docs/PHASES.md](../PHASES.md), implementing `docs/DESIGN.md` §3, §5.2, §5.5, §6.1, §6.5 and requirements R-17 through R-21.
+> Status: Implemented (`hack/acceptance/m2.sh`: `M2: met`, host `sh hack/ci.sh` on 2026-12-20). Governs M2 in [docs/PHASES.md](../PHASES.md), implementing `docs/DESIGN.md` §3, §5.2, §5.5, §6.1, §6.5 and requirements R-17 through R-21.
 
 ## 1. Process Isolation Boundary (R-17)
 
@@ -39,8 +39,6 @@ Modules may opt into JavaScript rendering with `render = true` in `tided.toml` (
 - Every render starts Chrome with a new profile, and Chrome brings a new profile up to date: its components, its extensions and its list of trials. `--disable-background-networking` and `--disable-component-update` stop that, so a fetch does not ask for Chrome's own updates each time. Four small requests of Chrome's own stay: `clients2.google.com/time`, `accounts.google.com/ListAccounts`, `www.google.com/async/folae` and `www.gstatic.com/ohttp_gateway`. Both lists were read from Chrome's network log at the start of a render of a loopback page (Chrome 159.0.8154.113, macOS, 2026-12-29), with every other host name answered as not found, so what would follow an answer is not known.
 - Known `--dump-dom` boundary: `robots.txt` is checked on the initial URL before launch, and non-2xx error pages cannot be distinguished from HTTP 200 without full DevTools protocol integration.
 
-## 5. Open M2 Follow-Ups
+## 5. M2 Follow-Ups
 
-- Isolating `shape = "news"` and `upkeep` HTTP fetches behind `fetch-worker` (and aligning their `User-Agent` to `TIDED/0.1 (+https://tided.io/bot)`).
-- `R-38` env-var auth header/query injection (`[module.auth]`) and a corporate-root TLS trust verification fixture (`docs/DESIGN.md` §5.3).
-- Cross-module per-origin pacing across distinct modules targeting the same origin in one pass.
+None is open. The three this section listed were done by 2026-12-20: `shape = "news"` and `upkeep` read the network in children of their own (§1), credentials from environment variables (R-38) and a corporate root are held by `internal/fetch/auth_test.go`, and modules that share an origin share its pacing (`docs/decisions/DR-010-scale-engine-and-sharding.md`).
