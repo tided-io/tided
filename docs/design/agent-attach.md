@@ -331,9 +331,15 @@ Rules for every file write (`internal/attach`):
    `codex mcp add` rewrites that file and puts a new server's tables after the last one: the
    installer finds the `[mcp_servers.tided]` header, takes the lines from it through the last
    line of that table and of the tables under it, and replaces or deletes those. A file without
-   the table gets it at its end after one blank line; a table that already holds the command
-   and arguments asked for stays as it is written. An instruction file is edited between its
-   markers. After a JSON or TOML edit the installer decodes the file before and after, takes
+   the table gets it at its end after one blank line; a table that holds the command and the
+   arguments asked for, and beside them nothing but the limits below, stays as it is written. A
+   table that is replaced keeps the limits a person has set in it: whether the server is started
+   (`enabled`), which of its tools the model gets (`enabled_tools`, `disabled_tools`) and which run
+   without asking (`default_tools_approval_mode`, and what is under `tools`). The keys are those of
+   Codex's [configuration reference](https://developers.openai.com/codex/config-reference), read on
+   2026-12-28. Every other key goes, one that names a server elsewhere (`url`) included. A server
+   that is switched off stays off, and the installer says so. An instruction file is edited between
+   its markers. After a JSON or TOML edit the installer decodes the file before and after, takes
    TIDED's entry out of both, and writes only when the two are equal and the entry reads back
    as written.
 2. **A file that cannot be understood is left alone.** JSON that does not parse (a comment or a
@@ -362,7 +368,7 @@ Rules for every file write (`internal/attach`):
 skill file whose bytes equal the one TIDED ships; a skill the user edited stays and is named.
 Objects and arrays the entries sat in stay, empty when TIDED's entry was all they held, because
 the installer cannot know who created them. `status` prints, per harness and scope, whether the
-registration, skills and hook are present.
+registration, skills and hook are present, and for Codex whether the server is switched off.
 
 A hook handler is TIDED's when its command is the three words `<program> agent hook`, the
 program's file name is `tided`, and the first word is no variable assignment. `install -hook` therefore adds a hook only for such a `-bin`.
@@ -376,6 +382,13 @@ is not written a second time.
 `PATH` resolves that to the running binary, so the checked-in file works on another machine; a
 user registration names the path `PATH` resolves, which is a package manager's stable link;
 otherwise it is the running binary's absolute path.
+
+Codex may ask the user before it runs a tool of an added server, and a scripted `codex exec`, which
+cannot ask, cancels the call. Codex's reference does not say so. It was seen on 2026-12-28 with Codex
+CLI 0.180.0-alpha.5.1, in a `codex exec -s read-only` under a person's own settings: "MCP tool call
+cancelled: interactive approval is unavailable in exec mode". The runs of the agent proof, which
+leave a person's settings out and allow writing in the project, were not asked. An install that wrote
+Codex's file says it in one line, and leaves the setting to Codex.
 
 `install all -scope project` skips Codex with a line saying so. The exit status is 0 when every
 step was done or already in place, 1 when a step was left alone or failed, and 2 for a command
