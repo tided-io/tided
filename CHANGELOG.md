@@ -5,6 +5,9 @@ This repository follows Conventional Commits and authoritative milestone trackin
 
 ## [Unreleased]
 
+### Changed
+- **An instant HTML refresh is followed as a redirect:** a page whose first readable `<meta http-equiv="refresh">` sends its reader to another document with a delay of zero is no longer returned as the page. The built-in HTTP fetch follows it as one more hop under the rules of a `3xx`: the five-hop limit, the loop check, `robots.txt` for the target, no step from `https` to `http`, the host guard and `redirect_hosts`. `final_url` is the page it led to, and the probe of `-auto` asks about that address. A longer delay, a reload of the same document and a declaration inside `<template>` or `<noscript>` are left alone, and `shape = "raw"`, `"json"` and `"feed"`, `capture = "package"` and `tools = ["redirect_trace"]` keep what the address returned (`docs/design/typed-fetch-results.md` §3.8).
+
 ### Fixed
 - **A daemon that a command started for you stops when its store is removed:** `tided add`, `tided sync` and `tided upkeep register` now start the daemon with `-stop-without-store`. It holds open the store directory and the `daemon.lock` the command left in it, and checks between passes that both are still the ones it started with. When the directory was removed or replaced, or the lock file is gone or is another file (a removal that ran into a pass that was writing leaves the directory without it), it says so in `daemon.log` and exits; when the store is already gone as it starts, it does not start and makes nothing. Before, such a daemon on a scratch `TIDED_HOME` kept running after that directory was deleted, until it was signalled or the machine restarted. A daemon registered with `tided install`, or started without the flag, behaves as before ([limitations](docs/user/limitations.md)).
 
