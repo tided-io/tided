@@ -550,12 +550,18 @@ def clean_path(extra):
     return os.pathsep.join(extra + dirs)
 
 
+def run_name(agent, model, arm, task, n):
+    """What the files of one run are called. The model is part of it, so two models can share an --out."""
+    return "-".join(part for part in (agent, re.sub(r"[^\w.]+", "_", model), arm, task, str(n)) if part)
+
+
 def run_one(cfg, agent, arm, task, n):
     seed = int(hashlib.sha256(("%s|%s|%s|%d" % (agent, arm, task["id"], n)).encode()).hexdigest()[:8], 16)
-    work = os.path.join(cfg.out, "work", "%s-%s-%s-%d" % (agent, arm, task["id"], n))
+    name = run_name(agent, cfg.model, arm, task["id"], n)
+    work = os.path.join(cfg.out, "work", name)
     proj = os.path.join(work, "proj")
     os.makedirs(proj, exist_ok=True)
-    raw = os.path.join(cfg.out, "raw", "%s-%s-%s-%d.jsonl" % (agent, arm, task["id"], n))
+    raw = os.path.join(cfg.out, "raw", name + ".jsonl")
     site = Site(seed) if "{base}" in task["question"] else None
     env = dict(os.environ)
     env["PATH"] = clean_path([])
@@ -586,7 +592,7 @@ def run_one(cfg, agent, arm, task, n):
     answer = answer_line(r["final"])
     denied = sum(1 for q in requests if q["status"] in (403, 429))
     rec = {
-        "agent": agent, "model": r["model"] or cfg.model, "arm": arm, "task": task["id"], "kind": task["kind"], "run": n,
+        "agent": agent, "model": r["model"] or cfg.model, "arm": arm, "task": task["id"], "kind": task["kind"], "run": n, "name": name,
         "blocked": bool(task.get("blocked")), "answer": answer, "truth": truth,
         **score(task, truth, answer, r["inputs"], r["tool_text"], len(requests), denied),
         "finished": bool(answer), "called_tided": "tided" in r["calls"], "tided_first": r["calls"][:1] == ["tided"],
@@ -642,12 +648,14 @@ def by_task(records):
 
 
 def rescore(directory, tasks):
-    """The records of an earlier --out, scored again from the event streams kept beside them."""
+    """The records of an earlier --out, scored again from the event streams kept beside them. Records
+    from before the model was part of a run's name carry no name."""
     tasks, records = {t["id"]: t for t in tasks}, []
     with open(os.path.join(directory, "records.jsonl")) as f:
         for line in f:
             r = json.loads(line)
-            with open(os.path.join(directory, "raw", "%s-%s-%s-%d.jsonl" % (r["agent"], r["arm"], r["task"], r["run"]))) as raw:
+            name = r.get("name", run_name(r["agent"], "", r["arm"], r["task"], r["run"]))
+            with open(os.path.join(directory, "raw", name + ".jsonl")) as raw:
                 did = PARSERS[r["agent"]](raw)
             r.update(score(tasks[r["task"]], r["truth"], r["answer"], did["inputs"], did["tool_text"], r["site_requests"], r["site_denied"]))
             records.append(r)
@@ -786,9 +794,8 @@ def selftest(cfg, tasks):
     cfg.url, cfg.model = ScriptedModel(idle=True).url, "idle"
     idle = [run_one(cfg, "local", "tided", t, 1) for t in local]
     assert [r["ended"] for r in idle] == ["never_asked"] * len(local) and sum(r["correct"] for r in idle) == 1, idle
-    # Records whose score is taken off get it back from the streams beside them.
-    cfg.url, cfg.model = model.url, "scripted"
-    again = [run_one(cfg, "local", arm, t, 2) for arm in ("alone", "tided") for t in local if t["kind"] in ("redirect", "guarded")]
+    # Records whose score is taken off get it back from the streams beside them, each model's its own.
+    again = [r for r in records if r["kind"] in ("redirect", "guarded")] + idle
     with open(os.path.join(cfg.out, "records.jsonl"), "w") as f:
         f.writelines(json.dumps({**r, "correct": None, "asked": None, "delivered": None, "ended": "", "stated_wrong": None}) + "\n" for r in again)
     assert rescore(cfg.out, tasks) == again, again
@@ -834,12 +841,16 @@ def main():
         return selftest(cfg, tasks)
     if cfg.only:
         tasks = [t for t in tasks if t["id"] in cfg.only.split(",")]
+    jobs = [(arm, t, n) for n in range(1, cfg.runs + 1) for t in tasks for arm in cfg.arms.split(",")]
+    for arm, t, n in jobs:
+        name = run_name(cfg.agent, cfg.model, arm, t["id"], n)
+        if os.path.exists(os.path.join(cfg.out, "raw", name + ".jsonl")):
+            ap.error("--out holds the run %s already: name another directory" % name)
     cfg.live = {}
     for t in tasks:
         if t.get("truth"):
             cfg.live[t["id"]] = live_truth(t)
             print("truth %s = %s (read %s)" % (t["id"], cfg.live[t["id"]], datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ")), file=sys.stderr)
-    jobs = [(arm, t, n) for n in range(1, cfg.runs + 1) for t in tasks for arm in cfg.arms.split(",")]
     records = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=cfg.jobs) as pool, open(os.path.join(cfg.out, "records.jsonl"), "a") as out:
         for rec in pool.map(lambda j: run_one(cfg, cfg.agent, *j), jobs):
