@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -236,4 +237,46 @@ func TestRegistrationAndList(t *testing.T) {
 	if err := Tick(store); err != nil {
 		t.Fatal(err)
 	} // Not due: no live network calls.
+}
+
+// The daemon writes the same fault in passes that follow each other once, and it can only know a
+// fault by its text. A write that fails names the file, not the temporary one beside it.
+func TestAWriteThatFailsNamesTheFile(t *testing.T) {
+	r, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err := r.MkdirAll("a-folder/with-content", 0700); err != nil {
+		t.Fatal(err)
+	}
+	// A name with no room for the temporary file's ending fails when that file is opened, and a
+	// folder in the way fails the rename.
+	for _, p := range []string{strings.Repeat("n", 250), "a-folder"} {
+		first, second := atomicBytes(r, p, []byte("x")), atomicBytes(r, p, []byte("x"))
+		if first == nil || second == nil || first.Error() != second.Error() || !strings.Contains(first.Error(), " "+p+": ") {
+			t.Errorf("two writes that fail alike: %v / %v, want the same words about %s", first, second, p)
+		}
+	}
+	if err := atomicBytes(r, "a-file", []byte("x")); err != nil {
+		t.Errorf("a write that works: %v", err)
+	}
+}
+
+// The record of a run has a new name at every run, so a folder that takes none is named instead.
+func TestARunWithoutARecordFailsInTheSameWords(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("no folder refuses a new file here")
+	}
+	root, manifest, f, _, _, _ := fixture(t)
+	runs := filepath.Join(root, ".oakfall/tided/runs")
+	if err := os.Mkdir(runs, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(runs, 0700) })
+	_, first := operate(manifest, "check", f)
+	_, second := operate(manifest, "check", f)
+	if first == nil || second == nil || first.Error() != second.Error() || !strings.Contains(first.Error(), "/runs: ") {
+		t.Errorf("two runs whose record cannot be written: %v / %v, want the same words about the folder", first, second)
+	}
 }

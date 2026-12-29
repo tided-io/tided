@@ -78,7 +78,7 @@ func execute(w *workspace, s *Status, f *fetcher) error {
 		Sources      []SourceStatus `json:"sources"`
 	}{"tided.upkeep-run/v1", s.ConnectionID, stamp(started), stamp(time.Now()), len(failures) == 0, s.Sources}
 	if err := atomicJSON(w.root, w.file("runs/"+started.UTC().Format("20060102T150405.000000000")+"-"+token()+".json"), run); err != nil {
-		return err
+		return aboutFile(w.file("runs"), err) // the record has a new name at every run
 	}
 	if len(failures) > 0 {
 		return errors.New(strings.Join(failures, "; "))

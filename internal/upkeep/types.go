@@ -194,7 +194,7 @@ func atomicBytes(r *os.Root, p string, b []byte) error {
 	tmp := p + ".tmp-" + token()
 	f, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return err
+		return aboutFile(p, err)
 	}
 	defer r.Remove(tmp)
 	_, err = f.Write(b)
@@ -203,12 +203,26 @@ func atomicBytes(r *os.Root, p string, b []byte) error {
 	}
 	closeErr := f.Close()
 	if err != nil {
-		return err
+		return aboutFile(p, err)
 	}
 	if closeErr != nil {
-		return closeErr
+		return aboutFile(p, closeErr)
 	}
-	return r.Rename(tmp, p)
+	return aboutFile(p, r.Rename(tmp, p))
+}
+
+// aboutFile makes an error of a write name p. The system names the file it was writing, a temporary
+// one with a new name at every write, and a fault that stays has to read the same each time.
+func aboutFile(p string, err error) error {
+	var path *os.PathError
+	var link *os.LinkError
+	switch {
+	case errors.As(err, &path):
+		return &os.PathError{Op: path.Op, Path: p, Err: path.Err}
+	case errors.As(err, &link):
+		return &os.PathError{Op: link.Op, Path: p, Err: link.Err}
+	}
+	return err
 }
 func immutable(r *os.Root, p string, b []byte) error {
 	if err := r.MkdirAll(filepath.Dir(p), 0700); err != nil {
