@@ -64,8 +64,10 @@ skill covers one page: which call to make, what each `next` value means, and wha
 > **`-fetch` is an outbound channel.** The default server reads the local store and has no network
 > path (`R-18`, `R-64`). With `-fetch` the agent gains a tool that requests URLs it chooses, and a
 > model that has read untrusted text can put that text into a URL. The tool is bounded: one URL per
-> call, `GET` only, `robots.txt` and pacing as for any fetch, no method, header or body argument, and
-> `-fetch-per-day` fetches per harness per day (200 by default). Turn it on for an agent that
+> call, asked for with `GET`, `robots.txt` and pacing as for any fetch, no method, header or body
+> argument, and `-fetch-per-day` fetches per harness per day (200 by default). A page that needs a
+> browser is opened in one, and the page's own scripts can then send requests of any kind, as they do
+> for every visitor. With a list of hosts no browser is started. Turn the tool on for an agent that
 > already has a network tool, or hold it to hosts you name:
 > `tided agent install claude -fetch -fetch-allow 'docs.example.org,*.example.net'`.
 
