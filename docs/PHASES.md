@@ -147,7 +147,7 @@ phases:
             desc: robots.txt honoured; per-host concurrency (`max_concurrent`) and interval (`host_interval`) enforced; User-Agent `TIDED/0.1 (+https://tided.io/bot)` names the project; `shape = "pages"` link-walk added
           - id: M2.1-d3
             done: true
-            desc: change detection by content hash after HTML5 boilerplate stripping (`<!-- -->`, script/style/noscript/svg/head/nav/footer/aside/template); unchanged pages cost no new version
+            desc: change detection by content hash after HTML5 boilerplate stripping (`<!-- -->`, script/style/noscript/svg/head/nav/footer/template, and an aside that stands beside the page); unchanged pages cost no new version
           - id: M2.1-d4
             done: true
             desc: render tier (`render = true`, local Chrome/Chromium `--dump-dom`) selectable per module, failing closed with `errored: no browser` when absent
