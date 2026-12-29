@@ -663,6 +663,33 @@ func (c *Client) Probe(ctx context.Context, rawURL string, maxBytes int, recordT
 	return c.fetchInternal(ctx, rawURL, maxBytes, "", "", recordTrace, true)
 }
 
+// redirectTarget resolves the address a response at from points to and applies the rules every
+// redirect target has to pass before it is requested: a web address, no step down from https to
+// http, a host the network policy allows, and the caller's redirect filter. status is the status
+// of the response that named the target.
+func (c *Client) redirectTarget(from *url.URL, target string, status int) (*url.URL, error) {
+	next, err := from.Parse(target)
+	if err != nil {
+		return nil, failed(OutcomeFailedPermanent, ReasonRedirectRefused, status, fmt.Errorf("%s: invalid redirect: %w", from.String(), err))
+	}
+	next, err = parseWebURL(next.String())
+	if err != nil {
+		return nil, err
+	}
+	if from.Scheme == "https" && next.Scheme != "https" {
+		return nil, failed(OutcomeFailedPermanent, ReasonRedirectRefused, status, fmt.Errorf("%s: refused https-to-http redirect", from.String()))
+	}
+	if err := netguard.ValidateHost(next.Hostname(), c.netPolicy()); err != nil {
+		return nil, failed(OutcomeFailedPermanent, ReasonRedirectRefused, status, fmt.Errorf("%s: redirect blocked: %w", next.String(), err))
+	}
+	if c.RedirectFilter != nil {
+		if err := c.RedirectFilter(next); err != nil {
+			return nil, err
+		}
+	}
+	return next, nil
+}
+
 func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int, etag, lastModified string, recordTrace, allowNon2xx bool) (FetchResult, error) {
 	if maxBytes <= 0 {
 		maxBytes = MaxBytes
@@ -751,24 +778,9 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 			if loc == "" {
 				return FetchResult{}, failed(OutcomeFailedPermanent, ReasonRedirectRefused, status, fmt.Errorf("%s: redirect missing Location header", u.String()))
 			}
-			next, err := u.Parse(loc)
-			if err != nil {
-				return FetchResult{}, failed(OutcomeFailedPermanent, ReasonRedirectRefused, status, fmt.Errorf("%s: invalid redirect: %w", u.String(), err))
-			}
-			next, err = parseWebURL(next.String())
+			next, err := c.redirectTarget(u, loc, status)
 			if err != nil {
 				return FetchResult{}, err
-			}
-			if u.Scheme == "https" && next.Scheme != "https" {
-				return FetchResult{}, failed(OutcomeFailedPermanent, ReasonRedirectRefused, status, fmt.Errorf("%s: refused https-to-http redirect", u.String()))
-			}
-			if err := netguard.ValidateHost(next.Hostname(), c.netPolicy()); err != nil {
-				return FetchResult{}, failed(OutcomeFailedPermanent, ReasonRedirectRefused, status, fmt.Errorf("%s: redirect blocked: %w", next.String(), err))
-			}
-			if c.RedirectFilter != nil {
-				if err := c.RedirectFilter(next); err != nil {
-					return FetchResult{}, err
-				}
 			}
 			if trace != nil {
 				trace.Hops = append(trace.Hops, RedirectHop{
