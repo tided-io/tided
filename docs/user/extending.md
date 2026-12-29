@@ -106,7 +106,9 @@ open-source projects into TIDED's open contracts:
 - **One-shot isolated fetches & PNG snapshots:** Test any driver or save a PNG directly without
   creating a `tided.toml` store:
   `tided fetch https://example.com -driver cdp -render-wait 2500ms -wait-selector "main" -full-page -screenshot-out page.png`
-  (or `-driver chrome` for built-in Chrome, `-driver playwright`, or `-capture package -tools screenshot -out ./bundle/`).
+  (or `-driver playwright`, or `-capture package -tools screenshot -out ./bundle/`; `-driver chrome`
+  is built-in Chrome). `-wait-selector` needs an external driver or `-auto`: built-in Chrome
+  prints the page once and cannot wait for an element, so the flag is refused with it.
 - **One-shot reads that choose their own driver:** `tided fetch <url> -auto -json` fetches over
   HTTP and uses an installed browser driver only when the typed result calls for it (a script
   shell, an empty page, a `403`), once. The result names the `outcome`, the `reason` and the `next`
