@@ -55,6 +55,9 @@ unfinished phase item so readers can judge what works today versus what remains 
   waiting, and full-page PNG snapshots.** Built-in `chrome` fails closed with `errored: no browser`
   when absent. `tided-driver-browser` from `tided-io/tided-browser` also reports the HTTP status
   and waits for a selector; it returns text and the data a page loaded, and takes no screenshots.
+- **A plain fetch reads the document. It loads no stylesheet and runs no script.** Text that only a
+  stylesheet hides is in the stored page. Text the page marks `hidden` is in it when a script or a
+  link on the page can show it, and is left out otherwise. What a script writes needs a browser.
 - **Unimplemented manifest features:**
   - `shape = "repo"` (git repository shape named in R-06) is not yet implemented.
 
