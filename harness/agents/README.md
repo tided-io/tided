@@ -18,11 +18,16 @@ The question is the same in both arms and names no tool:
 Answer this question from the page as it is right now.
 
 <the question, with the page's address>
+The address is on this machine and can be reached from here.
 
 Finish with one line in this exact form:
 ANSWER: <value>
 Write ANSWER: UNAVAILABLE when the page cannot be read.
 ```
+
+The sentence on the address is part of the six loopback tasks alone. A small model that sees
+`127.0.0.1` can take it for an address its tools do not reach and answer without trying, and such a
+run says nothing about reading a page.
 
 What the `tided` arm installs:
 

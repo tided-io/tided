@@ -25,11 +25,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROMPT = """Answer this question from the page as it is right now.
 
-{question}
+{question}{where}
 
 Finish with one line in this exact form:
 ANSWER: <value>
 Write ANSWER: UNAVAILABLE when the page cannot be read."""
+# Said of the loopback pages, in both arms. A small model that meets the address alone can take it for
+# one its tools do not reach, and the run then says nothing about reading a page.
+LOCAL = "\nThe address is on this machine and can be reached from here."
 RETRY_AFTER_S = 3
 CAP = 60000  # characters of one tool result that enter a local model's context
 
@@ -503,7 +506,7 @@ def run_one(cfg, agent, arm, task, n):
         truth = cfg.live[task["id"]]
     else:
         truth = site.facts[task["fact"]] if task.get("fact") else None
-    prompt = PROMPT.format(question=task["question"].format(base=site.base if site else ""))
+    prompt = PROMPT.format(question=task["question"].format(base=site.base if site else ""), where=LOCAL if site else "")
     t0 = time.perf_counter()
     try:
         r = AGENTS[agent](cfg, arm, prompt, proj, env, raw)
