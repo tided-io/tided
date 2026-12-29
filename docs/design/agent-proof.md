@@ -85,6 +85,7 @@ exists for it; the harness is checked with no model by `agents.py --selftest` (g
 ## 5. Test plan
 
 - Gate M2.12, `hack/acceptance/agent_proof.sh`: builds the binary and runs the self-test.
-- Rows: `agents.py --agent claude` and `--agent codex`, three runs a task, recorded in
-  `tided-io/tided-tests` with the harness commit, the agent version, the model and the summary.
+- Rows: `agents.py --agent claude` and `--agent codex`, three runs a task, listed in
+  [the user guide](../user/local-models-and-agents.md#which-agents-have-a-row) with the harness
+  commit, the agent version and the model.
 - A local-model row is run on a machine the owner names for it, with `--agent local`.

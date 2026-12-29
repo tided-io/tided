@@ -147,5 +147,5 @@ arms of the loop, and it is the script of gate M2.12 (`hack/acceptance/agent_pro
 
 ## Rows
 
-Run records are kept in [`tided-io/tided-tests`](https://github.com/tided-io/tided-tests) under
-`runs/`, one file per run, with the harness commit, the agent and model, and the summary lines.
+The rows measured so far are in [the user guide](../../docs/user/local-models-and-agents.md), each
+with the commit, the agent, its version and the model.
