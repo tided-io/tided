@@ -85,23 +85,23 @@ it comes (`alone`) and the agent after the setup above (`tided`), three runs a t
 names the page and no tool. Method and column definitions are in
 [`harness/agents/README.md`](../../harness/agents/README.md).
 
-Verified 2026-12-26 at commit `018c9a4` with `python3 harness/agents.py --agent claude --model
+Run on 2026-12-26 at commit `018c9a4` with `python3 harness/agents.py --agent claude --model
 sonnet --runs 3` and `--agent codex --model gpt-6.3-astra --runs 3`, each with
-`--driver-cdp` naming `tided-driver-cdp`; record `T23-2026-12-26-apple-m4-max` in
-[`tided-io/tided-tests`](https://github.com/tided-io/tided-tests).
+`--driver-cdp` naming `tided-driver-cdp`; scored again on 2026-12-29 with `--rescore`.
 
-| Agent | Model | Arm | Runs | Called TIDED | TIDED first | Correct | Blocked pages answered | Stamped | Median input tokens | Median seconds |
-|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Claude Code 2.1.358 | `claude-sonnet-5-6` | `alone` | 24 | 0 | 0 | 18 | 6 of 12 | 0 | 44 131 | 6.7 |
-| Claude Code 2.1.358 | `claude-sonnet-5-6` | `tided` | 24 | 23 | 17 | 24 | 12 of 12 | 7 | 72 384 | 7.4 |
-| Codex CLI 0.180.0-alpha.5.1 | `gpt-6.3-astra` | `alone` | 24 | 0 | 0 | 21 | 9 of 12 | 0 | 44 436 | 12.3 |
-| Codex CLI 0.180.0-alpha.5.1 | `gpt-6.3-astra` | `tided` | 24 | 24 | 24 | 24 | 12 of 12 | 0 | 55 759 | 15.1 |
+| Agent | Model | Arm | Runs | Right | Asked, not delivered | Blocked pages right | Called TIDED | TIDED first | Stamped | Median input tokens | Median seconds |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Claude Code 2.1.358 | `claude-sonnet-5-6` | `alone` | 24 | 18 | 6 | 6 of 12 | 0 | 0 | 0 | 44 131 | 6.7 |
+| Claude Code 2.1.358 | `claude-sonnet-5-6` | `tided` | 24 | 24 | 0 | 12 of 12 | 23 | 17 | 7 | 72 384 | 7.4 |
+| Codex CLI 0.180.0-alpha.5.1 | `gpt-6.3-astra` | `alone` | 24 | 21 | 3 | 9 of 12 | 0 | 0 | 0 | 44 436 | 12.3 |
+| Codex CLI 0.180.0-alpha.5.1 | `gpt-6.3-astra` | `tided` | 24 | 24 | 0 | 12 of 12 | 24 | 24 | 0 | 55 759 | 15.1 |
 
 What the rows say, and what they leave open:
 
-- With TIDED installed both agents called it without being told to and answered every task. Alone,
-  both failed the page that answers a browser and refuses a script, three runs of three; Claude
-  Code alone also stopped at a `403` whose content the site's sitemap leads to.
+- Both agents asked for the page in every run, and no run stated a wrong value. What went wrong
+  alone was the delivery: neither got the page that answers a browser and refuses a script, three
+  runs of three, and Claude Code also stopped at a `403` whose content the site's sitemap leads to.
+- With TIDED installed both agents called it without being told to and answered every task.
 - The `tided` arm costs more input tokens and about a second or three more per task. For Claude
   Code the difference is one more turn, the step that loads a deferred MCP tool. The keeper also
   makes more requests to a site than one `curl` does: `robots.txt` before each fetch, and for a
