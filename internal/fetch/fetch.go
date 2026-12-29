@@ -984,6 +984,72 @@ func isBoilerplateTag(tag string) bool {
 	}
 }
 
+// keptFromReaders reports whether the page keeps an element from its readers: the element is
+// marked hidden, and nothing on the page can show it. A script can show any part of a page (a
+// framework sends the article itself in a hidden element and moves it into place), and which part
+// it showed only a browser knows, so a page with a script keeps all its text. A part that a link
+// or a control of the page names, or that lies in one, stays as well: a reader can be sent there.
+func keptFromReaders(n *html.Node, page func() openings) bool {
+	state, marked := attrValue(n, "hidden")
+	if !marked || strings.EqualFold(state, "until-found") || n.Data == "html" || n.Data == "body" {
+		return false
+	}
+	open := page()
+	if open.script {
+		return false
+	}
+	for p := n; p != nil; p = p.Parent {
+		if id, _ := attrValue(p, "id"); id != "" && open.named[id] {
+			return false
+		}
+	}
+	return true
+}
+
+// openings are the means a page has to show an element it marks hidden.
+type openings struct {
+	script bool            // it holds a script: an element, a handler or a javascript: link
+	named  map[string]bool // the ids its links and controls name
+}
+
+func openingsOf(doc *html.Node) openings {
+	open := openings{named: map[string]bool{}}
+	for n := range doc.Descendants() {
+		if n.Type != html.ElementNode {
+			continue
+		}
+		if n.Data == "script" {
+			kind, _ := attrValue(n, "type")
+			open.script = open.script || pagecomp.ScriptKind(kind) == "javascript"
+		}
+		for _, a := range n.Attr {
+			value := strings.TrimSpace(a.Val)
+			switch {
+			case strings.HasPrefix(a.Key, "on"), a.Key == "href" && hasPrefixFold(value, "javascript:"):
+				open.script = true
+			case a.Key == "href":
+				// What stands in front of the name is not compared: the reader is not told the
+				// address of the page. A browser looks for the name as written, then unescaped.
+				if _, id, ok := strings.Cut(value, "#"); ok {
+					open.named[id] = true
+					if plain, err := url.PathUnescape(id); err == nil {
+						open.named[plain] = true
+					}
+				}
+			case a.Key == "aria-controls":
+				for _, id := range strings.Fields(value) {
+					open.named[id] = true
+				}
+			}
+		}
+	}
+	return open
+}
+
+func hasPrefixFold(s, prefix string) bool {
+	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
+}
+
 func isBlockTag(tag string) bool {
 	switch tag {
 	case "p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6",
@@ -996,13 +1062,15 @@ func isBlockTag(tag string) bool {
 }
 
 // HTMLToText parses HTML5 with golang.org/x/net/html, strips dynamic boilerplate
-// (HTML comments, script, style, noscript, svg, head, nav, footer, aside, template),
-// and emits normalized visible text so boilerplate-only changes hash identically (R-21).
+// (HTML comments, script, style, noscript, svg, head, nav, footer, aside, template) and what
+// the page keeps from its readers (keptFromReaders), and emits normalized visible text so
+// boilerplate-only changes hash identically (R-21).
 func HTMLToText(s string) string {
 	doc, err := html.Parse(strings.NewReader(s))
 	if err != nil {
 		return "\n"
 	}
+	page := sync.OnceValue(func() openings { return openingsOf(doc) })
 	var out strings.Builder
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
@@ -1011,7 +1079,7 @@ func HTMLToText(s string) string {
 			return
 		case html.ElementNode:
 			tag := strings.ToLower(n.Data)
-			if isBoilerplateTag(tag) {
+			if isBoilerplateTag(tag) || keptFromReaders(n, page) {
 				return
 			}
 			block := isBlockTag(tag)
