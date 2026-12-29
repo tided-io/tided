@@ -574,6 +574,7 @@ def run_one(cfg, agent, arm, task, n):
     proj = os.path.join(work, "proj")
     os.makedirs(proj, exist_ok=True)
     raw = os.path.join(cfg.out, "raw", name + ".jsonl")
+    open(raw, "w").close()  # a run is known again by its stream, also one whose agent never starts
     site = Site(seed) if "{base}" in task["question"] else None
     env = dict(os.environ)
     env["PATH"] = clean_path([])
@@ -659,9 +660,9 @@ def by_task(records):
 
 
 def rescore(directory, tasks):
-    """The records of an earlier --out, scored again from the event streams kept beside them. A run
-    whose agent was never started has no stream. Records from before the model was part of a run's
-    name carry no name."""
+    """The records of an earlier --out, scored again from the event streams kept beside them. Records
+    from before the model was part of a run's name carry no name, and a run whose agent never started
+    left no stream then."""
     tasks, records = {t["id"]: t for t in tasks}, []
     with open(os.path.join(directory, "records.jsonl")) as f:
         for line in f:
@@ -830,8 +831,17 @@ def selftest(cfg, tasks):
         for agent in ("claude", "codex"):
             broken.append(run_one(cfg, agent, "alone", local[0], n))
             assert broken[-1]["error"] == error and broken[-1]["direct_calls"] == 1, broken[-1]
+    # An agent that cannot be started has done nothing.
+    cfg.model, binary, cfg.tided_bin = "unstarted", cfg.tided_bin, os.path.join(cfg.out, "missing")
+    broken.append(run_one(cfg, "local", "tided", local[0], 1))
+    cfg.tided_bin = binary
+    assert broken[-1]["error"] and broken[-1]["ended"] == "never_asked" and not broken[-1]["turns"], broken[-1]
     head, _, *rows = [[c.strip() for c in line.split("|")] for line in summary(records + broken).split("\n\n")[1].splitlines()]
-    assert [row[head.index("Broke off")] for row in rows] == ["2", "2", "1", "1", "0", "0"], rows
+    assert [row[head.index("Broke off")] for row in rows] == ["2", "2", "1", "1", "0", "0", "1"], rows
+    # A run the directory holds is not made again, that one included.
+    again = subprocess.run([sys.executable, os.path.abspath(__file__), "--agent", "local", "--model", cfg.model, "--arms", "tided", "--runs", "1",
+                            "--only", local[0]["id"], "--tided-bin", cfg.tided_bin, "--url", cfg.url, "--out", cfg.out], capture_output=True, text=True)
+    assert again.returncode == 2 and "holds the run" in again.stderr, again.stderr
     # Records whose score is taken off get it back from the streams beside them, each model's its own.
     kept = [r for r in records if r["kind"] in ("redirect", "guarded")] + idle + broken
     with open(os.path.join(cfg.out, "records.jsonl"), "w") as f:
