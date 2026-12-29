@@ -16,6 +16,7 @@ what was asked for, it was delivered and the answer is wrong, or the answer is r
   python3 harness/agents.py --agent claude --arms alone,tided --runs 3 --tided-bin ./tided
   python3 harness/agents.py --agent codex  --arms alone,tided --runs 3 --tided-bin ./tided
   python3 harness/agents.py --agent local  --url http://127.0.0.1:8080 --model NAME --tided-bin ./tided
+  python3 harness/agents.py --rescore DIR                      # no model: scores the runs in DIR again
   python3 harness/agents.py --selftest --tided-bin ./tided     # no model: checks the harness itself
 
 Every column is defined in harness/agents/README.md. Raw transcripts stay in --out; a row is the
@@ -373,6 +374,9 @@ def parse_local(lines):
     return r
 
 
+PARSERS = {"claude": parse_claude, "codex": parse_codex, "local": parse_local}
+
+
 # ---------------------------------------------------------------------------------------------
 # The agents.
 
@@ -637,6 +641,19 @@ def by_task(records):
     return "\n".join(lines)
 
 
+def rescore(directory, tasks):
+    """The records of an earlier --out, scored again from the event streams kept beside them."""
+    tasks, records = {t["id"]: t for t in tasks}, []
+    with open(os.path.join(directory, "records.jsonl")) as f:
+        for line in f:
+            r = json.loads(line)
+            with open(os.path.join(directory, "raw", "%s-%s-%s-%d.jsonl" % (r["agent"], r["arm"], r["task"], r["run"]))) as raw:
+                did = PARSERS[r["agent"]](raw)
+            r.update(score(tasks[r["task"]], r["truth"], r["answer"], did["inputs"], did["tool_text"], r["site_requests"], r["site_denied"]))
+            records.append(r)
+    return records
+
+
 # ---------------------------------------------------------------------------------------------
 # The self-test: a scripted stand-in for a model, so the harness is checked with no model at all.
 
@@ -769,6 +786,12 @@ def selftest(cfg, tasks):
     cfg.url, cfg.model = ScriptedModel(idle=True).url, "idle"
     idle = [run_one(cfg, "local", "tided", t, 1) for t in local]
     assert [r["ended"] for r in idle] == ["never_asked"] * len(local) and sum(r["correct"] for r in idle) == 1, idle
+    # Records whose score is taken off get it back from the streams beside them.
+    cfg.url, cfg.model = model.url, "scripted"
+    again = [run_one(cfg, "local", arm, t, 2) for arm in ("alone", "tided") for t in local if t["kind"] in ("redirect", "guarded")]
+    with open(os.path.join(cfg.out, "records.jsonl"), "w") as f:
+        f.writelines(json.dumps({**r, "correct": None, "asked": None, "delivered": None, "ended": "", "stated_wrong": None}) + "\n" for r in again)
+    assert rescore(cfg.out, tasks) == again, again
     print(summary(records)); print(); print(by_task(records))
     print("agents selftest: PASS (%d runs, browser %s)" % (len(records), "found" if browser else "not found"))
 
@@ -780,7 +803,7 @@ def main():
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--only", default="", help="comma-separated task ids")
     ap.add_argument("--tasks", default=os.path.join(HERE, "agents", "tasks.json"))
-    ap.add_argument("--tided-bin", required=True, help="path to the tided binary")
+    ap.add_argument("--tided-bin", default="", help="path to the tided binary")
     ap.add_argument("--driver-cdp", default="", help="path to tided-driver-cdp, the browser driver that reports the HTTP status")
     ap.add_argument("--claude-bin", default=shutil.which("claude") or "claude")
     ap.add_argument("--codex-bin", default=shutil.which("codex") or "codex")
@@ -794,7 +817,14 @@ def main():
     ap.add_argument("--out", default="")
     ap.add_argument("--keep-work", action="store_true")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--rescore", default="", metavar="DIR", help="score the runs kept in DIR, an earlier --out, again; runs nothing")
     cfg = ap.parse_args()
+    if cfg.rescore:
+        records = rescore(cfg.rescore, json.load(open(cfg.tasks)))
+        print("SUMMARY\n" + summary(records) + "\n\n" + by_task(records))
+        return
+    if not cfg.tided_bin:
+        ap.error("--tided-bin is needed to run an agent")
     cfg.tided_bin = os.path.abspath(cfg.tided_bin)
     cfg.driver_cdp = os.path.abspath(cfg.driver_cdp) if cfg.driver_cdp else ""
     cfg.out = os.path.abspath(cfg.out) if cfg.out else tempfile.mkdtemp(prefix="tided-agents-")
