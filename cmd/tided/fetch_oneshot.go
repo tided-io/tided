@@ -46,7 +46,7 @@ func newOneShotFlags(stderr io.Writer) (*flag.FlagSet, *oneShotFlags) {
 		out:           fs.String("out", "", "write primary output to file (or package artifacts to directory)"),
 		viewport:      fs.String("viewport", "", "browser viewport W,H for screenshot/CDP/Playwright drivers (default 1440,900)"),
 		fullPage:      fs.Bool("full-page", false, "capture full scrollable page PNG when supported by the driver (sets TIDED_FULL_PAGE=1)"),
-		waitSelector:  fs.String("wait-selector", "", "CSS selector to wait for before capture when supported by the driver"),
+		waitSelector:  fs.String("wait-selector", "", "CSS selector to wait for before capture; needs an external browser driver (-driver) or -auto"),
 		asJSON:        fs.Bool("json", false, "emit the typed result (outcome, status, reason, next, files) as JSON on stdout"),
 		auto:          fs.Bool("auto", false, "fetch over HTTP, then let the escalation policy choose one next step (browser driver, probe)"),
 		graph:         fs.String("graph", "", "graphula/v1 escalation graph for -auto (default: the graph compiled into tided)"),
@@ -324,6 +324,7 @@ func runFetchOneShot(args []string, stdout, stderr io.Writer) error {
 		Render:       *render,
 		Reader:       strings.TrimSpace(*readerName),
 		Headers:      resolvedHeaders,
+		WaitSelector: strings.TrimSpace(*waitSelector),
 	}
 
 	// What the command would reject is rejected before any request is made.
@@ -339,6 +340,13 @@ func runFetchOneShot(args []string, stdout, stderr io.Writer) error {
 		}
 	} else if graph != "" {
 		return refuse(fmt.Errorf("-graph applies to -auto"))
+	}
+	if req.WaitSelector != "" && !*auto && !fetch.IsExternalDriver(req.Driver) {
+		// An element to wait for needs a driver that watches the page. The built-in browser
+		// prints the document once and a plain fetch never loads it, so the flag is refused
+		// here and never dropped without a word.
+		return refuse(fmt.Errorf("-wait-selector needs an external browser driver (-driver %s) or -auto: the built-in browser and a plain fetch cannot wait for an element",
+			strings.Join(externalBrowserDrivers, ", -driver ")))
 	}
 	if shotPath := strings.TrimSpace(*screenshotOut); shotPath != "" {
 		if err := checkWritableDir(filepath.Dir(shotPath)); err != nil {

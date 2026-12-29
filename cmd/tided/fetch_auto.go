@@ -77,6 +77,10 @@ var availableBrowserDrivers = func() []string {
 	return out
 }
 
+// waitsForElement reports whether a driver can hold a page until an element appears. The built-in
+// driver prints the document once and cannot.
+func waitsForElement(slug string) bool { return slug != "chrome" }
+
 // statusBlindDriver reports whether a driver returns a rendered document without the HTTP status
 // of the page it loaded. The built-in driver reads Chrome's --dump-dom output and nothing else,
 // so an error page and the page itself look the same to it.
@@ -89,20 +93,21 @@ func failedOutcome(outcome string) bool {
 // browserDriversFor lists the installed browser drivers worth starting after resp. A shape that
 // is not a rendered document has none. After a failed fetch only a driver that reports the HTTP
 // status of the page it loaded can show that the browser was served the page, so a driver that
-// reports none is left out.
-func browserDriversFor(resp fetch.WorkerResponse, shape string) []string {
+// reports none is left out. When the caller named an element to wait for, a driver that cannot
+// wait for one is left out as well.
+func browserDriversFor(resp fetch.WorkerResponse, shape, waitSelector string) []string {
 	if !fetch.PageLikeShape(shape) {
 		return nil
 	}
-	all := availableBrowserDrivers()
-	if !failedOutcome(resp.Outcome) {
-		return all
-	}
 	var out []string
-	for _, d := range all {
-		if !statusBlindDriver(d) {
-			out = append(out, d)
+	for _, d := range availableBrowserDrivers() {
+		if failedOutcome(resp.Outcome) && statusBlindDriver(d) {
+			continue
 		}
+		if waitSelector != "" && !waitsForElement(d) {
+			continue
+		}
+		out = append(out, d)
 	}
 	return out
 }
@@ -339,7 +344,7 @@ func nextCommand(next, rawURL string) string {
 func resultForSingleFetch(req fetch.WorkerRequest, resp fetch.WorkerResponse, err error) fetchResult {
 	typed := typedResponse(resp, err)
 	driver := driverLabel(req)
-	drivers := browserDriversFor(typed, req.Shape)
+	drivers := browserDriversFor(typed, req.Shape, req.WaitSelector)
 	sit := situationOf(typed, drivers)
 	if driver != "http" {
 		// A browser already produced this result; another browser is not the next step.
@@ -425,6 +430,10 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 	httpReq.Driver, httpReq.Render = "", false
 	final, finalErr := fetchHopFor(httpReq)
 	finalDriver := "http"
+	if base.WaitSelector != "" {
+		// Only a browser driver waits for an element: this stands until one makes the fetch.
+		hops[0].Note = "not waited for " + base.WaitSelector + ": no browser driver that can wait for an element made the fetch"
+	}
 
 	if final.Outcome == fetch.OutcomeFetched || final.Outcome == fetch.OutcomeUnchanged {
 		// The common case ends here: one robots.txt lookup, one request, no policy process.
@@ -436,7 +445,7 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 		return fetchResult{WorkerResponse: final, Driver: finalDriver, Next: policy.NextStop, Hops: hops}, finalErr
 	}
 
-	drivers := browserDriversFor(final, base.Shape)
+	drivers := browserDriversFor(final, base.Shape, base.WaitSelector)
 	sit := situationOf(final, drivers)
 	var candidates []fetchCandidate
 	probed := false
@@ -521,6 +530,7 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 			req.Driver, req.Render = drv, drv == "chrome"
 			req.ETag, req.LastModified = "", ""
 			second, serr := fetchHopFor(req)
+			hops[0].Note = ""
 			replaces, note := browserResultReplaces(final, second, serr, base.Shape)
 			switch {
 			case final.Reason == fetch.ReasonThinShell && plainIsComplete(final, second, serr, base.Shape):
@@ -582,6 +592,9 @@ func printHops(w io.Writer, hops []fetchHop) {
 			}
 			if h.ContentBytes != nil {
 				line += fmt.Sprintf(" content_bytes=%d", *h.ContentBytes)
+			}
+			if h.Note != "" {
+				line += ", " + h.Note
 			}
 			fmt.Fprintln(w, line)
 		case "decide":
