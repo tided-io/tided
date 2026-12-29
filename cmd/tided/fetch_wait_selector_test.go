@@ -43,6 +43,18 @@ func TestFetchAutoWithAnElementToWaitForLeavesOutTheBuiltInBrowser(t *testing.T)
 	if note := res.Hops[0].Note; !strings.Contains(note, "not waited for #timetable") {
 		t.Fatalf("nothing says that the element was not waited for: %+v", res.Hops[0])
 	}
+
+	// The same with a driver that can wait and does not start: nothing has waited.
+	installAutoFixture(t, []string{"cdp"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		if req.Driver == "cdp" {
+			return fetch.WorkerResponse{}, fetch.ErrorFromResponse(fetch.WorkerResponse{Error: "no interpreter", Outcome: fetch.OutcomeFailedConfig, Reason: fetch.ReasonDriverMissing})
+		}
+		return shell(), nil
+	}, noRouteProbe)
+	res, _, _ = runAutoJSON(t, "https://example.org/x", "-auto", "-wait-selector", "#timetable", "-json")
+	if note := res.Hops[0].Note; !strings.Contains(note, "not waited for #timetable") {
+		t.Fatalf("the one driver that can wait did not start, and the plain fetch says %q", note)
+	}
 }
 
 // A page the plain fetch reads needs no browser, so nothing waits for the element: the answer

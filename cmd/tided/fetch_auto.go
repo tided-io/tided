@@ -81,6 +81,36 @@ var availableBrowserDrivers = func() []string {
 // driver prints the document once and cannot.
 func waitsForElement(slug string) bool { return slug != "chrome" }
 
+// setAside says why a browser driver made no browser fetch, so that the next one is started. The
+// driver turned the request down without asking the site for anything (it cannot start, or it does
+// not serve what was asked), or it broke off without an answer. A status shows that it asked. A
+// driver that broke off may have asked too, and no second browser asks a site that refused the
+// plain fetch: there it has made the fetch.
+func setAside(plain, resp fetch.WorkerResponse, err error) string {
+	switch {
+	case errors.Is(err, fetch.ErrNoAnswer) && plain.Reason != fetch.ReasonForbidden:
+		return "set aside, it gave no answer: " + inOneLine(resp.Error)
+	case resp.Outcome == fetch.OutcomeFailedConfig && resp.Status == 0 &&
+		(resp.Reason == fetch.ReasonInvalidRequest || resp.Reason == fetch.ReasonDriverMissing || resp.Reason == fetch.ReasonNoBrowser):
+		return "set aside, the page was not fetched: " + inOneLine(resp.Error)
+	}
+	return ""
+}
+
+// maxQuoted is the most a hop quotes of another program's words, in letters.
+const maxQuoted = 240
+
+// inOneLine quotes another program's words in a hop. Such words can hold line ends, codes a
+// terminal obeys, or a whole page, and a hop is one line of the keeper's own.
+func inOneLine(words string) string {
+	fields := strings.FieldsFunc(words, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+	line := []rune(strings.Join(fields, " "))
+	if len(line) > maxQuoted {
+		return string(line[:maxQuoted]) + "…"
+	}
+	return string(line)
+}
+
 // statusBlindDriver reports whether a driver returns a rendered document without the HTTP status
 // of the page it loaded. The built-in driver reads Chrome's --dump-dom output and nothing else,
 // so an error page and the page itself look the same to it.
@@ -485,7 +515,7 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 			lastNet = time.Now()
 			hop := fetchHop{Step: "probe", ElapsedMS: time.Since(start).Milliseconds()}
 			if perr != nil {
-				hop.Note = "probe failed: " + perr.Error()
+				hop.Note = "probe failed: " + inOneLine(perr.Error())
 				hops = append(hops, hop)
 				break
 			}
@@ -524,13 +554,31 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 		}
 
 		if d.Action == policy.ActionEscalateBrowser && len(drivers) > 0 {
-			drv := drivers[0]
-			drivers = drivers[1:]
-			req := base
-			req.Driver, req.Render = drv, drv == "chrome"
-			req.ETag, req.LastModified = "", ""
-			second, serr := fetchHopFor(req)
-			hops[0].Note = ""
+			// One browser fetch per run. A driver that is set aside has not made it, so the next
+			// one is started.
+			var drv string
+			var second fetch.WorkerResponse
+			var serr error
+			fetched := false
+			for len(drivers) > 0 && !fetched {
+				drv, drivers = drivers[0], drivers[1:]
+				req := base
+				req.Driver, req.Render = drv, drv == "chrome"
+				req.ETag, req.LastModified = "", ""
+				second, serr = fetchHopFor(req)
+				if why := setAside(final, second, serr); why != "" {
+					hops[len(hops)-1].Note = why
+				} else {
+					fetched = true
+					hops[0].Note = ""
+				}
+			}
+			if !fetched {
+				// No browser read the page, and none is left to try: the policy decides as it
+				// does without one.
+				sit.BrowserAvailable = false
+				continue
+			}
 			replaces, note := browserResultReplaces(final, second, serr, base.Shape)
 			switch {
 			case final.Reason == fetch.ReasonThinShell && plainIsComplete(final, second, serr, base.Shape):
