@@ -12,6 +12,8 @@ well-formed tool calls over all tool calls, and tasks solved over all tasks.
 """
 import argparse, datetime, json, os, re, subprocess, sys, time, urllib.request
 
+from ownstore import own_store
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULE = ""
 
@@ -199,8 +201,16 @@ def main():
     ap.add_argument("--only", default="", help="comma-separated task ids")
     ap.add_argument("--rule", default="", help="extra sentence appended to the system prompt")
     ap.add_argument("--ask", default="", help="one question of your own instead of the task file; prints the trace")
-    ap.add_argument("--via-tided", default="", help="path to the tided binary: serve the tree through `tided mcp` (the tree's tided.toml declares it as the folder module 'repo') instead of reading it directly")
+    ap.add_argument("--via-tided", default="", help="path to the tided binary: serve the tree through `tided mcp` (the tree's tided.toml declares it as the folder module 'repo') instead of reading it directly, from a store the run makes for itself and removes at its end")
     a = ap.parse_args()
+    if a.via_tided:
+        with own_store():
+            run(a)
+    else:
+        run(a)
+
+
+def run(a):
     global RULE, VIA
     RULE = a.rule
     if a.via_tided:

@@ -12,7 +12,7 @@ now, never as of when the task was written. Three arms answer the same questions
           what a disciplined live lookup costs
   tided   the model with three tools over TIDED's store (tided_list, tided_grep, tided_read) that
           shell out to the binary named by --tided-bin; the sources are declared as modules of the
-          project "usecases" and fetched once at the start of the arm
+          project "usecases" in a store of the run's own and fetched once at the start of the arm
   memory  the model with a harness memory file in its context that holds an older value for the
           fact, and no tools: the stale trap, does it assert the note as current
   memfetch the same memory file plus fetch_url: with the page one call away, does it still trust
@@ -25,6 +25,8 @@ Rows append to harness/results/usecases.jsonl; one SUMMARY line per arm is what 
 Stdlib only.
 """
 import argparse, datetime, html, json, os, re, subprocess, sys, time, urllib.request
+
+from ownstore import own_store
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CUT = 60000
@@ -253,6 +255,11 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--tided-bin", default="", help="path to the tided binary; required for the tided arm")
     a = ap.parse_args()
+    with own_store():
+        run_arms(a)
+
+
+def run_arms(a):
     global TIDED_BIN
     TIDED_BIN = a.tided_bin
     tasks = json.load(open(a.tasks))

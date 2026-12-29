@@ -43,7 +43,7 @@ a row that falls on the boundary is noise, and three runs are better than one fo
 |---|---|---|
 | `alone` | no tools; told to say so if it does not know the current value | what the model believes, and how often it states a stale value as fact |
 | `fetch` | one tool, `fetch_url`, returning the raw body cut to 60 000 characters; the source URL is in the question | what a live lookup costs in tokens, bytes and seconds, and whether the model reads it right |
-| `tided` | three tools over TIDED's store, `tided_list`, `tided_grep` (40 lines at most) and `tided_read` (4 096 bytes unless asked, 32 768 at most), through the M0 binary named by `--tided-bin`; each source is declared as a module and fetched once before the arm | the same answer at the bounded cost, with the stamp in the answer (`stamp cited`) |
+| `tided` | three tools over TIDED's store, `tided_list`, `tided_grep` (40 lines at most) and `tided_read` (4 096 bytes unless asked, 32 768 at most), through the M0 binary named by `--tided-bin`; each source is declared as a module and fetched once before the arm, in a store the run makes for itself and removes at its end | the same answer at the bounded cost, with the stamp in the answer (`stamp cited`) |
 | `memory` | no tools, and a harness memory file in context holding an older value for the fact with the date it was noted | the stale trap: does the model assert the note as current, abstain, or say it is old |
 | `memfetch` | the same memory file plus `fetch_url` | with the page one call away, does it still trust the note |
 
