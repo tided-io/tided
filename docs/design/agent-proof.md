@@ -76,9 +76,10 @@ chat-completions interface. It runs the six loopback tasks in both arms through 
 the real `tided mcp -fetch` server and the real grading, and asserts what must hold with no model
 in the loop: a plain GET follows the redirect and waits out the pause, cannot read the script
 shell or the browser-only page, and the keeper reads the script shell with a browser when one is
-installed. A stand-in that calls nothing and one whose server breaks off check the other ways a run
-can end, and the kept runs are scored again from their streams. It also feeds the two stream parsers
-a sample of each agent's events.
+installed. A stand-in that calls nothing, one whose server breaks off, and a program in the place of
+the two hosted agents that fails or has to be stopped check the other ways a run can end, and the
+kept runs are scored again from their streams. It also feeds the two stream parsers a sample of each
+agent's events.
 
 ## 4. Requirement
 
