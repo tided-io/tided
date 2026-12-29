@@ -77,6 +77,8 @@ Tools stay completely off unless declared so routine freshness fetches pay zero 
   hops, refuses `https`-to-`http` downgrades, records sorted `set_cookie_names` only (stripping all
   cookie values), and statically detects `<meta http-equiv="refresh">` and inline JS redirect
   patterns without executing JavaScript.
+  A traced fetch stays on the page that declares a refresh and records it; a plain page fetch
+  follows an instant one as a redirect ([typed-fetch-results.md](../design/typed-fetch-results.md) §3.8).
 - **`tools = ["screenshot"]`** attaches a viewport PNG (`screenshot.png`) alongside a `snapshot` or
   `package` capture without concatenating binary bytes into default text reads.
 
