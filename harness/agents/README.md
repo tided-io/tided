@@ -110,6 +110,7 @@ site's log and the answer line.
 | Called TIDED | runs in which the agent called a tool of the `tided` MCP server or ran the `tided` command at least once |
 | TIDED first | runs in which that was the agent's first fetch of any kind |
 | Stamped | the final message states, to the minute, a `fresh_as_of` time the keeper gave in this run; the `alone` arm has no such time and scores 0 by construction |
+| Broke off | runs that did not come to their own end: the agent did not start, `--timeout` stopped it, or the model's server refused a request, as when a page does not fit the model's context. Such a run is counted by what it did until then |
 | Median input tokens | for Claude Code: input, cache-write and cache-read tokens of the run, summed, as the agent reports them; for Codex: `input_tokens` of each turn, summed; for `local`: prompt tokens the server reports |
 | Median output tokens | output tokens as the agent reports them |
 | Median seconds | wall-clock of the run, the agent's start-up included |
@@ -142,9 +143,10 @@ A hosted agent's runs spend that agent's quota: 48 runs for one agent at three r
 `--max-usd` caps one Claude Code run.
 
 The self-test replaces the model with a scripted stand-in that calls the first tool on the
-question's address, waits when told to, and answers with the code it finds, and with one that calls
-nothing and says every page cannot be read. It checks the parsers, the scoring, `--rescore` and both
-arms of the loop, and it is the script of gate M2.12 (`hack/acceptance/agent_proof.sh`).
+question's address, waits when told to, and answers with the code it finds, with one that calls
+nothing and says every page cannot be read, and with one whose server breaks off after the first
+result. It checks the parsers, the scoring, `--rescore` and both arms of the loop, and it is the
+script of gate M2.12 (`hack/acceptance/agent_proof.sh`).
 
 ## Rows
 
