@@ -719,6 +719,8 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 			JSRedirectIndicators: []string{},
 		}
 	}
+	// A traced fetch records a refresh declaration as a fact about the page and stays on it.
+	followRefresh := trace == nil && followsInstantRefresh(ctx)
 	seen := map[string]bool{}
 	sawCrossOrigin := false
 	for hop := 0; hop <= maxRedirects; hop++ {
@@ -825,6 +827,18 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 				StatusCode:    status,
 				RedirectTrace: trace,
 			}, nil
+		}
+		if followRefresh && isHTMLDocument(normCT, body) {
+			// A page that sends its reader on at once is a redirect written in HTML. The target is
+			// one more hop: the same hop limit, loop check, robots.txt check and target rules.
+			if target, ok := instantRefreshTarget(body, u); ok {
+				next, err := c.redirectTarget(u, target, status)
+				if err != nil {
+					return FetchResult{}, err
+				}
+				u = next
+				continue
+			}
 		}
 		if trace != nil {
 			trace.Hops = append(trace.Hops, RedirectHop{

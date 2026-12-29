@@ -287,7 +287,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 	}
 
 	if req.Shape == "pages" {
-		files, maxRawBytes, err := c.crawlPagesWithStats(ctx, req.Source, PagesOptions{
+		files, maxRawBytes, err := c.crawlPagesWithStats(withInstantRefresh(ctx), req.Source, PagesOptions{
 			MaxBytes:    maxBytes,
 			MaxPages:    req.MaxPages,
 			Include:     req.Include,
@@ -333,8 +333,14 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 			trace.MetaRefreshTargets, trace.JSRedirectIndicators = InspectHTMLRedirects(body, finalURL)
 		}
 	} else {
+		docCtx := ctx
+		if captureMode == CaptureSnapshot && PageLikeShape(req.Shape) {
+			// The fetch reads a page, so an instant HTML refresh is followed like a redirect.
+			// Every other shape and capture=package keep the response the address returned.
+			docCtx = withInstantRefresh(ctx)
+		}
 		var res FetchResult
-		res, err = c.FetchConditionalWithOptions(ctx, req.Source, maxBytes, req.ETag, req.LastModified, needTrace)
+		res, err = c.FetchConditionalWithOptions(docCtx, req.Source, maxBytes, req.ETag, req.LastModified, needTrace)
 		if err != nil {
 			return failResponse(err)
 		}
