@@ -242,10 +242,28 @@ inputs, and against a real binary when `TIDED_REAL_GRAPHULA_BIN` names one.
   answer: built-in `chrome`, then `cdp`, `playwright`, `browser`. The result replaces the HTTP
   result only when it is a fetched page with content, and then on one more condition: after an
   `incomplete` page it carries more content, and after a failed fetch it carries a `2xx` status of
-  its own. A browser that read the same text as the plain fetch shows a page that is short, not
-  unrendered, and the plain result is then `fetched`. The policy sees `browser_tried` and decides
-  again.
+  its own. A browser that read the same page shows that it is short, not unrendered, and the plain
+  result is then `fetched`. The policy sees `browser_tried` and decides again.
 - Any other action ends the run and becomes `next` (§3.5).
+
+**Two readings of one page.** An external driver lays a page out its own way (a heading as
+`# Title`), so two readings of a page's text are compared by their words, never by their layout.
+More content is more words: a longer layout of a page is not more of it. The same page is the same
+words in the same order. A browser that read less than the plain fetch shows nothing: the words that
+are gone can be a line that a stylesheet hides, and as well the note that the page is loading, on a
+page whose script got no further. A word is a run of letters and digits. In a script written without
+spaces between words, such as Chinese, Japanese or Thai, each letter counts as one. What the other
+shapes keep is data, and it is compared byte for byte and by its size. A short page that is neither
+more nor the same, such as one that prints the time, stays `incomplete`, with the text the plain
+fetch read.
+
+**A `403`.** A refusal from the HTTP driver gets one browser attempt from a driver that reports
+the HTTP status of the page it loaded. The built-in `chrome` driver reads the rendered DOM and has
+no status channel: it would return the text of a refusal page as if it were the page, so it is not
+started after a failed fetch. With no driver that can answer, the probe looks for a feed or a
+sitemap, and without one the answer is `stop_refused`. A browser fetch is the same client in every
+respect a site's policy speaks to: the same `robots.txt` check in the keeper before the driver
+starts (DR-011), the same per-origin pacing, and the TIDED user agent. A second refusal is final.
 
 **What is never escalated.** A `429` or a `425` is a wait the source asked for, and it belongs to
 the schedule. An empty file of a shape that is not a rendered document (`raw`, `json`, `feed`) ends
@@ -295,7 +313,7 @@ typed data:
   its result needs a `2xx` status of its own, and a driver that reports none is skipped. A primary
   driver that could not run at all (`no_browser`, `driver_unavailable`, `render_failed`) says
   nothing about the source, so any fallback may take its place.
-- A page that a browser renders to the same text is recorded with recipe origin `render_checked`,
+- A page a browser read the same (§3.6) is recorded with recipe origin `render_checked`,
   so the next sync does not start the browser for it again.
 - Attempts on one origin keep the host interval between them.
 - A thin shell is the `thin_spa_shell` signal from §3.4.
