@@ -672,6 +672,8 @@ def rescore(directory, tasks):
             if os.path.exists(raw):
                 with open(raw) as stream:
                     did = PARSERS[r["agent"]](stream)
+            elif not r["error"] or r["tided_calls"] or r["direct_calls"] or r["site_requests"]:
+                raise SystemExit("agents.py: a run without its event stream cannot be scored: " + raw)
             r.update(score(tasks[r["task"]], r["truth"], r["answer"], did["inputs"], did["tool_text"], r["site_requests"], r["site_denied"]))
             records.append(r)
     return records
@@ -847,8 +849,15 @@ def selftest(cfg, tasks):
     with open(os.path.join(cfg.out, "records.jsonl"), "w") as f:
         f.writelines(json.dumps({**r, "correct": None, "asked": None, "delivered": None, "ended": "", "stated_wrong": None}) + "\n" for r in kept)
     assert rescore(cfg.out, tasks) == kept, kept
-    os.remove(os.path.join(cfg.out, "raw", idle[0]["name"] + ".jsonl"))
-    assert rescore(cfg.out, tasks) == kept, "a run without a stream did nothing"
+    # Without its stream a run is scored only when it broke off before it had asked for anything.
+    os.remove(os.path.join(cfg.out, "raw", broken[-1]["name"] + ".jsonl"))
+    for but in ({}, {"tided_calls": 1}, {"direct_calls": 1}, {"site_requests": 1}, {"error": ""}):
+        with open(os.path.join(cfg.out, "records.jsonl"), "w") as f:
+            f.write(json.dumps({**broken[-1], **but}) + "\n")
+        try:
+            assert rescore(cfg.out, tasks) == broken[-1:] and not but, but
+        except SystemExit as e:
+            assert but and broken[-1]["name"] in str(e), e
     print(summary(records)); print(); print(by_task(records))
     print("agents selftest: PASS (%d runs, browser %s)" % (len(records), "found" if browser else "not found"))
 
