@@ -285,6 +285,27 @@ func TestCodexStatusReadsPastAnotherServersMistake(t *testing.T) {
 	}
 }
 
+// The note on Codex's questions belongs to a run that wrote Codex's file: not to a dry run, and
+// not to one that only brought a skill up to date.
+func TestCodexInstallSaysThatCodexMayAsk(t *testing.T) {
+	const asks = "Codex may ask you before it runs a TIDED tool"
+	o, out := options(t, "user")
+	dry := o
+	dry.DryRun = true
+	if Install("codex", dry); strings.Contains(out.String(), asks) {
+		t.Errorf("a dry run says what Codex will do with a file it did not write:\n%s", out)
+	}
+	out.Reset()
+	if Install("codex", o); strings.Count(out.String(), asks) != 1 {
+		t.Errorf("the first install:\n%s", out)
+	}
+	write(t, filepath.Join(o.Home, ".codex", "skills", "tided-fetch", "SKILL.md"), "older\n")
+	out.Reset()
+	if rep := Install("codex", o); strings.Contains(out.String(), asks) || rep.Changed+rep.Unchanged+rep.LeftAlone == 0 {
+		t.Errorf("an install that left Codex's file as it was: %+v\n%s", rep, out)
+	}
+}
+
 func TestClaudeUserRegistrationGoesThroughItsOwnCommand(t *testing.T) {
 	o, out := options(t, "user")
 	claude := &fakeClaude{available: true}

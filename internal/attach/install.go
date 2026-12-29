@@ -181,21 +181,22 @@ func oneStep(out []byte, changed bool, err error) ([]byte, [][]byte, error) {
 }
 
 // editFile applies edit to the file at path under the rules for every write: the diff is
-// printed first, a backup is kept, a link is followed and a dry run writes nothing.
-func (r *runner) editFile(what, path string, newMode fs.FileMode, whole bool, edit func(was []byte) ([]byte, [][]byte, error)) {
+// printed first, a backup is kept, a link is followed and a dry run writes nothing. It reports
+// whether the file was written.
+func (r *runner) editFile(what, path string, newMode fs.FileMode, whole bool, edit func(was []byte) ([]byte, [][]byte, error)) bool {
 	target, was, exists, mode, err := readTarget(path)
 	if err != nil {
 		r.problem(what, err)
-		return
+		return false
 	}
 	out, steps, err := edit(was)
 	if err != nil {
 		r.problem(what+" "+path, err)
-		return
+		return false
 	}
 	if len(steps) == 0 || bytes.Equal(out, was) {
 		r.unchanged(what + " " + path)
-		return
+		return false
 	}
 	r.say("  %s: %s", what, path)
 	if whole && !exists {
@@ -208,12 +209,12 @@ func (r *runner) editFile(what, path string, newMode fs.FileMode, whole bool, ed
 	if r.o.DryRun {
 		r.rep.Changed++
 		r.say("    dry run: nothing written")
-		return
+		return false
 	}
 	backup, err := writeTarget(target, was, out, exists, mode, newMode)
 	if err != nil {
 		r.problem(what+" "+path, err)
-		return
+		return false
 	}
 	r.rep.Changed++
 	if backup != "" {
@@ -221,6 +222,7 @@ func (r *runner) editFile(what, path string, newMode fs.FileMode, whole bool, ed
 	} else {
 		r.say("    written")
 	}
+	return true
 }
 
 // serverEntry is the registration written into a JSON file.
@@ -253,7 +255,7 @@ func Install(harness string, o Options) Report {
 		})
 	case l.mcpTOML != "":
 		var entry codexServer
-		r.editFile("registration", l.mcpTOML, 0o600, false, func(was []byte) ([]byte, [][]byte, error) {
+		wrote := r.editFile("registration", l.mcpTOML, 0o600, false, func(was []byte) ([]byte, [][]byte, error) {
 			out, changed, err := setCodexServer(was, r.o.Bin, r.o.Args)
 			if err == nil {
 				entry, _ = codexEntry(out)
@@ -262,6 +264,9 @@ func Install(harness string, o Options) Report {
 		})
 		if entry.off() {
 			r.say("    switched off in that file by `enabled = false`: Codex starts TIDED when you take that line out")
+		}
+		if wrote {
+			r.say("    Codex may ask you before it runs a TIDED tool. A scripted `codex exec` cannot ask and cancels the call; Codex's own settings for the server decide it.")
 		}
 	}
 	for _, s := range o.Skills {

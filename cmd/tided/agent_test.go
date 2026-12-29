@@ -116,6 +116,13 @@ func TestAgentInstallAtUserScopeStaysInsideTheHomeItIsGiven(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".claude.json")); err == nil {
 		t.Error("the installer wrote Claude Code's state file itself")
 	}
+	const asks = "Codex may ask you before it runs a TIDED tool"
+	if strings.Count(out, asks) != 1 {
+		t.Errorf("the installer does not say once that Codex may ask first:\n%s", out)
+	}
+	if code, out, _ := agent(t, "", "install", "codex", "-bin", "/opt/bin/tided"); code != 0 || !strings.Contains(out, "unchanged") || strings.Contains(out, asks) {
+		t.Errorf("a second run that changes nothing: exit %d\n%s", code, out)
+	}
 	if code, out, _ := agent(t, "", "status"); code != 0 || strings.Count(out, "registration: present") != 2 || !strings.Contains(out, "Claude Code (user):\n  registration: absent") {
 		t.Fatalf("status: exit %d\n%s", code, out)
 	}
