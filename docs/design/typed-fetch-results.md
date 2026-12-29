@@ -345,8 +345,16 @@ typed data:
   `rate_limited` or `too_early`.
 - A fallback is held to the rule of §3.6. After a failure the source or the network answered with,
   its result needs a `2xx` status of its own, and a driver that reports none is skipped. A primary
-  driver that could not run at all (`no_browser`, `driver_unavailable`, `render_failed`) says
-  nothing about the source, so any fallback may take its place.
+  driver that could not run (`no_browser`, `driver_unavailable`), or whose browser broke down
+  (`render_failed`), says nothing about the source, so any fallback may take its place.
+- What stood in for a driver that cannot run on this machine (`no_browser`, `driver_unavailable`) is
+  not learned: the next fetch starts with that driver again, be it the module's own, a learned or a
+  pinned one. In place of the module's own driver, `tided recipe show` names both. In place of a
+  learned or pinned one it goes on naming that one, and the module's own driver is asked last, so
+  that a page it cannot read is asked for once. A browser that broke down may have asked for the
+  page, and would again, so what reads the page in its place is learned.
+- Two drivers can lay one page out differently. A kept page can then be stored as changed when
+  another driver stands in, and once more when the module's own is back.
 - A page a browser read the same (§3.6) is recorded with recipe origin `render_checked`,
   so the next sync does not start the browser for it again.
 - A fallback driver the module names no wait for gets two seconds to render. TIDED's own `browser`
