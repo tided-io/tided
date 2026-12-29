@@ -58,19 +58,31 @@ type fetchCandidate struct {
 
 const maxFetchCandidates = 5
 
-// externalBrowserDrivers are the external driver slugs -auto treats as browsers, in the order it
-// tries them after the built-in one.
+// externalBrowserDrivers are the external driver slugs -auto treats as browsers.
 var externalBrowserDrivers = []string{"cdp", "playwright", "browser"}
 
-// availableBrowserDrivers lists the browser drivers installed on this machine: the built-in
-// "chrome" when a browser is found, then each installed external driver. Tests may substitute it.
+// ownBrowserDriver is TIDED's own browser driver. When it is installed -auto starts it before
+// the built-in one: it reports the status and the address of the page it loaded and holds the
+// page until it settles, and the built-in driver can do neither.
+const ownBrowserDriver = "browser"
+
+// availableBrowserDrivers lists the browser drivers installed on this machine in the order -auto
+// tries them: TIDED's own driver, the built-in "chrome" when a browser is found, then each other
+// installed external driver. Tests may substitute it.
 var availableBrowserDrivers = func() []string {
+	installed := func(slug string) bool {
+		_, err := fetch.ResolveExternalDriver(slug)
+		return err == nil
+	}
 	var out []string
+	if installed(ownBrowserDriver) {
+		out = append(out, ownBrowserDriver)
+	}
 	if _, err := fetch.FindBrowser(""); err == nil {
 		out = append(out, "chrome")
 	}
 	for _, slug := range externalBrowserDrivers {
-		if _, err := fetch.ResolveExternalDriver(slug); err == nil {
+		if slug != ownBrowserDriver && installed(slug) {
 			out = append(out, slug)
 		}
 	}
@@ -121,10 +133,10 @@ func failedOutcome(outcome string) bool {
 }
 
 // browserDriversFor lists the installed browser drivers worth starting after resp. A shape that
-// is not a rendered document has none. After a failed fetch only a driver that reports the HTTP
-// status of the page it loaded can show that the browser was served the page, so a driver that
-// reports none is left out. When the caller named an element to wait for, a driver that cannot
-// wait for one is left out as well.
+// is not a rendered document has none, and TIDED's own driver reads a page as text or not at all.
+// After a failed fetch only a driver that reports the HTTP status of the page it loaded can show
+// that the browser was served the page, so a driver that reports none is left out. When the caller
+// named an element to wait for, a driver that cannot wait for one is left out as well.
 func browserDriversFor(resp fetch.WorkerResponse, shape, waitSelector string) []string {
 	if !fetch.PageLikeShape(shape) {
 		return nil
@@ -135,6 +147,9 @@ func browserDriversFor(resp fetch.WorkerResponse, shape, waitSelector string) []
 			continue
 		}
 		if waitSelector != "" && !waitsForElement(d) {
+			continue
+		}
+		if d == ownBrowserDriver && !readAsText(shape) {
 			continue
 		}
 		out = append(out, d)

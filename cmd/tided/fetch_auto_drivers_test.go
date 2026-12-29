@@ -3,6 +3,10 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -10,6 +14,39 @@ import (
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/policy"
 )
+
+func TestAvailableBrowserDriversStartWithTheOwnDriver(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fixture is a shell script")
+	}
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "stand-in")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	absent := filepath.Join(dir, "absent")
+	set := func(browser, cdp, playwright, builtin string) {
+		t.Setenv("TIDED_DRIVER_BROWSER", browser)
+		t.Setenv("TIDED_DRIVER_CDP", cdp)
+		t.Setenv("TIDED_DRIVER_PLAYWRIGHT", playwright)
+		t.Setenv("TIDED_BROWSER", builtin)
+	}
+	for _, tc := range []struct {
+		name                              string
+		browser, cdp, playwright, builtin string
+		want                              []string
+	}{
+		{"everything installed", exe, exe, exe, exe, []string{"browser", "chrome", "cdp", "playwright"}},
+		{"without the own driver", absent, exe, exe, exe, []string{"chrome", "cdp", "playwright"}},
+		{"the own driver and no built-in browser", exe, absent, absent, "none", []string{"browser"}},
+		{"nothing installed", absent, absent, absent, "none", nil},
+	} {
+		set(tc.browser, tc.cdp, tc.playwright, tc.builtin)
+		if got := availableBrowserDrivers(); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: drivers = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
 
 // noAnswer is the error of a driver that broke off, as the worker reports it.
 type noAnswer struct{ error }
@@ -129,6 +166,31 @@ func TestHopQuotesAnotherProgramOnOneLine(t *testing.T) {
 	short := inOneLine(strings.Repeat("é", maxQuoted))
 	if short != strings.Repeat("é", maxQuoted) {
 		t.Fatalf("words that fit are cut: %q", short)
+	}
+}
+
+// The own driver reads a page as text. For the other shapes of a page the built-in browser is the
+// first one that can answer, with -auto and in the next step a plain fetch names.
+func TestOwnDriverIsLeftOutForAShapeItDoesNotRead(t *testing.T) {
+	fx := installAutoFixture(t, []string{"browser", "chrome"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		if req.Driver == "chrome" {
+			return page(strings.Repeat("Rendered timetable. ", 30)), nil
+		}
+		return shell(), nil
+	}, nil)
+	for shape, first := range map[string]string{"page": "browser", "": "browser", "components": "chrome", "links": "chrome"} {
+		if got := browserDriversFor(shell(), shape, ""); len(got) == 0 || got[0] != first {
+			t.Errorf("shape %q: drivers = %v, want %s first", shape, got, first)
+		}
+	}
+	res, err, _ := runAutoJSON(t, "https://example.org/x", "-shape", "components", "-json")
+	if err != nil || res.Next != policy.NextRender {
+		t.Fatalf("err=%v next=%q, want %q", err, res.Next, policy.NextRender)
+	}
+	fx.fetches = nil
+	res, err, _ = runAutoJSON(t, "https://example.org/x", "-auto", "-shape", "components", "-json")
+	if err != nil || res.Driver != "chrome" || len(fx.fetches) != 2 {
+		t.Fatalf("err=%v driver=%q fetches=%d, want the built-in browser at once", err, res.Driver, len(fx.fetches))
 	}
 }
 
