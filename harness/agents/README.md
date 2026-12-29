@@ -135,8 +135,9 @@ python3 harness/agents.py --agent local --url http://127.0.0.1:8080 --model NAME
 
 `--out DIR` keeps `records.jsonl` (one line per run) and the raw event stream of every run. The
 raw streams hold whatever the agent's own configuration put in its context; they stay out of git.
-`python3 harness/agents.py --rescore DIR` scores the runs kept there again and starts no agent, for
-when a definition above has changed.
+Several agents and models can share one directory; a run it already holds is refused and not
+written over. `python3 harness/agents.py --rescore DIR` scores the runs kept there again and starts
+no agent, for when a definition above has changed.
 A hosted agent's runs spend that agent's quota: 48 runs for one agent at three runs a task.
 `--max-usd` caps one Claude Code run.
 
