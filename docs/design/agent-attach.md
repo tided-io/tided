@@ -136,8 +136,10 @@ There is no argument for a method, a header, a body, a driver, a render setting 
 7. Fetch. Without a host list this is the `-auto` flow of M2.10: the HTTP fetch and, when the
    escalation policy says so, one browser fetch and one probe, each in an isolated worker behind
    the `robots.txt` gate. `-fetch-graph FILE` supplies the `graphula/v1` graph, as `-graph` does
-   for `tided fetch -auto`. With a host list it is one built-in HTTP fetch carrying the list
-   (below).
+   for `tided fetch -auto`. With a host list it is the built-in HTTP fetch alone, carrying the
+   list (below). Either way a source that asks for a pause of at most 10 s is asked once more after
+   it ([typed-fetch-results.md](typed-fetch-results.md) §3.6). That happens within the call and in
+   the origin's turn, and the call counts as one fetch.
 8. A `fetched` result is stored in the scratch project, with its `robots_policy` when a
    `robots.txt` check was skipped (DR-011). A `304` confirms the stored copy. Every other outcome
    stores nothing.

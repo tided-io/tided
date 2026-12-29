@@ -183,9 +183,18 @@ A plain fetch computes `next` from the Go table (§3.6) and starts no extra proc
 
 ### 3.6 `tided fetch -auto`
 
-`-auto` fetches once with the HTTP driver. A `fetched` or `unchanged` result ends there: one
+`-auto` fetches with the HTTP driver first. A `fetched` or `unchanged` result ends there: one
 `robots.txt` request and one page request, as today, and no policy process. Anything else is
 decided, not laddered.
+
+**A short pause.** A source that answers `429` or `503` can name the time to come back
+(`Retry-After`). When that is at most 10 s, `-auto` waits it out and makes the same request once
+more, and the second answer takes the place of the first: a page ends the run, and anything else is
+decided as below. A `Crawl-delay` longer than the pause is kept instead, within the same 10 s. The
+first hop says so in its `note` (`asked again after 3s`). A longer pause, a second one, and a
+refusal that names no time are returned with `next = wait` or `retry`. The pause is kept here because
+a language model without a shell has no way to wait. A fetch without `-auto` stays one request, and
+its caller has the pause in `retry_after_s`.
 
 **The policy** is `examples/policy-gate/fetch-escalation.graphula.json`, a `graphula/v1` graph
 compiled into the binary. Its inputs:
@@ -292,18 +301,19 @@ read. Under `-auto` the selector travels with the browser fetch, and only a driv
 an element is started. The built-in `chrome` driver prints the document once, so it is left out, and
 with no other driver installed the decision goes on as it does without a browser. When no driver
 that can wait made the fetch (the plain fetch read the page, none is installed, or each one was set
-aside), the first hop says in its `note` that the element was not waited for. Without
-`-auto` the flag needs an external driver (`-driver`). With the built-in browser or a plain fetch it
-is `failed_config` with `invalid_request`, before any request: the selector is never dropped without
-a word.
+aside), the last hop of the plain fetch says in its `note` that the element was not waited for.
+Without `-auto` the flag needs an external driver (`-driver`). With the built-in browser or a plain
+fetch it is `failed_config` with `invalid_request`, before any request: the selector is never
+dropped without a word.
 
-**What is never escalated.** A `429` or a `425` is a wait the source asked for, and it belongs to
-the schedule. An empty file of a shape that is not a rendered document (`raw`, `json`, `feed`) ends
-at the fetch: a browser has nothing to add to it.
+**What is never escalated.** A `429` or a `425` is a wait the source asked for: no browser and no
+probe goes around it. An empty file of a shape that is not a rendered document (`raw`, `json`,
+`feed`) ends at the fetch: a browser has nothing to add to it.
 
-**Bounds.** At most three network steps: the HTTP fetch, one browser fetch and one probe. Each hop
-runs in its own child process, so the keeper keeps the gap between them itself: the default host
-interval, or the `Crawl-delay` the first fetch reported in `crawl_delay_ms` when that is longer.
+**Bounds.** At most four network steps: the HTTP fetch, the same fetch after a short pause, one
+browser fetch and one probe. Each hop runs in its own child process, so the keeper keeps the gap
+between them itself: the default host interval, or the `Crawl-delay` the first fetch reported in
+`crawl_delay_ms` when that is longer.
 Under the operator opt-out (DR-011) the probe reports the listed host as allowed, so the two robots
 actions do not arise for it. A driver that was set aside adds one `robots.txt` read, which the
 keeper makes before it starts any driver, and a page request only when it broke off after it had
@@ -426,7 +436,8 @@ answering `unchanged` until that page changes: the `304` carries no document to 
   a feed, the one-request stops, a browser that adds nothing, one that reads the same page in its own
   layout, one that only lost the loading note, each way a driver is set aside, an element to wait for
   with and without a driver that can, conflicting flags, a named graph with no binary, pacing by host
-  interval and by `Crawl-delay`.
+  interval and by `Crawl-delay`, a short pause at its limit and past it, a second refusal, a run that
+  ends in the pause.
 - An instant refresh: how the declaration is read, which one counts, the base address, the rules of a
   redirect for its target, and the shapes that keep the response.
 - `hack/acceptance/fetch_outcomes.sh` (gate M2.10): a loopback site with a refusing path, a
