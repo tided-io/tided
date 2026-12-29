@@ -154,6 +154,9 @@ installed browser driver. Each step it took is listed in `hops`. It stops on a `
 and a `robots.txt` refusal, and says so. The page content is in `files[0].content` (base64);
 without `-json` the text goes to stdout and the hops to stderr.
 
+A short page with scripts whose words change at every load, such as one that prints the time, comes
+back as `incomplete` with its text.
+
 A `403` is the site's answer. `-auto` tries a browser for it only with an external driver that
 reports the HTTP status of the page it loaded (`cdp`, `playwright`, `browser`), because the built-in browser
 reads the rendered page alone and would hand back the text of a refusal page. With the built-in
