@@ -64,10 +64,10 @@ tided discover -mode probe -features https://www.govinfo.gov/app/collection/USCO
 
 ## Fetch escalation policy (`fetch-escalation.graphula.json`)
 
-`tided fetch <url> -auto` fetches once over HTTP and, when the result is not a clean page, asks
-this graph for the one next step. It is compiled into the `tided` binary; a Go table that mirrors
-it case for case decides on machines without a `graphula` binary, and a test holds the two equal on
-every combination of the graph's declared inputs. See
+`tided fetch <url> -auto` fetches over HTTP, once more when the site asked for a short pause, and
+asks this graph for the one next step when the result is not a clean page. The graph is compiled into
+the `tided` binary; a Go table that mirrors it case for case decides on machines without a `graphula`
+binary, and a test holds the two equal on every combination of the graph's declared inputs. See
 [docs/design/typed-fetch-results.md](../../docs/design/typed-fetch-results.md) §3.6.
 
 ```sh
