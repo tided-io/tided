@@ -1,8 +1,8 @@
 # Local reference upkeep bridge
 
 Status: implemented and fixture-verified 2026-11-14 (`hack/acceptance/upkeep.sh`). Provides a
-bounded acquisition and status interface for explicitly bound local reference notes. It runs
-in-process and does not implement MCP writes.
+bounded acquisition and status interface for explicitly bound local reference notes. The keeper
+runs it itself and gives only the network reads to a child process. It implements no MCP writes.
 
 ## Contract
 
@@ -61,7 +61,8 @@ Paused tasks retain their sources and report paused state. Resume schedules an i
 Failures retain previous content and source version. Finite run records report per-source results;
 the standing task remains visible separately. Network reads, source counts, output size, redirects
 and time are bounded. Fetches are serial with a host interval; robots policy is checked before
-content retrieval. This bridge runs in-process and does not claim M2 fetch-process isolation.
+content retrieval. The network reads run in a `tided upkeep-worker` child process with a stripped
+environment and no access to the store. The files of the bridge are read and written by the keeper.
 
 ## Verification required
 

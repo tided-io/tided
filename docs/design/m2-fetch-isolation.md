@@ -4,7 +4,7 @@
 
 ## 1. Process Isolation Boundary (R-17)
 
-Network fetching and HTML/feed/JSON parsing for standard HTTP module shapes (`page`, `pages`, `raw`, `feed`, `json`, `links`) run in a dedicated child process (`tided fetch-worker`) spawned per fetch task rather than inside the keeper daemon's address space. (`shape = "news"` and `upkeep` currently run in-process and are tracked for follow-up isolation.)
+Network fetching and HTML/feed/JSON parsing for standard HTTP module shapes (`page`, `pages`, `raw`, `feed`, `json`, `links`) run in a dedicated child process (`tided fetch-worker`) spawned per fetch task rather than inside the keeper daemon's address space. `shape = "news"` and the network reads of `upkeep` run in children of their own (`tided news-worker`, `tided upkeep-worker`).
 
 1. **Wire contract:** The daemon writes a single JSON `WorkerRequest` to the child's `stdin` (source URL, shape, `max_bytes`, `host_interval_ms`, `max_concurrent`, `max_pages`, `include`/`exclude` regexes, `render` flag) and reads a single JSON `WorkerResponse` (`files[]`, `final_url`, `content_type`, `raw_bytes`, `error`) from `stdout`.
 2. **Environment isolation:** The child receives a stripped environment containing only minimal runtime variables (`PATH`, `TMPDIR`, `TEMP`, `TMP`, `SYSTEMROOT`, `WINDIR`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, proxy settings, and `TIDED_BROWSER`). `$TIDED_HOME`, `$HOME`, and other modules' store paths are explicitly withheld.
