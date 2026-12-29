@@ -49,6 +49,14 @@ an incomplete check. Schedules and history survive process restarts. Installatio
 service is a separate lifecycle action, not implied by creating a manifest. The first macOS
 installation uses the existing daemon entry point. No language model is required for checks.
 
+Checks run beside the daemon's fetches, one pass at a time. A pass opens files in folders the keeper
+does not own, and that can wait without end: for a permission a person has to give, or for a cloud
+folder to bring a file back. No fetch waits for it. Upkeep and the fetches do not know of each
+other, so a site both of them read can get a request from each at the same moment. A pass that takes
+longer than five minutes is named in `daemon.log` once, and the same fault in passes that follow each
+other is written there once. A daemon that stops gives the running pass ten seconds to finish what it
+is writing.
+
 Paused tasks retain their sources and report paused state. Resume schedules an immediate check.
 Failures retain previous content and source version. Finite run records report per-source results;
 the standing task remains visible separately. Network reads, source counts, output size, redirects
