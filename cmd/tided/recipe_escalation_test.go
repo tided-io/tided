@@ -87,6 +87,65 @@ func TestRecipeEscalationAfterAFailureNeedsAStatusOfItsOwn(t *testing.T) {
 	}
 }
 
+// A driver that cannot run here says nothing about the source: another one reads the page this
+// time, and the next fetch starts with the driver again, be it the module's own, a learned or a
+// pinned one.
+func TestRecipeGoesBackToADriverThatCouldNotRun(t *testing.T) {
+	standIn := func(driver string) (fetch.WorkerResponse, error) {
+		if driver == "http" {
+			return shell(), nil
+		}
+		return page("Read by the driver that stood in."), nil
+	}
+	for _, reason := range []string{fetch.ReasonDriverMissing, fetch.ReasonNoBrowser} {
+		cannotRun := func() (fetch.WorkerResponse, error) {
+			return fetch.WorkerResponse{}, fetch.ErrorFromResponse(fetch.WorkerResponse{Error: "cannot run here", Outcome: fetch.OutcomeFailedConfig, Reason: reason})
+		}
+		own := keptPage("chrome")
+		own.Driver = "cdp"
+		resp, recipe, err, _ := runEscalation(t, own, store.State{}, 0, cannotRun, standIn)
+		if err != nil || indexContentBytes(resp) == 0 || recipe == nil || recipe.Driver != "chrome" || recipe.EscalatedFrom != "cdp:"+reason {
+			t.Fatalf("%s: err=%v recipe=%+v, want the page and a record of what stood in for cdp", reason, err, recipe)
+		}
+		if next, remembered := effectiveModuleForFetch(own, store.State{Recipe: recipe}); remembered || next.Driver != "cdp" {
+			t.Errorf("%s: the next fetch starts with %q, want the module's own driver", reason, next.Driver)
+		}
+		// A learned or pinned driver keeps its place. The module's own driver was passed over for
+		// it, so it is asked when nothing else can read the page.
+		for _, origin := range []string{"escalated_retry", "manual"} {
+			before := store.State{Recipe: &store.FetchRecipe{Driver: "cdp", EscalatedFrom: "http:thin_spa_shell", Criteria: store.FetchSuccessCriteria{Origin: origin}}}
+			resp, recipe, err, run := runEscalation(t, keptPage("chrome"), before, 0, cannotRun, standIn)
+			if err != nil || indexContentBytes(resp) == 0 || recipe != nil || strings.Join(run.started, ",") != "chrome" {
+				t.Errorf("%s, a driver from %s: err=%v recipe=%+v started=%v, want the page from one browser and the driver left as it was", reason, origin, err, recipe, run.started)
+			}
+			resp, recipe, err, run = runEscalation(t, keptPage(), before, 0, cannotRun, func(string) (fetch.WorkerResponse, error) {
+				return page("A page that needs no browser any more."), nil
+			})
+			if err != nil || indexContentBytes(resp) == 0 || recipe != nil || strings.Join(run.started, ",") != "http" {
+				t.Errorf("%s, a driver from %s and no fallback: err=%v recipe=%+v started=%v, want the page from the module's own driver", reason, origin, err, recipe, run.started)
+			}
+		}
+		// The driver that stood in can be pinned, and is then used.
+		recipe.Criteria.Origin = "manual"
+		if next, remembered := effectiveModuleForFetch(own, store.State{Recipe: recipe}); !remembered || next.Driver != "chrome" {
+			t.Errorf("%s: the next fetch starts with %q, want the pinned driver", reason, next.Driver)
+		}
+	}
+
+	// A learned driver that ran and failed says something about the page: the module's own driver
+	// is the first to be asked again, and what reads the page is learned.
+	learned := store.State{Recipe: &store.FetchRecipe{Driver: "cdp", EscalatedFrom: "http:thin_spa_shell", Criteria: store.FetchSuccessCriteria{Origin: "escalated_retry"}}}
+	_, recipe, err, run := runEscalation(t, keptPage("chrome"), learned, 0, func() (fetch.WorkerResponse, error) {
+		return fetch.WorkerResponse{}, fetch.ErrorFromResponse(fetch.WorkerResponse{Error: "the browser ended", Outcome: fetch.OutcomeFailedRetryable, Reason: fetch.ReasonRenderFailed})
+	}, standIn)
+	if err != nil || recipe == nil || recipe.Driver != "chrome" || recipe.EscalatedFrom != "cdp:render_failed" || strings.Join(run.started, ",") != "http,chrome" {
+		t.Fatalf("a learned driver that failed: err=%v recipe=%+v started=%v", err, recipe, run.started)
+	}
+	if next, remembered := effectiveModuleForFetch(keptPage("chrome"), store.State{Recipe: recipe}); !remembered || next.Driver != "chrome" {
+		t.Errorf("after a learned driver failed the next fetch starts with %q, want the one that read the page", next.Driver)
+	}
+}
+
 // The keeper's own byte ceiling is a typed local limit: no driver changes it.
 func TestRecipeEscalationLeavesALocalLimitAlone(t *testing.T) {
 	fallback := func(string) (fetch.WorkerResponse, error) { return page(strings.Repeat("Rendered. ", 40)), nil }

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -33,7 +34,7 @@ func effectiveModuleForFetch(m store.Module, st store.State) (store.Module, bool
 		return m, false
 	}
 	origin := strings.TrimSpace(st.Recipe.Criteria.Origin)
-	if origin != "escalated_retry" && origin != "manual" {
+	if origin != "manual" && (origin != "escalated_retry" || standsIn(st.Recipe)) {
 		return m, false
 	}
 	eff := m
@@ -46,6 +47,18 @@ func effectiveModuleForFetch(m store.Module, st store.State) (store.Module, bool
 		eff.WaitSelector = st.Recipe.WaitSelector
 	}
 	return eff, true
+}
+
+// couldNotRun reports whether a fetch ended before it began, because its driver cannot run on this
+// machine. That says nothing about the source.
+func couldNotRun(reason string) bool {
+	return reason == fetch.ReasonNoBrowser || reason == fetch.ReasonDriverMissing
+}
+
+// standsIn reports whether a recipe names the driver that read the page while the one before it
+// could not run. It is a record of that fetch and no reason to start with the same driver again.
+func standsIn(r *store.FetchRecipe) bool {
+	return couldNotRun(r.EscalatedFrom[strings.LastIndex(r.EscalatedFrom, ":")+1:])
 }
 
 func indexContentBytes(resp fetch.WorkerResponse) int {
@@ -151,17 +164,20 @@ func shouldEscalateFetchError(err error) (string, bool) {
 	return "", false
 }
 
-func escalationCandidates(m store.Module, triedDriver string, fromSticky bool) []string {
+// escalationCandidates lists the drivers that may take the place of the one that was tried: the
+// module's fallback drivers, and in front of them its own when a learned or pinned one was tried.
+// When that one could not run, the page has not changed since the module's own driver was passed
+// over for it, so the own driver comes last and the page is asked for once.
+func escalationCandidates(m store.Module, triedDriver, reason string, fromSticky bool) []string {
+	drivers := m.FallbackDrivers
+	if own := configuredDriver(m); fromSticky && couldNotRun(reason) {
+		drivers = append(slices.Clone(drivers), own)
+	} else if fromSticky {
+		drivers = append([]string{own}, drivers...)
+	}
 	seen := map[string]bool{triedDriver: true}
 	var cands []string
-	if fromSticky {
-		base := configuredDriver(m)
-		if !seen[base] {
-			seen[base] = true
-			cands = append(cands, base)
-		}
-	}
-	for _, d := range m.FallbackDrivers {
+	for _, d := range drivers {
 		d = strings.TrimSpace(d)
 		if d != "" && !seen[d] {
 			seen[d] = true
@@ -274,12 +290,12 @@ func runFetchWithRecipeEscalation(
 
 	// After a failure the source or the network answered with, a fallback has to show that it was
 	// served the page: its result needs a 2xx status of its own, and a driver that reports no
-	// status is not started. A primary driver that could not run at all says nothing about the
-	// source, so any fallback may take its place.
-	needStatus := err != nil && reason != fetch.ReasonNoBrowser && reason != fetch.ReasonDriverMissing && reason != fetch.ReasonRenderFailed
+	// status is not started. A primary driver that could not run, or whose browser broke down, says
+	// nothing about the source, so any fallback may take its place.
+	needStatus := err != nil && !couldNotRun(reason) && reason != fetch.ReasonRenderFailed
 	sameRender := false
 
-	cands := escalationCandidates(m, primaryDriver, fromSticky)
+	cands := escalationCandidates(m, primaryDriver, reason, fromSticky)
 	for _, cand := range cands {
 		if needStatus && statusBlindDriver(cand) {
 			continue
@@ -330,8 +346,10 @@ func runFetchWithRecipeEscalation(
 				continue
 			}
 		}
-		recipe := buildRecipeForAttempt(candMod, candResp, "escalated_retry", primaryDriver+":"+reason, nil)
-		return candResp, recipe, nil
+		if fromSticky && couldNotRun(reason) {
+			return candResp, nil, nil // the driver that was learned or pinned keeps its place
+		}
+		return candResp, buildRecipeForAttempt(candMod, candResp, "escalated_retry", primaryDriver+":"+reason, nil), nil
 	}
 
 	// No fallback driver succeeded.
