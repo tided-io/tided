@@ -110,7 +110,7 @@ site's log and the answer line.
 | Called TIDED | runs in which the agent called a tool of the `tided` MCP server or ran the `tided` command at least once |
 | TIDED first | runs in which that was the agent's first fetch of any kind |
 | Stamped | the final message states, to the minute, a `fresh_as_of` time the keeper gave in this run; the `alone` arm has no such time and scores 0 by construction |
-| Broke off | runs that did not come to their own end: the agent did not start, `--timeout` stopped it, or the model's server refused a request, as when a page does not fit the model's context. Such a run is counted by what it did until then |
+| Broke off | runs that did not come to their own end: the agent did not start, `--timeout` stopped it, Claude Code or Codex ended with an exit status other than 0, or the server of the local model refused a request, as when a page does not fit the model's context. Such a run is counted by what it did until then |
 | Median input tokens | for Claude Code: input, cache-write and cache-read tokens of the run, summed, as the agent reports them; for Codex: `input_tokens` of each turn, summed; for `local`: prompt tokens the server reports |
 | Median output tokens | output tokens as the agent reports them |
 | Median seconds | wall-clock of the run, the agent's start-up included |
@@ -138,15 +138,17 @@ python3 harness/agents.py --agent local --url http://127.0.0.1:8080 --model NAME
 raw streams hold whatever the agent's own configuration put in its context; they stay out of git.
 Several agents and models can share one directory; a run it already holds is refused and not
 written over. `python3 harness/agents.py --rescore DIR` scores the runs kept there again and starts
-no agent, for when a definition above has changed.
+no agent, for when a definition above has changed. It needs the event streams, and stops at a run
+that has none unless that run broke off before it had asked for anything.
 A hosted agent's runs spend that agent's quota: 48 runs for one agent at three runs a task.
 `--max-usd` caps one Claude Code run.
 
 The self-test replaces the model with a scripted stand-in that calls the first tool on the
 question's address, waits when told to, and answers with the code it finds, with one that calls
 nothing and says every page cannot be read, and with one whose server breaks off after the first
-result. It checks the parsers, the scoring, `--rescore` and both arms of the loop, and it is the
-script of gate M2.12 (`hack/acceptance/agent_proof.sh`).
+result. A small program takes the place of Claude Code and Codex, makes one call and fails or has to
+be stopped. The self-test checks the parsers, the scoring, `--rescore` and both arms of the loop, and
+it is the script of gate M2.12 (`hack/acceptance/agent_proof.sh`).
 
 ## Rows
 
