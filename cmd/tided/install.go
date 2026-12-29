@@ -68,6 +68,10 @@ func renderLaunchdPlist(spec serviceSpec) string {
 	logPath := filepath.Join(spec.StoreRoot, "daemon.log")
 	b.WriteString("  <key>RunAtLoad</key>\n  <true/>\n")
 	b.WriteString("  <key>KeepAlive</key>\n  <true/>\n")
+	// A folder the daemon reads can be a cloud folder. macOS refuses a background program a file
+	// whose content is only in the cloud ("resource deadlock avoided"), unless its service file
+	// asks for the content to be brought back.
+	b.WriteString("  <key>MaterializeDatalessFiles</key>\n  <true/>\n")
 	b.WriteString("  <key>StandardOutPath</key>\n  <string>" + xmlEscapeString(logPath) + "</string>\n")
 	b.WriteString("  <key>StandardErrorPath</key>\n  <string>" + xmlEscapeString(logPath) + "</string>\n")
 	b.WriteString("</dict>\n</plist>\n")

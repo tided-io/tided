@@ -33,6 +33,10 @@ func TestRenderLaunchdPlistAndSystemdUnit(t *testing.T) {
 		}
 	}
 
+	if !strings.Contains(plist, "<key>MaterializeDatalessFiles</key>\n  <true/>") {
+		t.Fatalf("the service does not ask macOS to bring a cloud folder's files back:\n%s", plist)
+	}
+
 	unit := renderSystemdUnit(spec)
 	for _, want := range []string{"ExecStart=/usr/local/bin/tided daemon -tick 15s -concurrency 32 -shard 1/4 -quiet", "TIDED_HOME=", "Restart=on-failure"} {
 		if !strings.Contains(unit, want) {
