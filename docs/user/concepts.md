@@ -26,7 +26,7 @@ Projects configure four optional ceilings under `[budget]` in `tided.toml`:
 
 ## Fetch isolation and politeness (R-17..R-21)
 
-Standard HTTP and rendered module fetches (`page`, `pages`, `raw`, `feed`, `json`, `links`) run inside an isolated `tided fetch-worker` child process with a stripped environment (no `$TIDED_HOME` or `$HOME`) and a fresh temporary working directory. A parser crash, browser crash, or oversized output kills only the worker and leaves the keeper daemon and stored snapshots untouched. (`shape = "news"` and `upkeep` currently fetch in-process and are tracked for follow-up isolation.)
+Standard HTTP and rendered module fetches (`page`, `pages`, `raw`, `feed`, `json`, `links`) run inside an isolated `tided fetch-worker` child process with a stripped environment (no `$TIDED_HOME` or `$HOME`) and a fresh temporary working directory. A parser crash, browser crash, or oversized output kills only the worker and leaves the keeper daemon and stored snapshots untouched. `shape = "news"` and the network reads of `upkeep` run in children of their own (`tided news-worker`, `tided upkeep-worker`).
 
 Per-module controls in `tided.toml`:
 - `shape = "pages"` — walks same-origin links under the resolved seed path prefix up to `max_pages` (default `100`), filtered by optional `include` and `exclude` regexes both before queuing and after same-origin redirects
