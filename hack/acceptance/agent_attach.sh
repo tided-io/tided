@@ -7,8 +7,9 @@
 #   2. `tided mcp -fetch` adds `tided_fetch`: a page is fetched once and stored, a second call is
 #      answered from the store with no new request, a long page is read on with `start`, a path
 #      `robots.txt` disallows is refused with no request for it, `-fetch-allow` refuses a host
-#      outside the list before any request and a redirect that leaves the list, and
-#      `-fetch-per-day` is a ceiling per harness.
+#      outside the list before any request and a redirect that leaves the list, a page that asks
+#      for a short pause is asked once more within the call, and `-fetch-per-day` is a ceiling per
+#      harness.
 #   3. `tided agent install` against a temporary project and home: a dry run leaves the tree
 #      byte-identical, an install changes TIDED's own entries only and keeps the file as it was,
 #      a second run changes nothing, the registration it wrote starts a working server, and
@@ -42,9 +43,10 @@ CGO_ENABLED=0 go build -o "$work/bin/tided" ./cmd/tided
 T="$work/bin/tided"
 
 python3 - "$work" <<'PY' &
-import http.server, os, sys
+import http.server, os, sys, time
 
 work = sys.argv[1]
+first_asked = {}
 log_path = os.path.join(work, "requests.log")
 PAGE = ("<!doctype html><html><head><title>Fixture</title></head><body><main><h1>Fixture</h1>"
         + "<p>Kept paragraph of page text that a reader would want to see.</p>" * 12
@@ -75,6 +77,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(200, html, PAGE.encode())
         elif self.path == "/long":
             self.reply(200, html, LONG.encode())
+        elif self.path == "/soon":
+            left = first_asked.setdefault(self.path, time.monotonic()) + 1 - time.monotonic()
+            if left > 0:
+                self.reply(429, html, b"<html><body>slow down</body></html>", {"Retry-After": "1"})
+            else:
+                self.reply(200, html, PAGE.encode())
         elif self.path == "/leaves":
             # An open redirect on a listed host: the target is another host name.
             self.reply(302, html, b"", {"Location": "http://localhost:%d/page" % port})
@@ -209,6 +217,12 @@ assert meta["fetch"]["reason"] == "redirect_refused" and not blocks, meta["fetch
 assert count("/page") == before, "a request left the host list"
 meta, _ = s.fetch(base + "/second")
 assert meta["fetch"]["outcome"] == "fetched", meta["fetch"]
+# A page that asks for a short pause is asked once more after it, in one call that counts once.
+counted = meta["fetch"]["fetches_today"]
+meta, blocks = s.fetch(base + "/soon")
+f = meta["fetch"]
+assert (f["outcome"], f["next"], f["fetches_today"]) == ("fetched", "done", counted + 1) and blocks, f
+assert count("/soon") == 2, "the page was requested %d times" % count("/soon")
 s.close()
 
 # The daily ceiling is per harness.

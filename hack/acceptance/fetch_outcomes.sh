@@ -11,7 +11,9 @@
 #      script, which can show it. A note in the main part of a page is in its text, a sidebar is not.
 #   2. `tided fetch <url> -auto` with a browser driver installed: the shell is rendered by one
 #      browser fetch and returned; a clean page costs one page request and starts no driver; a 404,
-#      a 429 and a robots refusal cost one request and start no driver; a 403 gets one browser
+#      a 429 and a robots refusal cost one request and start no driver, and a 429 that asks for a
+#      short pause is asked once more after it, which a single fetch leaves to its caller; a 403
+#      gets one browser
 #      attempt and the refusal is then reported with the sitemap the probe found. An element to
 #      wait for (-wait-selector) reaches the driver, and a page that needed none says that nothing
 #      waited; without -auto and without an external driver the flag is refused before any
@@ -102,10 +104,11 @@ chmod +x "$work/fake-pages-only.sh" "$work/fake-own.sh" "$work/broken.sh" "$work
 : > "$work/driver-starts.log"
 
 python3 - "$work" <<'PY' &
-import http.server, os, sys
+import http.server, os, sys, time
 
 work = sys.argv[1]
 log_path = os.path.join(work, "requests.log")
+first_asked = {}
 
 RICH = ("<!doctype html><html><head><title>Fixture</title></head><body><main><h1>Fixture</h1>"
         + "<p>Kept paragraph of page text that a reader would want to see.</p>" * 12
@@ -159,6 +162,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(403, html, b"<html><body>refused</body></html>")
         elif self.path == "/busy":
             self.reply(429, html, b"<html><body>slow down</body></html>", {"Retry-After": "120"})
+        elif self.path.startswith("/soon/"):
+            left = first_asked.setdefault(self.path, time.monotonic()) + 1 - time.monotonic()
+            if left > 0:
+                self.reply(429, html, b"<html><body>slow down</body></html>", {"Retry-After": "1"})
+            else:
+                self.reply(200, html, RICH.encode())
         elif self.path == "/down":
             self.reply(503, html, b"<html><body>unavailable</body></html>")
         elif self.path == "/file.pdf":
@@ -226,6 +235,7 @@ run() {
 label=plain_page want=ok browser=cdp graphula=none run "$base/page" -json
 label=plain_denied want=fail browser=cdp graphula=none run "$base/denied" -json
 label=plain_busy want=fail browser=cdp graphula=none run "$base/busy" -json
+label=plain_soon want=fail browser=cdp graphula=none run "$base/soon/plain" -json
 label=plain_missing want=fail browser=cdp graphula=none run "$base/missing" -json
 label=plain_down want=fail browser=cdp graphula=none run "$base/down" -json
 label=plain_shell want=ok browser=cdp graphula=none run "$base/shell" -json
@@ -250,6 +260,7 @@ label=auto_shell want=ok browser=cdp graphula=none run "$base/shell" -auto -json
 label=auto_denied want=fail browser=cdp graphula=none run "$base/denied" -auto -json
 label=auto_missing want=fail browser=cdp graphula=none run "$base/missing" -auto -json
 label=auto_busy want=fail browser=cdp graphula=none run "$base/busy" -auto -json
+label=auto_soon want=ok browser=cdp graphula=none run "$base/soon/auto" -auto -json
 label=auto_robots want=fail browser=cdp graphula=none run "$base/private/x" -auto -json
 label=auto_text want=ok browser=cdp graphula=none run "$base/shell" -auto
 label=auto_wait want=ok browser=cdp graphula=none run "$base/shell" -auto -wait-selector '#fares' -json
@@ -304,6 +315,8 @@ assert "files" not in r and r["error"].endswith("status 403"), r
 
 r = expect("plain_busy", outcome="failed_retryable", reason="rate_limited", status=429, retry_after_s=120, next="wait")
 assert "next_command" not in r, r
+expect("plain_soon", outcome="failed_retryable", reason="rate_limited", status=429, retry_after_s=1, next="wait")
+assert lines("plain_soon", "req") == ["/robots.txt", "/soon/plain"], lines("plain_soon", "req")
 expect("plain_missing", outcome="failed_permanent", reason="not_found", status=404, next="relocate",
        next_command="tided discover -mode relocate '%s/missing'" % base)
 expect("plain_down", outcome="failed_retryable", reason="server_error", status=503, next="retry")
@@ -386,6 +399,11 @@ for label, reason, nxt, action in (
     assert len(r["hops"]) == 2 and lines(label, "drv") == [], "%s: one request, no driver, no probe: %r" % (label, r["hops"])
 assert lines("auto_robots", "req") == ["/robots.txt"], lines("auto_robots", "req")
 assert lines("auto_missing", "req") == ["/robots.txt", "/missing"], lines("auto_missing", "req")
+
+# A source that asks for a short pause is asked once more after it.
+r = expect("auto_soon", outcome="fetched", status=200, next="done", driver="http")
+assert steps(r) == "fetch:http:failed_retryable fetch:http:fetched" and r["hops"][0]["note"] == "asked again after 1s", r["hops"]
+assert lines("auto_soon", "req") == ["/robots.txt", "/soon/auto"] * 2 and lines("auto_soon", "drv") == [], (lines("auto_soon", "req"), lines("auto_soon", "drv"))
 
 # Under -auto the element to wait for travels with the browser fetch.
 r = expect("auto_wait", outcome="fetched", next="done", driver="cdp")
