@@ -99,7 +99,7 @@ callers use `errors.As` and never parse the message. The message text is unchang
 | `too_large` | config | body above `bytes_per_fetch`, in the worker or at the keeper's own ceiling |
 | `no_browser` | config | `errored: no browser` (R-20) |
 | `driver_unavailable` | config | external driver not installed |
-| `invalid_request` | config | a request the keeper or the worker refuses before any fetch: a source that is not a web address (one that carries a user name is none, as the target of a redirect too), an unknown shape, a reader that is not installed, a parser that does not exist, an invalid `TIDED_ROBOTS_OPT_OUT`, a graph that cannot be evaluated |
+| `invalid_request` | config | a request the keeper or the worker refuses before any fetch: a source that is not a web address (one that carries a user name is none, as the target of a redirect too), an unknown shape, a reader that is not installed, a parser that does not exist, an invalid `TIDED_ROBOTS_OPT_OUT`, a graph that cannot be evaluated, an element to wait for with no driver that can wait (§3.6) |
 | `render_failed` | retryable | the browser process failed |
 | `thin_spa_shell` | incomplete | §3.4 |
 | `empty_body` | incomplete | §3.4 |
@@ -195,7 +195,7 @@ compiled into the binary. Its inputs:
 | `fetch_outcome` | circumstance | §3.2 |
 | `fetch_reason` | circumstance | §3.3 |
 | `robots_outcome` | circumstance | the probe's vocabulary ([discovery.md](discovery.md)) |
-| `browser_available` | circumstance | a browser driver that can answer for this result is installed: any of them after an `incomplete` page, and after a failed fetch one that reports the HTTP status of the page it loaded |
+| `browser_available` | circumstance | a browser driver that can answer for this result is installed: any of them after an `incomplete` page, and after a failed fetch one that reports the HTTP status of the page it loaded; when the caller named an element to wait for, one that can wait for it |
 | `browser_tried` | circumstance | a browser fetch of this page already ran in this attempt |
 | `feed_count`, `sitemap_count` | parameter | from the probe; JSON `null` until the probe has run |
 
@@ -264,6 +264,15 @@ started after a failed fetch. With no driver that can answer, the probe looks fo
 sitemap, and without one the answer is `stop_refused`. A browser fetch is the same client in every
 respect a site's policy speaks to: the same `robots.txt` check in the keeper before the driver
 starts (DR-011), the same per-origin pacing, and the TIDED user agent. A second refusal is final.
+
+**An element to wait for.** `-wait-selector` names an element the page has to show before it is
+read. Under `-auto` the selector travels with the browser fetch, and only a driver that can wait for
+an element is started. The built-in `chrome` driver prints the document once, so it is left out, and
+with no other driver installed the decision goes on as it does without a browser. When the run
+started no driver that can wait, because the plain fetch read the page or because none is installed,
+the first hop says in its `note` that the element was not waited for. Without `-auto` the flag needs
+an external driver (`-driver`). With the built-in browser or a plain fetch it is `failed_config` with
+`invalid_request`, before any request: the selector is never dropped without a word.
 
 **What is never escalated.** A `429` or a `425` is a wait the source asked for, and it belongs to
 the schedule. An empty file of a shape that is not a rendered document (`raw`, `json`, `feed`) ends
