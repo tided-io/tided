@@ -96,6 +96,26 @@ func FindBrowser(explicit string) (string, error) {
 	return "", ErrNoBrowser
 }
 
+// chromeCommand starts Chrome for one fetch: headless, under TIDED's User-Agent, in a profile that
+// is new and is removed afterwards. Chrome brings a new profile up to date when it starts, its
+// components, its extensions and its list of trials. Two switches stop that, so that a fetch does
+// not ask for Chrome's own updates each time.
+func chromeCommand(ctx context.Context, bin, profileDir string, waitMS int, more ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, bin, append([]string{
+		"--headless",
+		"--disable-gpu",
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--disable-background-networking",
+		"--disable-component-update",
+		"--user-data-dir=" + profileDir,
+		"--user-agent=" + UserAgent,
+		"--virtual-time-budget=" + strconv.Itoa(waitMS),
+	}, more...)...)
+	netguard.ConfigureSubprocess(cmd)
+	return cmd
+}
+
 // FetchRendered fetches a URL using an available headless Chrome/Chromium binary after verifying
 // robots.txt and enforcing per-origin politeness and maxBytes. Never silently downgrades to HTTP.
 func (c *Client) FetchRendered(ctx context.Context, rawURL string, maxBytes int, browserPath string) ([]byte, string, string, error) {
@@ -148,18 +168,7 @@ func (c *Client) FetchRenderedWithWait(ctx context.Context, rawURL string, maxBy
 	rctx, cancel := context.WithTimeout(ctx, 45*time.Second+time.Duration(waitMS)*time.Millisecond)
 	defer cancel()
 
-	cmd := exec.CommandContext(rctx, bin,
-		"--headless",
-		"--disable-gpu",
-		"--no-first-run",
-		"--no-default-browser-check",
-		"--user-data-dir="+profileDir,
-		"--user-agent="+UserAgent,
-		"--dump-dom",
-		"--virtual-time-budget="+strconv.Itoa(waitMS),
-		u.String(),
-	)
-	netguard.ConfigureSubprocess(cmd)
+	cmd := chromeCommand(rctx, bin, profileDir, waitMS, "--dump-dom", u.String())
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, "", "", fmt.Errorf("render pipe: %w", err)
@@ -245,19 +254,7 @@ func (c *Client) FetchScreenshot(ctx context.Context, rawURL string, maxBytes in
 	rctx, cancel := context.WithTimeout(ctx, 45*time.Second+time.Duration(waitMS)*time.Millisecond)
 	defer cancel()
 
-	cmd := exec.CommandContext(rctx, bin,
-		"--headless",
-		"--disable-gpu",
-		"--no-first-run",
-		"--no-default-browser-check",
-		"--user-data-dir="+profileDir,
-		"--user-agent="+UserAgent,
-		"--window-size="+viewport,
-		"--virtual-time-budget="+strconv.Itoa(waitMS),
-		"--screenshot="+outPath,
-		u.String(),
-	)
-	netguard.ConfigureSubprocess(cmd)
+	cmd := chromeCommand(rctx, bin, profileDir, waitMS, "--window-size="+viewport, "--screenshot="+outPath, u.String())
 	stderr := &limitedBuffer{max: 4 << 10}
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
