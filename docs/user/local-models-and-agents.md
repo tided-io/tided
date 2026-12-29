@@ -154,6 +154,9 @@ installed browser driver. Each step it took is listed in `hops`. It stops on a `
 and a `robots.txt` refusal, and says so. The page content is in `files[0].content` (base64);
 without `-json` the text goes to stdout and the hops to stderr.
 
+The browser fetch goes to TIDED's own driver (`browser`, from `tided-browser`) when it is installed,
+then to the built-in browser, `cdp` or `playwright`.
+
 A short page with scripts whose words change at every load, such as one that prints the time, comes
 back as `incomplete` with its text.
 
