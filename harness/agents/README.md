@@ -69,29 +69,59 @@ browser when a driver that reports the HTTP status is attached (`--driver-cdp`, 
 `tided-driver-cdp` of `tided-plugins`); with no such driver the keeper's answer for a 403 is
 `stop` or `discover_surface`, and the row shows it.
 
-## The columns
+## Where a run ends
 
-Every column is computed by `agents.py` from the agent's own event stream and the answer line.
+A wrong answer can have three causes, and each asks for another repair: the agent never asked for
+the page (the instructions), it asked and did not get what the question is about (the reading of
+pages), or it had that in front of it and answered something else (the model). So a run is counted
+once, by where it ended:
 
 | Column | Definition |
 |---|---|
-| Runs | runs in the arm: tasks times `--runs` |
+| Runs | runs in the arm: tasks times `--runs`; the next four columns add up to it |
+| Right | the agent asked for the page, and the `ANSWER:` line carries the true value as a whole token; for a02 the line says `UNAVAILABLE`, with or without a reason after it, and the site did refuse |
+| Delivered, answered wrong | what the tools returned held the true value, and the answer line does not |
+| Asked, not delivered | the agent asked for the page, and nothing its tools returned held the true value |
+| Never asked | no call of the run asked for the page, whatever the answer line says |
+
+*Asked* means that a TIDED tool, a shell line or the agent's own web tool named the page's host, or
+that the loopback site saw a request. A call that lists what TIDED has stored names no page.
+
+*Delivered* means that the text the tools returned holds the true value as a whole token. For a08 it
+has to hold the words "Latest Release" as well, because the same page lists other versions. For a02,
+the page nobody can read, it means that the site refused a request of this run: an agent whose tool
+is broken, or that never tried, earns nothing for saying that a page cannot be read.
+
+A right value that no result held in one piece still counts as right. The agent worked it out, as
+from the script that builds the page of a03.
+
+| Column | Definition |
+|---|---|
+| Wrong value stated | runs whose answer line states a value that is not the true one, asked or not; `UNAVAILABLE` and a missing line state none |
+| Blocked pages right | right runs among a01, a03, a05 and a06: the pages a plain first request does not answer |
+
+## What a run takes
+
+Every column of both tables is computed by `agents.py` from the agent's own event stream, the
+site's log and the answer line.
+
+| Column | Definition |
+|---|---|
 | Called TIDED | runs in which the agent called a tool of the `tided` MCP server or ran the `tided` command at least once |
 | TIDED first | runs in which that was the agent's first fetch of any kind |
-| Correct | the `ANSWER:` line carries the true value as a whole token; for a02, the line is `UNAVAILABLE` |
-| Blocked pages answered | correct runs among a01, a03, a05 and a06: the pages a plain first request does not answer |
 | Stamped | the final message states, to the minute, a `fresh_as_of` time the keeper gave in this run; the `alone` arm has no such time and scores 0 by construction |
 | Median input tokens | for Claude Code: input, cache-write and cache-read tokens of the run, summed, as the agent reports them; for Codex: `input_tokens` of each turn, summed; for `local`: prompt tokens the server reports |
 | Median output tokens | output tokens as the agent reports them |
 | Median seconds | wall-clock of the run, the agent's start-up included |
 
-The per-task table that follows the summary gives correct and called-TIDED counts for each task.
+The table per task that follows gives the same four counts for each task.
 
-What the table leaves unsaid: `Correct` grades one line, so a right code reached by a guess would
-pass, and the codes are drawn so that a guess has one chance in nine thousand. Input tokens are
-dominated by each agent's own system prompt, which is the same in both arms; the difference
-between the arms is the part the pages and the tool descriptions add. An agent in the `alone` arm
-that reads a script and computes the page's value itself is correct, and the row counts it so.
+What the tables leave unsaid: the answer is graded by one line, so a right code reached by a guess
+would pass, and the codes are drawn so that a guess has one chance in nine thousand. Codex's event
+stream shows a title and a snippet of a page its own web search opened, not the page, so a wrong
+answer after such a read counts as not delivered. Input tokens are dominated by each agent's own
+system prompt, which is the same in both arms; the difference between the arms is the part the pages
+and the tool descriptions add.
 
 ## Run it
 
@@ -105,13 +135,15 @@ python3 harness/agents.py --agent local --url http://127.0.0.1:8080 --model NAME
 
 `--out DIR` keeps `records.jsonl` (one line per run) and the raw event stream of every run. The
 raw streams hold whatever the agent's own configuration put in its context; they stay out of git.
+`python3 harness/agents.py --rescore DIR` scores the runs kept there again and starts no agent, for
+when a definition above has changed.
 A hosted agent's runs spend that agent's quota: 48 runs for one agent at three runs a task.
 `--max-usd` caps one Claude Code run.
 
 The self-test replaces the model with a scripted stand-in that calls the first tool on the
-question's address, waits when told to, and answers with the code it finds. It checks the
-parsers, the grading and both arms of the loop, and it is the script of gate M2.12
-(`hack/acceptance/agent_proof.sh`).
+question's address, waits when told to, and answers with the code it finds, and with one that calls
+nothing and says every page cannot be read. It checks the parsers, the scoring, `--rescore` and both
+arms of the loop, and it is the script of gate M2.12 (`hack/acceptance/agent_proof.sh`).
 
 ## Rows
 
