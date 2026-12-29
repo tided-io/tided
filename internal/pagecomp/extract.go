@@ -992,6 +992,13 @@ func classifyTag(tag string) string {
 	}
 }
 
+// ScriptKind classifies a <script> element by its type attribute as written: "javascript" for a
+// script a browser runs, "data_block" for data the page only holds (JSON, JSON-LD, an import map,
+// speculation rules) and "other" for a type no browser runs.
+func ScriptKind(typeAttr string) string {
+	return classifyScriptKind(strings.ToLower(strings.TrimSpace(typeAttr)))
+}
+
 func classifyScriptKind(declaredType string) string {
 	switch declaredType {
 	case "", "text/javascript", "application/javascript", "application/ecmascript",

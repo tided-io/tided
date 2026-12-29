@@ -456,6 +456,24 @@ document.createElement("script");
 	}
 }
 
+func TestScriptKindReadsTheTypeAttributeAsWritten(t *testing.T) {
+	for typ, want := range map[string]string{
+		"":                         "javascript",
+		" Text/JavaScript ":        "javascript",
+		"module":                   "javascript",
+		"application/x-javascript": "javascript",
+		"application/ld+json":      "data_block",
+		"application/vnd.x+json":   "data_block",
+		"importmap":                "data_block",
+		"speculationrules":         "data_block",
+		"text/template":            "other",
+	} {
+		if got := ScriptKind(typ); got != want {
+			t.Errorf("ScriptKind(%q) = %q, want %q", typ, got, want)
+		}
+	}
+}
+
 func TestNonHTMLContentTypeUnsupported(t *testing.T) {
 	for _, tc := range []struct {
 		ct   string
