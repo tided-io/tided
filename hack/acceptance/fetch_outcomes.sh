@@ -5,6 +5,8 @@
 #      Retry-After, a 404, a 503, a script-only shell, a PDF asked for as a page and a robots
 #      refusal each carry outcome, reason, status and one next step; a failed fetch still prints
 #      the object and exits non-zero; without -json the same answer is one line on stderr.
+#      A page that sends its reader on at once (an instant HTML refresh) is followed as one more
+#      redirect hop; a refresh on a timer, shape=raw and a target robots.txt disallows are not.
 #   2. `tided fetch <url> -auto` with a browser driver installed: the shell is rendered by one
 #      browser fetch and returned; a clean page costs one page request and starts no driver; a 404,
 #      a 429 and a robots refusal cost one request and start no driver; a 403 gets one browser
@@ -100,6 +102,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(200, html, RICH.encode())
         elif self.path == "/shell":
             self.reply(200, html, SHELL.encode())
+        elif self.path == "/old":
+            self.reply(302, html, b"", {"Location": "/stub"})
+        elif self.path == "/stub":
+            self.reply(200, html, b'<html><head><meta http-equiv="refresh" content="0; url=guide"></head><body><p>This page has a new address.</p></body></html>')
+        elif self.path == "/guide":
+            self.reply(200, html, RICH.encode())
+        elif self.path == "/timer":
+            self.reply(200, html, RICH.replace("<head>", '<head><meta http-equiv="refresh" content="30; url=/guide">').encode())
+        elif self.path == "/stub-private":
+            self.reply(200, html, b'<html><head><meta http-equiv="refresh" content="0; url=/private/x"></head><body><p>This page has a new address.</p></body></html>')
         elif self.path == "/denied":
             self.reply(403, html, b"<html><body>refused</body></html>")
         elif self.path == "/busy":
@@ -161,6 +173,10 @@ label=plain_pdf want=ok browser=cdp graphula=none run "$base/file.pdf" -json
 label=plain_robots want=fail browser=cdp graphula=none run "$base/private/x" -json
 label=plain_text want=fail browser=cdp graphula=none run "$base/busy"
 label=plain_nobrow want=ok browser=none graphula=none run "$base/shell" -json
+label=plain_refresh want=ok browser=cdp graphula=none run "$base/old" -json
+label=plain_refresh_raw want=ok browser=cdp graphula=none run "$base/stub" -shape raw -json
+label=plain_timer want=ok browser=cdp graphula=none run "$base/timer" -json
+label=plain_refresh_robots want=fail browser=cdp graphula=none run "$base/stub-private" -json
 
 # 2. -auto with a browser driver installed.
 label=auto_page want=ok browser=cdp graphula=none run "$base/page" -auto -json
@@ -231,6 +247,17 @@ assert r["signals"] == {"source_content_type": "application/pdf"}, r["signals"]
 r = expect("plain_robots", outcome="failed_permanent", reason="robots_disallow", next="stop")
 assert "status" not in r, r
 assert lines("plain_robots", "req") == ["/robots.txt"], "a disallowed path must not be requested: %r" % lines("plain_robots", "req")
+
+# An instant HTML refresh is one more redirect hop; a timer, shape=raw and a disallowed target
+# are not.
+r = expect("plain_refresh", outcome="fetched", status=200, next="done", driver="http", final_url=base + "/guide")
+assert lines("plain_refresh", "req") == ["/robots.txt", "/old", "/stub", "/guide"], lines("plain_refresh", "req")
+expect("plain_refresh_raw", outcome="fetched", status=200, final_url=base + "/stub")
+assert lines("plain_refresh_raw", "req") == ["/robots.txt", "/stub"], lines("plain_refresh_raw", "req")
+expect("plain_timer", outcome="fetched", status=200, final_url=base + "/timer")
+assert lines("plain_timer", "req") == ["/robots.txt", "/timer"], lines("plain_timer", "req")
+expect("plain_refresh_robots", outcome="failed_permanent", reason="robots_disallow", next="stop")
+assert lines("plain_refresh_robots", "req") == ["/robots.txt", "/stub-private"], "a disallowed refresh target must not be requested: %r" % lines("plain_refresh_robots", "req")
 
 assert os.path.getsize(os.path.join(work, "plain_text.json")) == 0, "a failed fetch without -json prints nothing on stdout"
 err = "\n".join(lines("plain_text", "err"))
