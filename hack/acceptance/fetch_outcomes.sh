@@ -12,7 +12,9 @@
 #   2. `tided fetch <url> -auto` with a browser driver installed: the shell is rendered by one
 #      browser fetch and returned; a clean page costs one page request and starts no driver; a 404,
 #      a 429 and a robots refusal cost one request and start no driver; a 403 gets one browser
-#      attempt and the refusal is then reported with the sitemap the probe found.
+#      attempt and the refusal is then reported with the sitemap the probe found. An element to
+#      wait for (-wait-selector) reaches the driver; without -auto and without an external
+#      driver the flag is refused before any request.
 #   3. `tided fetch <url> -auto` with no browser installed: the shell stays incomplete, the probe
 #      runs once and the next step names the sitemap route.
 #   4. With TIDED_REAL_GRAPHULA_BIN set, the same decisions come from the graph (by = graph) and
@@ -40,18 +42,20 @@ trap cleanup EXIT
 CGO_ENABLED=0 go build -o "$work/tided" ./cmd/tided
 T="$work/tided"
 
-# Fixture browser driver. It records every source it is started for. For /denied it reports the
-# refusal the way an older driver does (error text plus the HTTP status, no outcome); for any
-# other page it returns rendered text and no outcome.
+# Fixture browser driver. It records every source it is started for and the element it was told
+# to wait for. For /denied it reports the refusal the way an older driver does (error text plus
+# the HTTP status, no outcome); for any other page it returns rendered text and no outcome.
 cat > "$work/fake-driver.sh" <<EOF
 #!/bin/sh
 set -eu
 exec python3 -c '
-import base64, json, sys
+import base64, json, os, sys
 req = json.loads(sys.stdin.read())
 src = req.get("source", "")
 with open("$work/driver-starts.log", "a", encoding="utf-8") as f:
     f.write(src + "\n")
+with open("$work/driver-selectors.log", "a", encoding="utf-8") as f:
+    f.write(os.environ.get("TIDED_WAIT_SELECTOR", "") + "\n")
 if src.endswith("/denied"):
     print(json.dumps({"error": "navigation refused by the site", "status": 403}))
     sys.exit(0)
@@ -147,10 +151,12 @@ base="http://127.0.0.1:$port"
 absent="$work/absent-driver"
 
 # label=<name> want=<ok|fail> browser=<none|cdp> graphula=<none|real> run <fetch args...>
-# stdout -> <label>.json, stderr -> <label>.err, requests -> <label>.req, driver starts -> <label>.drv
+# stdout -> <label>.json, stderr -> <label>.err, requests -> <label>.req, driver starts -> <label>.drv,
+# the element each driver start was told to wait for -> <label>.sel
 run() {
   : > "$work/requests.log"
   : > "$work/driver-starts.log"
+  : > "$work/driver-selectors.log"
   cdp="$absent"
   if [ "$browser" = "cdp" ]; then cdp="$work/fake-driver.sh"; fi
   gbin="none"
@@ -160,6 +166,7 @@ run() {
     TIDED_GRAPHULA_BIN="$gbin" "$T" fetch "$@" >"$work/$label.json" 2>"$work/$label.err" || rc=$?
   cp "$work/requests.log" "$work/$label.req"
   cp "$work/driver-starts.log" "$work/$label.drv"
+  cp "$work/driver-selectors.log" "$work/$label.sel"
   if [ "$want" = "ok" ] && [ "$rc" -ne 0 ]; then
     echo "FAIL: $label: expected exit 0, got $rc" >&2; cat "$work/$label.err" >&2; exit 1
   fi
@@ -185,6 +192,9 @@ label=plain_timer want=ok browser=cdp graphula=none run "$base/timer" -json
 label=plain_inert want=ok browser=cdp graphula=none run "$base/inert" -json
 label=plain_folded want=ok browser=cdp graphula=none run "$base/folded" -json
 label=plain_refresh_robots want=fail browser=cdp graphula=none run "$base/stub-private" -json
+label=plain_wait want=fail browser=cdp graphula=none run "$base/page" -wait-selector '#fares' -json
+label=render_wait want=fail browser=cdp graphula=none run "$base/page" -render -wait-selector '#fares' -json
+label=driver_wait want=ok browser=cdp graphula=none run "$base/shell" -driver cdp -wait-selector '#fares' -json
 
 # 2. -auto with a browser driver installed.
 label=auto_page want=ok browser=cdp graphula=none run "$base/page" -auto -json
@@ -194,6 +204,8 @@ label=auto_missing want=fail browser=cdp graphula=none run "$base/missing" -auto
 label=auto_busy want=fail browser=cdp graphula=none run "$base/busy" -auto -json
 label=auto_robots want=fail browser=cdp graphula=none run "$base/private/x" -auto -json
 label=auto_text want=ok browser=cdp graphula=none run "$base/shell" -auto
+label=auto_wait want=ok browser=cdp graphula=none run "$base/shell" -auto -wait-selector '#fares' -json
+label=auto_unwaited want=ok browser=cdp graphula=none run "$base/page" -auto -wait-selector '#fares' -json
 
 # 3. -auto with no browser installed.
 label=auto_nobrow want=ok browser=none graphula=none run "$base/shell" -auto -json
@@ -273,6 +285,14 @@ assert "leaves at noon" in base64.b64decode(r["files"][0]["content"]).decode("ut
 expect("plain_refresh_robots", outcome="failed_permanent", reason="robots_disallow", next="stop")
 assert lines("plain_refresh_robots", "req") == ["/robots.txt", "/stub-private"], "a disallowed refresh target must not be requested: %r" % lines("plain_refresh_robots", "req")
 
+# An element to wait for needs a driver that can wait: refused before any request otherwise.
+for label in ("plain_wait", "render_wait"):
+    r = expect(label, outcome="failed_config", reason="invalid_request", next="fix_config")
+    assert "-wait-selector" in r["error"] and "-driver" in r["error"], r["error"]
+    assert lines(label, "req") == [] and lines(label, "drv") == [], "%s: a refused command asks for nothing: %r %r" % (label, lines(label, "req"), lines(label, "drv"))
+r = expect("driver_wait", outcome="fetched", driver="cdp")
+assert lines("driver_wait", "sel") == ["#fares"], "the driver was not given the element to wait for: %r" % lines("driver_wait", "sel")
+
 assert os.path.getsize(os.path.join(work, "plain_text.json")) == 0, "a failed fetch without -json prints nothing on stdout"
 err = "\n".join(lines("plain_text", "err"))
 assert "outcome=failed_retryable reason=rate_limited status=429 retry_after_s=120 next=wait" in err, err
@@ -311,6 +331,16 @@ for label, reason, nxt, action in (
     assert len(r["hops"]) == 2 and lines(label, "drv") == [], "%s: one request, no driver, no probe: %r" % (label, r["hops"])
 assert lines("auto_robots", "req") == ["/robots.txt"], lines("auto_robots", "req")
 assert lines("auto_missing", "req") == ["/robots.txt", "/missing"], lines("auto_missing", "req")
+
+# Under -auto the element to wait for travels with the browser fetch.
+r = expect("auto_wait", outcome="fetched", next="done", driver="cdp")
+assert steps(r) == "fetch:http:incomplete decide:escalate_browser_driver fetch:cdp:fetched decide:adopt_page", steps(r)
+assert lines("auto_wait", "sel") == ["#fares"], "the driver -auto started was not given the element to wait for: %r" % lines("auto_wait", "sel")
+assert "note" not in r["hops"][0], r["hops"][0]
+# A page the plain fetch reads starts no driver, so nothing waited, and the answer says so.
+r = expect("auto_unwaited", outcome="fetched", next="done", driver="http")
+assert steps(r) == "fetch:http:fetched" and lines("auto_unwaited", "drv") == [], (steps(r), lines("auto_unwaited", "drv"))
+assert r["hops"][0]["note"].startswith("not waited for #fares: "), r["hops"][0]
 
 err = lines("auto_text", "err")
 assert len(err) == 4, err
