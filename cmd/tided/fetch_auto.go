@@ -373,8 +373,13 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 				hops = append(hops, fetchHop{Step: "probe", Note: "probe not run: " + perr.Error()})
 				break
 			}
+			// The page the fetch ended at: a probe follows no refresh written in HTML.
+			seed := base.Source
+			if final.FinalURL != "" {
+				seed = final.FinalURL
+			}
 			start := time.Now()
-			rep, perr := runDiscoverWorker(ctx, discover.Request{Mode: discover.ModeProbe, SeedURLs: []string{base.Source}})
+			rep, perr := runDiscoverWorker(ctx, discover.Request{Mode: discover.ModeProbe, SeedURLs: []string{seed}})
 			lastNet = time.Now()
 			hop := fetchHop{Step: "probe", ElapsedMS: time.Since(start).Milliseconds()}
 			if perr != nil {

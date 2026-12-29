@@ -21,6 +21,7 @@ import (
 type autoFixture struct {
 	fetches []fetch.WorkerRequest
 	probes  int
+	seeds   []string // the address each probe asked about
 	waits   []time.Duration
 }
 
@@ -75,6 +76,7 @@ func installAutoFixture(t *testing.T, drivers []string, worker func(fetch.Worker
 	}
 	runDiscoverWorker = func(_ context.Context, req discover.Request) (discover.Report, error) {
 		fx.probes++
+		fx.seeds = append(fx.seeds, req.SeedURLs...)
 		if req.Mode != discover.ModeProbe || len(req.SeedURLs) != 1 {
 			t.Errorf("auto asked discovery for %+v, want one probe of one URL", req)
 		}
@@ -358,6 +360,27 @@ func TestFetchAutoWithoutBrowserProbesForAFeed(t *testing.T) {
 	}
 	if len(fx.fetches) != 1 || fx.probes != 1 {
 		t.Fatalf("no browser: fetches=%d probes=%d", len(fx.fetches), fx.probes)
+	}
+}
+
+// The plain fetch follows a refresh written in HTML and a probe does not, so the probe is asked
+// about the page the fetch ended at.
+func TestFetchAutoProbesThePageTheFetchEndedAt(t *testing.T) {
+	for _, tc := range []struct{ final, want string }{
+		{"https://example.org/guide", "https://example.org/guide"},
+		{"", "https://example.org/x"},
+	} {
+		fx := installAutoFixture(t, nil, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+			r := shell()
+			r.FinalURL = tc.final
+			return r, nil
+		}, noRouteProbe)
+		if _, err, _ := runAutoJSON(t, "https://example.org/x", "-auto", "-json"); err != nil {
+			t.Fatal(err)
+		}
+		if len(fx.seeds) != 1 || fx.seeds[0] != tc.want {
+			t.Errorf("final url %q: the probe asked about %q, want %q", tc.final, fx.seeds, tc.want)
+		}
 	}
 }
 
