@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	policygate "github.com/tided-io/tided/examples/policy-gate"
 	"github.com/tided-io/tided/internal/discover"
@@ -121,6 +124,11 @@ func browserResultReplaces(prev, next fetch.WorkerResponse, nextErr error) (repl
 	return indexContentBytes(next) > indexContentBytes(prev), ""
 }
 
+// readAsText reports whether a shape keeps a page as its text. Two drivers lay the same text out
+// differently (one writes a heading as "# Title", another as "Title" over a blank line), so two
+// readings of it are compared by their words. What the other shapes keep is data.
+func readAsText(shape string) bool { return shape == "" || shape == "page" }
+
 // indexContent returns the response's page content, and whether it has any file for it.
 func indexContent(resp fetch.WorkerResponse) ([]byte, bool) {
 	for _, f := range resp.Files {
@@ -131,15 +139,68 @@ func indexContent(resp fetch.WorkerResponse) ([]byte, bool) {
 	return nil, false
 }
 
-// renderedTheSame reports whether a browser fetch read the same page content as the plain fetch
-// before it: the page is short, not unrendered.
-func renderedTheSame(plain, rendered fetch.WorkerResponse, renderedErr error) bool {
+// plainIsComplete reports whether a browser fetch read the page the plain fetch before it did: the
+// page is short, not unrendered. That is the same content, or for a page's text the same words in
+// the same order. A browser that read less than the plain text shows no such thing: what is gone
+// can be the note that the page is loading.
+func plainIsComplete(plain, rendered fetch.WorkerResponse, renderedErr error, shape string) bool {
 	if renderedErr != nil || rendered.Outcome != fetch.OutcomeFetched {
 		return false
 	}
 	a, okA := indexContent(plain)
 	b, okB := indexContent(rendered)
-	return okA && okB && len(bytes.TrimSpace(a)) > 0 && bytes.Equal(bytes.TrimSpace(a), bytes.TrimSpace(b))
+	a, b = bytes.TrimSpace(a), bytes.TrimSpace(b)
+	if !okA || !okB || len(a) == 0 {
+		return false
+	}
+	return bytes.Equal(a, b) || readAsText(shape) && sameWords(a, b)
+}
+
+// sameWords reports whether two texts are the same words in the same order. Texts without a word
+// have nothing to compare.
+func sameWords(a, b []byte) bool {
+	next, stop := iter.Pull(pageWords(b))
+	defer stop()
+	some := false
+	for word := range pageWords(a) {
+		if other, ok := next(); !ok || !bytes.Equal(word, other) {
+			return false
+		}
+		some = true
+	}
+	_, more := next()
+	return some && !more
+}
+
+// unspaced are the scripts written without spaces between words.
+var unspaced = []*unicode.RangeTable{
+	unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar,
+}
+
+// pageWords yields the words of a page's text: its runs of letters and digits, with the marks on
+// them. In a script written without spaces between words each letter counts as one.
+func pageWords(text []byte) iter.Seq[[]byte] {
+	return func(yield func([]byte) bool) {
+		start, single := -1, false // where the word being read starts, and whether it is one letter
+		for at := 0; at < len(text); {
+			r, size := utf8.DecodeRune(text[at:])
+			letter := unicode.IsLetter(r) || unicode.IsDigit(r)
+			alone := letter && unicode.In(r, unspaced...)
+			if start >= 0 && (alone || letter && single || !letter && !unicode.IsMark(r)) {
+				if !yield(text[start:at]) {
+					return
+				}
+				start = -1
+			}
+			if letter && start < 0 {
+				start, single = at, alone
+			}
+			at += size
+		}
+		if start >= 0 {
+			yield(text[start:])
+		}
+	}
 }
 
 // emptyNonPage reports an empty result for a shape no browser or feed leads to more of.
@@ -430,10 +491,10 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 			second, serr := fetchHopFor(req)
 			replaces, note := browserResultReplaces(final, second, serr)
 			switch {
-			case final.Reason == fetch.ReasonThinShell && renderedTheSame(final, second, serr):
+			case final.Reason == fetch.ReasonThinShell && plainIsComplete(final, second, serr, base.Shape):
 				// The browser read the same page: it is short, not unrendered.
 				final.Outcome, final.Reason = fetch.OutcomeFetched, ""
-				note = "the rendered page reads the same as the plain fetch: complete as fetched"
+				note = "the browser read the same words: complete as fetched"
 			case replaces:
 				final, finalErr, finalDriver = second, nil, drv
 			}

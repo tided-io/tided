@@ -318,7 +318,7 @@ func runFetchWithRecipeEscalation(
 			continue
 		}
 		if err == nil && reason == fetch.ReasonThinShell {
-			if renderedTheSame(resp, typedResponse(candResp, nil), nil) {
+			if plainIsComplete(resp, typedResponse(candResp, nil), nil, m.Shape) {
 				// The browser read the same page: it is short, not unrendered.
 				sameRender = true
 				continue
