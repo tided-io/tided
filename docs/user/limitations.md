@@ -57,7 +57,8 @@ unfinished phase item so readers can judge what works today versus what remains 
   and waits for a selector; it returns text and the data a page loaded, and takes no screenshots.
   With the built-in browser `tided fetch -wait-selector` is refused, because it cannot wait for an
   element. Its `final_url` is the address it was asked for, also when a script on the page moved the
-  reader on.
+  reader on. Chrome makes a few small requests to Google of its own when it starts, such as one for
+  the time. TIDED switches Chrome's updates off for a render and leaves these.
 - **A plain fetch reads the document. It loads no stylesheet and runs no script.** Text that only a
   stylesheet hides is in the stored page. Text the page marks `hidden` is in it when a script or a
   link on the page can show it, and is left out otherwise. What a script writes needs a browser.
