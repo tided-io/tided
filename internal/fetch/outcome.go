@@ -14,6 +14,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/tided-io/tided/internal/netguard"
+	"github.com/tided-io/tided/internal/pagecomp"
 )
 
 // Outcomes a worker response can carry (docs/design/typed-fetch-results.md §3.2).
@@ -357,7 +358,8 @@ type Signals struct {
 	HTML              *HTMLSignals `json:"html,omitempty"`
 }
 
-// HTMLSignals are structural counts over an HTML document.
+// HTMLSignals are structural counts over an HTML document. ScriptCount counts the scripts a
+// browser runs; data blocks and scripts of a type no browser runs are left out.
 type HTMLSignals struct {
 	VisibleTextBytes int `json:"visible_text_bytes"`
 	LinkCount        int `json:"link_count"`
@@ -405,7 +407,20 @@ func CountHTML(body []byte) HTMLSignals {
 			name, hasAttr := z.TagName()
 			switch string(name) {
 			case "script":
-				sig.ScriptCount++
+				// Only a script a browser runs can still build the page. A data block (JSON-LD and
+				// the like) is content the document already holds.
+				typ := ""
+				for hasAttr {
+					var key, val []byte
+					key, val, hasAttr = z.TagAttr()
+					if string(key) == "type" {
+						typ = string(val)
+						break
+					}
+				}
+				if pagecomp.ScriptKind(typ) == "javascript" {
+					sig.ScriptCount++
+				}
 			case "a":
 				for hasAttr {
 					var key, val []byte
@@ -421,7 +436,7 @@ func CountHTML(body []byte) HTMLSignals {
 }
 
 // IsThinShell reports whether counts describe an unrendered script shell: little visible text, few
-// links and at least one script.
+// links and at least one script a browser runs.
 func (s HTMLSignals) IsThinShell() bool {
 	return s.VisibleTextBytes < ThinShellMaxVisibleBytes && s.LinkCount <= ThinShellMaxLinks && s.ScriptCount >= 1
 }

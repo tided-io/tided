@@ -254,6 +254,12 @@ func TestSignalsAndAssessment(t *testing.T) {
 	shell := `<!doctype html><html><head><script src="/app.js"></script><script>boot()</script></head><body><div></div><noscript></noscript></body></html>`
 	short := `<html><body><p>Closed today.</p></body></html>`
 	manyLinksNoText := `<html><head><script>x()</script></head><body><a href="/a">a</a><a href="/b">b</a><a href="/c">c</a></body></html>`
+	// A short page that holds its facts as data: nothing in it is left for a browser to run.
+	dataOnly := `<html><head><script type="application/ld+json">{"@type":"Event","name":"Open day"}</script>` +
+		`<script type="application/json" id="state">{"open":true}</script><script type="text/template"><li></li></script></head>` +
+		`<body><h1>Open day</h1><p>Saturday, ten to four.</p></body></html>`
+	dataAndModule := `<html><head><script type="application/ld+json">{"@type":"Event"}</script>` +
+		`<script type="MODULE" src="/app.js"></script></head><body><div id="app"></div></body></html>`
 
 	counts := CountHTML([]byte(rich))
 	if counts.ScriptCount != 1 || counts.LinkCount != 3 || counts.VisibleTextBytes < ThinShellMaxVisibleBytes || counts.IsThinShell() {
@@ -261,6 +267,22 @@ func TestSignalsAndAssessment(t *testing.T) {
 	}
 	if c := CountHTML([]byte(shell)); c.ScriptCount != 2 || c.LinkCount != 0 || c.VisibleTextBytes != 0 || !c.IsThinShell() {
 		t.Fatalf("shell counts: %+v", c)
+	}
+	if c := CountHTML([]byte(dataOnly)); c.ScriptCount != 0 || c.IsThinShell() {
+		t.Fatalf("a page with data blocks only: %+v, want no script counted", c)
+	}
+	if c := CountHTML([]byte(dataAndModule)); c.ScriptCount != 1 || !c.IsThinShell() {
+		t.Fatalf("a shell with a data block and a module script: %+v, want one script counted", c)
+	}
+	for typ, want := range map[string]int{
+		"": 1, "text/javascript": 1, " Text/JavaScript ": 1, "module": 1, "text/javascript; charset=utf-8": 0,
+		"text/jscript": 1, "text/livescript": 1, "application/x-javascript": 1,
+		"application/ld+json": 0, "application/json": 0, "importmap": 0, "speculationrules": 0, "application/vnd.x+json": 0,
+		"text/template": 0, "text/x-handlebars-template": 0,
+	} {
+		if c := CountHTML([]byte(`<script type="` + typ + `">x</script>`)); c.ScriptCount != want {
+			t.Errorf("script type %q: counted %d, want %d", typ, c.ScriptCount, want)
+		}
 	}
 
 	fetchWith := func(ct, body, shape string, render bool) WorkerResponse {
@@ -284,6 +306,9 @@ func TestSignalsAndAssessment(t *testing.T) {
 		{"script shell as components", fetchWith("text/html", shell, "components", false), OutcomeIncomplete, ReasonThinShell, true},
 		// A short page with no script is a short page, not a shell.
 		{"short page without scripts", fetchWith("text/html", short, "page", false), OutcomeFetched, "", true},
+		// Data blocks are content the page already holds, not scripts still to run.
+		{"short page with data blocks only", fetchWith("text/html", dataOnly, "page", false), OutcomeFetched, "", true},
+		{"shell with a data block and a module script", fetchWith("text/html", dataAndModule, "page", false), OutcomeIncomplete, ReasonThinShell, true},
 		// Links are content: a script page that lists links is not a shell.
 		{"script page with links", fetchWith("text/html", manyLinksNoText, "links", false), OutcomeFetched, "", true},
 		{"json for page", fetchWith("application/json", `{"fare": 540}`, "page", false), OutcomeFetched, "", false},
