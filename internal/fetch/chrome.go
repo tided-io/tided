@@ -108,7 +108,9 @@ const chromeProfile = `{"net":{"network_prediction_options":2}}`
 // components, its extensions and its list of trials. Two switches stop that, so that a fetch does
 // not ask for Chrome's own updates each time. Two more give it a stand-in for the key it keeps in
 // the keychain or keyring of the person who runs it: a profile that is thrown away holds no password.
-// A page that is gone back to is loaded again, so that its request is counted like any other.
+// A page that is gone back to is loaded again, so that its request is counted like any other. And a
+// page gets no windows: Chrome blocks those that nobody clicked for, and its headless shell needs to
+// be told.
 func chromeCommand(ctx context.Context, bin, profileDir string, more ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, bin, append([]string{
 		"--headless",
@@ -118,6 +120,7 @@ func chromeCommand(ctx context.Context, bin, profileDir string, more ...string) 
 		"--disable-background-networking",
 		"--disable-component-update",
 		"--disable-back-forward-cache",
+		"--block-new-web-contents",
 		"--use-mock-keychain",
 		"--password-store=basic",
 		"--user-data-dir=" + profileDir,

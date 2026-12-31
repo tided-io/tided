@@ -34,7 +34,7 @@ func TestBuiltInBrowserStartsWithoutUpdatesOrAKeychainKey(t *testing.T) {
 		if !strings.Contains(started, " --user-agent="+UserAgent+" ") {
 			t.Errorf("%s: Chrome is started without TIDED's User-Agent: %q", name, started)
 		}
-		wants := []string{"--headless", "--remote-debugging-pipe", "--disable-background-networking", "--disable-component-update", "--use-mock-keychain", "--password-store=basic"}
+		wants := []string{"--headless", "--remote-debugging-pipe", "--disable-background-networking", "--disable-component-update", "--block-new-web-contents", "--use-mock-keychain", "--password-store=basic"}
 		if name == "picture" {
 			wants = append(wants, "--window-size="+DefaultScreenshotViewport)
 		}
