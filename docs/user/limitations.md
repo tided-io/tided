@@ -71,6 +71,8 @@ unfinished phase item so readers can judge what works today versus what remains 
 - **A plain fetch reads the document. It loads no stylesheet and runs no script.** Text that only a
   stylesheet hides is in the stored page. Text the page marks `hidden` is in it when a script or a
   link on the page can show it, and is left out otherwise. What a script writes needs a browser.
+- **A kept source has no title.** `tided fetch` and `tided_fetch` report the title of the page they
+  read. A version in the store holds the files and their source without it.
 - **Unimplemented manifest features:**
   - `shape = "repo"` (git repository shape named in R-06) is not yet implemented.
 

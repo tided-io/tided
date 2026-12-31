@@ -155,6 +155,48 @@ func TestFetchAutoShellGetsOneBrowserFetch(t *testing.T) {
 	}
 }
 
+// The title comes from the document that is returned. A driver that reports none leaves the one the
+// plain fetch read, if both read the same page.
+func TestFetchAutoKeepsATitle(t *testing.T) {
+	const asked, moved = "https://example.org/app", "https://example.org/moved"
+	for _, tc := range []struct{ title, final, want string }{
+		{"", asked, "Fares"},
+		{"", moved, ""},
+		{"Fares of today", asked, "Fares of today"},
+		{"Fares of today", moved, "Fares of today"},
+	} {
+		installAutoFixture(t, []string{"cdp"}, func(req fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+			resp := shell()
+			resp.Title, resp.FinalURL = "Fares", asked
+			if req.Driver == "cdp" {
+				resp = page(strings.Repeat("Rendered fares table. ", 30))
+				resp.Title, resp.FinalURL = tc.title, tc.final
+			}
+			return resp, nil
+		}, nil)
+		res, err, _ := runAutoJSON(t, asked, "-auto", "-json")
+		if err != nil || res.Driver != "cdp" || res.Title != tc.want {
+			t.Errorf("the driver reports %q at %s: err=%v driver=%q title=%q, want %q", tc.title, tc.final, err, res.Driver, res.Title, tc.want)
+		}
+	}
+}
+
+// Without -json the title is on stderr, and stdout holds the page alone.
+func TestOneShotFetchSaysTheTitle(t *testing.T) {
+	installAutoFixture(t, nil, func(fetch.WorkerRequest) (fetch.WorkerResponse, error) {
+		resp := page("The ferry leaves at nine.")
+		resp.Title = "Harbour notes"
+		return resp, nil
+	}, nil)
+	var stdout, stderr bytes.Buffer
+	if err := runFetchOneShot([]string{"https://example.org/x"}, &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if stdout.String() != "The ferry leaves at nine." || stderr.String() != "fetch: title=Harbour notes\n" {
+		t.Errorf("stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+}
+
 func noRouteProbe() (discover.Report, error) {
 	return discover.Report{Robots: discover.RobotsSummary{Outcome: fetch.RobotsOutcomeExplicitAllow, Allowed: true}}, nil
 }

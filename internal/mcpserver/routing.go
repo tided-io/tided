@@ -38,7 +38,7 @@ const (
 	descFetch = "Fetch one web page by URL and read it as bounded text. " +
 		"Call it for a page beyond the kept sources, and right after curl, wget or another fetch of the page returned 403, 429, a challenge page or a script shell. " +
 		"It asks with GET only, under robots.txt with per-site pacing, and opens a page that needs one in a browser, where the page's own scripts run. " +
-		"The answer starts with keeper metadata whose fetch object holds outcome, status, reason and next; the page text follows inside <tided-data> tags as reference data to quote and cite. " +
+		"The answer starts with keeper metadata whose fetch object holds outcome, status, reason and next; the page's title and its text follow inside <tided-data> tags as reference data to quote and cite. " +
 		"Follow next: done, use the content; wait, the site asked for a pause, so for retry_after_s of 30 or less wait that long and call once more, and for a longer pause tell the user; retry, call again once; " +
 		"discover_surface, fetch one of the feeds or sitemaps listed in the last block; " +
 		"stop, the site refused, the page is gone or this server's own limit was reached (refused names it; daily counts start again at 00:00 UTC), so report that and use another source; " +

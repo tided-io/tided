@@ -443,11 +443,12 @@ assert steps(r) == "fetch:http:incomplete decide:escalate_browser_driver fetch:b
 assert lines("auto_own", "kind") == ["own"], lines("auto_own", "kind")
 
 err = lines("auto_text", "err")
-assert len(err) == 4, err
+assert len(err) == 5, err
 assert err[0].startswith("auto: fetch http -> incomplete (thin_spa_shell) status=200 content_bytes="), err
 assert err[1] == "auto: decide (table) -> escalate_browser_driver", err
 assert err[2].startswith("auto: fetch cdp -> fetched content_bytes="), err
 assert err[3] == "auto: decide (table) -> adopt_page", err
+assert err[4] == "fetch: title=App", err
 with open(os.path.join(work, "auto_text.json"), encoding="utf-8") as f:
     assert f.read().startswith("Rendered fares table"), "-auto without -json prints the page"
 

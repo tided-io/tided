@@ -23,12 +23,15 @@ From a shell, the page text arrives on stdout and one typed line arrives on stde
 fetch: outcome=failed_permanent reason=forbidden status=403 next=stop
 ```
 
+The page's title is on stderr as well (`fetch: title=...`). `tided_fetch` puts it above the text. One call brings both, so there is no second fetch to make for a title.
+
 Add `-json` to get the whole result as one JSON object on stdout, for a failure too.
 
 ## Reading the answer
 
 | Field | Meaning |
 |---|---|
+| `title` | what the page calls itself; the text of the page need not hold it |
 | `outcome` | `fetched`, `unchanged`, `incomplete`, `failed_retryable`, `failed_permanent` or `failed_config` |
 | `status` | the HTTP status of the page, when one was read |
 | `reason` | why the fetch ended as it did, from a closed list such as `forbidden`, `rate_limited`, `robots_disallow`, `thin_spa_shell` |

@@ -629,6 +629,10 @@ func runFetchAuto(ctx context.Context, base fetch.WorkerRequest, graphPath strin
 				final.Outcome, final.Reason = fetch.OutcomeFetched, ""
 				note = "the browser read the same words: complete as fetched"
 			case replaces:
+				if second.Title == "" && second.FinalURL == final.FinalURL {
+					// A driver need not report one. The plain fetch of the same page has it.
+					second.Title = final.Title
+				}
 				final, finalErr, finalDriver = second, nil, drv
 			}
 			if note != "" {

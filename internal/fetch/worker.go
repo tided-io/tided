@@ -86,6 +86,7 @@ type WorkerFile struct {
 type WorkerResponse struct {
 	Files           []WorkerFile   `json:"files,omitempty"`
 	FinalURL        string         `json:"final_url,omitempty"`
+	Title           string         `json:"title,omitempty"` // what an HTML page calls itself, on one line
 	ContentType     string         `json:"content_type,omitempty"`
 	RawBytes        int            `json:"raw_bytes,omitempty"`
 	NotModified     bool           `json:"not_modified,omitempty"`
@@ -398,6 +399,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 			LastModified: lastModified,
 			Outcome:      OutcomeFetched,
 			Status:       httpStatus,
+			Title:        pageTitle(ct, body),
 			Signals:      observe(body, ct),
 		}
 	}
@@ -472,6 +474,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		ETag:         etag,
 		LastModified: lastModified,
 		Status:       httpStatus,
+		Title:        pageTitle(ct, body),
 		Signals:      observe(body, ct),
 	}
 	assess(&resp, req.Shape, useRender, len(bytes.TrimSpace(content)))
@@ -537,6 +540,7 @@ func holdDriverResponse(req WorkerRequest, resp WorkerResponse, err error) (Work
 	if resp.RetryAfterS > maxRetryAfterS {
 		resp.RetryAfterS = maxRetryAfterS
 	}
+	resp.Title = cleanTitle(resp.Title)
 	if err != nil {
 		return resp, err
 	}
@@ -622,6 +626,7 @@ func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, pr
 	// A replaced worker speaks the built-in worker's contract and may report a check it skipped
 	// itself (a redirect to an opted-out host). Its mark is kept, the keeper's mark is added, and
 	// any other value is dropped.
+	resp.Title = cleanTitle(resp.Title)
 	if check.Policy != "" || resp.RobotsPolicy != RobotsPolicyOptOut {
 		resp.RobotsPolicy = check.Policy
 	}

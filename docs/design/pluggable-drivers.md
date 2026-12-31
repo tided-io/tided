@@ -83,6 +83,7 @@ single-document HTTP validators):
   ],
   "final_url": "https://example.org/docs/index.html",
   "content_type": "text/plain",
+  "title": "Reference",
   "raw_bytes": 14208,
   "not_modified": false,
   "etag": "\"v1\"",
@@ -104,6 +105,8 @@ single-document HTTP validators):
   saw one: the keeper then classifies the failure exactly (a `404` is `not_found` and is never
   retried along `fallback_drivers`). A failure with error text alone is read as
   `failed_retryable` / `unclassified`.
+- `title` is what an HTML page calls itself, and is optional. The keeper puts it on one line and cuts
+  it at 300 characters. A driver that sends none leaves it empty; it is never a reason to fail.
 - `robots_policy`, `robots` and `crawl_delay_ms` are keeper facts. The keeper replaces whatever a
   driver put in them.
 - `robots_policy` is set by the keeper, never by a driver: `"operator_opt_out"` when the operator's

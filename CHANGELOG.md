@@ -5,6 +5,9 @@ This repository follows Conventional Commits and authoritative milestone trackin
 
 ## [Unreleased]
 
+### Added
+- **The title of a page comes with the page:** a plain fetch leaves the title out of the text of a page, so an agent that wanted both had to fetch the page twice. A fetch reports it now: in the field `title` of `tided fetch -json`, on stderr without `-json`, and as the first line of what `tided_fetch` returns, for a repeat call from the store too. A kept page's text stays as it is (`docs/design/typed-fetch-results.md` §3.1).
+
 ### Changed
 - **The built-in browser loads no images, media or fonts for the text of a page:** it asked the site for each of them to read the words beside them. A screenshot has them as before. A script that writes a part of the text once an image has loaded, or has failed to load, does not write it any more ([limitations](docs/user/limitations.md)).
 - **A rendered page and its screenshot come from one visit:** `render = true` with `tools = ["screenshot"]` opened the page in the browser twice. The text and the picture are of the same page now, and the site is asked once (`docs/design/m2-fetch-isolation.md` §4).

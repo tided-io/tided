@@ -177,6 +177,7 @@ f = meta["fetch"]
 assert (f["outcome"], f["status"], f["next"], f["cached"]) == ("fetched", 200, "done", False), f
 assert f["fetches_today"] == 1 and meta["framing"] == "delimited", meta
 assert "Kept paragraph of page text" in blocks[0] and '<tided-data id="' in blocks[0], blocks[0][:200]
+assert ">\ntitle: Fixture\n\n" in blocks[0], blocks[0][:200]
 assert count("/page") == 1 and count("/robots.txt") == 1
 
 # A second call is answered from the store: no request, no fetch counted.

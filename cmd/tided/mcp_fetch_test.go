@@ -531,6 +531,30 @@ func TestMCPFetchRefusesWhenTheDayCountCannotBeRead(t *testing.T) {
 	}
 }
 
+// An agent asks for a page once and has its title and its text, from the store as well.
+func TestMCPFetchPutsTheTitleAboveTheText(t *testing.T) {
+	r := newFetchRig(t, mcpFetchConfig{})
+	r.answer = func(req fetch.WorkerRequest) (fetchResult, error) {
+		res := pageResult("# Ferries\n")
+		if strings.HasSuffix(req.Source, "/titled") {
+			res.Title = "Harbour notes"
+		}
+		return res, nil
+	}
+	for url, want := range map[string]string{
+		"https://example.org/titled": "title: Harbour notes\n\n# Ferries\n",
+		"https://example.org/plain":  "# Ferries\n",
+	} {
+		for _, cached := range []bool{false, true} {
+			got := r.call(url)
+			text, _, _, err := store.ReadVersion(got.Project, got.Module, 1, store.Path)
+			if err != nil || got.Facts.Cached != cached || string(text) != want {
+				t.Errorf("%s, cached %v: %q, cached %v, %v; want %q", url, cached, text, got.Facts.Cached, err, want)
+			}
+		}
+	}
+}
+
 // A host list that is given and empty is a mistake to report, such as a variable that was not
 // set: the server does not start with the tool held to no host.
 func TestMCPFetchRefusesAnEmptyHostList(t *testing.T) {

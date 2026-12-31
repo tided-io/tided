@@ -346,7 +346,7 @@ func (f *mcpFetcher) storePage(name, norm string, resp fetch.WorkerResponse) err
 			srcAsOf = parsed.UTC()
 		}
 	}
-	if _, err := store.PutFilesWithMeta(store.ScratchProject, name, resp.ToStoreFiles(), store.PutMeta{
+	if _, err := store.PutFilesWithMeta(store.ScratchProject, name, titled(resp.ToStoreFiles(), resp.Title), store.PutMeta{
 		ETag:            resp.ETag,
 		LastModified:    resp.LastModified,
 		SourceAsOf:      srcAsOf,
@@ -357,6 +357,20 @@ func (f *mcpFetcher) storePage(name, norm string, resp fetch.WorkerResponse) err
 	}
 	f.prune(name)
 	return nil
+}
+
+// titled puts the title of a page above its text. An agent then has both from the one fetch, from
+// a stored copy too, inside the fence that holds everything a page wrote.
+func titled(files []store.File, title string) []store.File {
+	if title == "" {
+		return files
+	}
+	for i, f := range files {
+		if f.Path == store.Path {
+			files[i].Content = append([]byte("title: "+title+"\n\n"), f.Content...)
+		}
+	}
+	return files
 }
 
 // prune removes the least recently fetched pages beyond -fetch-keep. The page just stored and

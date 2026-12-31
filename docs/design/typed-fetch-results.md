@@ -42,7 +42,7 @@ Non-goals:
 
 ### 3.1 Wire fields
 
-`WorkerResponse` gains six optional fields:
+`WorkerResponse` gains seven optional fields:
 
 | Field | Meaning |
 |---|---|
@@ -52,13 +52,26 @@ Non-goals:
 | `retry_after_s` | seconds from a `Retry-After` header on `429` or `503`, at most one day |
 | `signals` | counts the worker took from the response (§3.4) |
 | `crawl_delay_ms` | the `robots.txt` `Crawl-delay` in force for the source origin, when there is one |
+| `title` | the text of the page's first `<title>`, on one line; one longer than 300 characters is cut there and ends in `…`. Empty when the page has none or is no HTML, and when the built-in browser took a picture alone (`capture = "screenshot"`) |
+
+The text TIDED makes of a page leaves its title out (`shape = "page"` strips the `<head>`), so a
+reader who wanted it had to fetch the page once more. The drivers `cdp` and `playwright` put it above
+their text as well. It is a field of its own because a title often changes
+while the page does not (a count of messages, a clock), and in the text it would make a new version
+of a kept page each time. The `<title>` of a drawing (`<svg>`) or of a `<template>` names something
+else and is passed over.
 
 The built-in worker always sets `outcome`. An external driver may set `outcome`, `status`, `reason`,
-`retry_after_s` and `signals`. A driver that reports a failure without an `outcome` from the closed
+`retry_after_s`, `signals` and `title`. A driver that reports a failure without an `outcome` from the closed
 set is classified by its `status` when it sends one (a `404` is `not_found`), and is otherwise
 `failed_retryable` with `reason = "unclassified"`: error text alone never promotes a failure to
 permanent. `robots_policy`, `robots` and `crawl_delay_ms` are keeper facts; the keeper replaces
 whatever a driver put in them (DR-011).
+
+Under `-auto` a browser driver that reports no title leaves the one the plain fetch read in place,
+when both ended at the same address.
+Without `-json`, `tided fetch` writes the title to stderr (`fetch: title=...`), and stdout holds the
+page text alone.
 
 On the keeper side a failed response becomes a `*fetch.FetchError` carrying the same fields, so
 callers use `errors.As` and never parse the message. The message text is unchanged.

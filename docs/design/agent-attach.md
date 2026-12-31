@@ -177,7 +177,9 @@ a server asked to contain the tool never starts with no list.
   | `hops` | under the `-auto` flow, each step with its `driver`, `outcome`, `reason`, `status` |
 
   Without a stored copy Block 1 is the `fetch` object alone, with `schema` and `framing`.
-- Block 2, the page text inside `<tided-data id="...">`, sliced by `start` and `max_bytes` and
+- Block 2, the page text inside `<tided-data id="...">`, under a first line `title: ...` when the
+  page has a title. Both are stored together, so a repeat call and a continued read find them
+  too. The text is sliced by `start` and `max_bytes` and
   charged to the harness's read budget like any `tided_read`. The envelope's `truncated` is true
   for any slice that is not the whole text; `fetch.more` says whether text follows this slice.
 - Block 3, when there is something to report: the final URL after a redirect and the feeds and
