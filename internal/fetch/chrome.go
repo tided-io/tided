@@ -32,11 +32,15 @@ const (
 // How long the built-in browser waits for a page. Variables, so that the tests need not wait.
 var (
 	// chromeLoadTime is how long a page may take to load. One file that never comes holds its load
-	// event back for good, so a page that is parsed by then is read without it.
+	// event back for good, so a page that is parsed by then is read without it. An address the page
+	// goes on to has as long to answer.
 	chromeLoadTime = 30 * time.Second
 	// chromeHoldTime is how long a loaded page is waited for while answers are on their way to it,
 	// unless its render_wait is longer. A live feed or a chat box always has one on its way.
 	chromeHoldTime = 10 * time.Second
+	// chromeReadTime is what is kept back of a fetch's time for reading the page, whatever is still
+	// waited for then. Where little time is left it is a quarter of that.
+	chromeReadTime = 3 * time.Second
 )
 
 // chrome is a Chrome that was started for one fetch, with the page it holds. TIDED speaks the
@@ -53,6 +57,7 @@ type chrome struct {
 	says     chan devtoolsMessage // what Chrome says; closed when no more of it is read
 	ended    error                // why that is so
 	calls    int                  // the id of the last command
+	end      time.Time            // when the time for the fetch is over, if it ever is
 	session  string               // the page's session; empty for a command to the browser itself
 	textOnly bool                 // the page is read for its text, without images, media and fonts
 
@@ -60,6 +65,7 @@ type chrome struct {
 	top       string                  // the id of the page's top frame
 	frames    map[string]*frameVisits // by frame id
 	documents int                     // how many documents the top frame has shown
+	moving    bool                    // it is on its way to another one
 	parsed    bool                    // the last of them is read in to its end
 	loaded    bool                    // it fired its load event
 	waited    bool                    // the time given to it has passed
@@ -140,6 +146,7 @@ func startChrome(ctx context.Context, bin, profileDir string, longest int, more 
 		return nil, err
 	}
 	b := newChrome(to, from, longest)
+	b.end, _ = ctx.Deadline()
 	b.cmd = chromeCommand(ctx, bin, profileDir, more...)
 	b.stderr = &limitedBuffer{max: 4 << 10}
 	b.cmd.Stderr = b.stderr
@@ -239,33 +246,61 @@ func (b *chrome) next() (devtoolsMessage, error) {
 }
 
 // call gives Chrome a command and waits for the answer. What happens on the page meanwhile is
-// attended to.
+// attended to. Chrome gives no answer while the page is on its way to another one, so that way ends
+// after chromeLoadTime.
 func (b *chrome) call(method string, params, result any) error {
 	id, err := b.send(method, params)
 	if err != nil {
 		return err
 	}
-	for m := range b.says {
-		if m.ID != id {
-			if err := b.event(m); err != nil {
-				return err
+	late := time.NewTimer(b.within(chromeLoadTime))
+	defer late.Stop()
+	for {
+		select {
+		case m, more := <-b.says:
+			switch {
+			case !more:
+				return b.ended
+			case m.ID != id:
+				if err := b.event(m); err != nil {
+					return err
+				}
+			case m.Error != nil:
+				return fmt.Errorf("%s: %s", method, m.Error.Message)
+			case result == nil:
+				return nil
+			default:
+				return json.Unmarshal(m.Result, result)
 			}
-			continue
+		case <-late.C:
+			if b.moving && b.documents > 0 { // the first one is waited for
+				if err := b.stay(); err != nil {
+					return err
+				}
+			}
 		}
-		if m.Error != nil {
-			return fmt.Errorf("%s: %s", method, m.Error.Message)
-		}
-		if result == nil {
-			return nil
-		}
-		return json.Unmarshal(m.Result, result)
 	}
-	return b.ended
+}
+
+// stay has a page that is on its way to another one stay where it is.
+func (b *chrome) stay() error {
+	b.moving = false
+	_, err := b.send("Page.stopLoading", nil)
+	return err
+}
+
+// within cuts a wait short so that there is time left to read the page.
+func (b *chrome) within(limit time.Duration) time.Duration {
+	if b.end.IsZero() {
+		return limit
+	}
+	left := time.Until(b.end)
+	return min(limit, left-min(chromeReadTime, left/4))
 }
 
 // until attends to the page until done says so. It is errPageLate when that takes longer than limit.
 func (b *chrome) until(limit time.Duration, done func() bool) error {
-	late := time.NewTimer(limit)
+	late := time.NewTimer(b.within(limit))
 	defer late.Stop()
 	for !done() {
 		select {
@@ -303,7 +338,7 @@ func (b *chrome) event(m devtoolsMessage) error {
 		b.visits(p.Frame.ID).arrived()
 		if p.Frame.ID == b.top {
 			b.documents++
-			b.parsed, b.loaded, b.waited = false, false, false
+			b.parsed, b.loaded, b.waited, b.moving = false, false, false, false
 			b.lost = p.Frame.Unreachable
 		}
 	case "Page.domContentEventFired":
@@ -319,7 +354,9 @@ func (b *chrome) event(m devtoolsMessage) error {
 		if err := json.Unmarshal(m.Params, &p); err != nil {
 			return err
 		}
-		b.loaded = b.loaded || p.Frame == b.top && b.documents > 0
+		if p.Frame == b.top {
+			b.loaded, b.moving = true, false
+		}
 	case "Emulation.virtualTimeBudgetExpired":
 		b.waited = true
 	case "Page.javascriptDialogOpening":
@@ -394,6 +431,8 @@ func (b *chrome) request(params json.RawMessage) error {
 			// The frame stays on the document it shows. Every other reason puts an error page there.
 			refused = "Aborted"
 			b.strayed = b.strayed || top
+		} else if top {
+			b.moving = true
 		}
 	case "Image", "Media", "Font":
 		if b.textOnly || b.asked >= maxRequests {
@@ -466,9 +505,10 @@ func (b *chrome) open(address string) error {
 }
 
 // settled runs read on the page as --dump-dom does: after its load event and waitMS of its own
-// time, which stands still while the page waits for an answer. A page that has moved on by then is
-// waited for anew. --dump-dom waits for each answer however long it takes; here a page is read as it
-// stands when chromeLoadTime or chromeHoldTime is over.
+// time, which stands still while the page waits for an answer. A page that has moved on by then, or
+// is on its way, is waited for anew. --dump-dom waits for each answer however long it takes; here a
+// page is read as it stands when chromeLoadTime or chromeHoldTime is over, or the time for the fetch
+// nearly is.
 //
 // Where a page sent its frame to an address that brings no page, Chrome shows one of its own that
 // says so. That is not the site's, and read is not run on it.
@@ -482,11 +522,19 @@ func (b *chrome) settled(waitMS int, read func() error) error {
 		return look()
 	}
 	for {
-		late := b.until(chromeLoadTime, func() bool { return b.loaded })
+		shown := b.documents
+		late := b.until(chromeLoadTime, func() bool { return b.documents != shown || b.loaded && !b.moving })
+		if b.documents != shown {
+			continue // the next page has a time of its own
+		}
 		if late != nil && (!b.parsed || !errors.Is(late, errPageLate)) {
 			return late
 		}
-		shown := b.documents
+		if b.moving {
+			if err := b.stay(); err != nil {
+				return err
+			}
+		}
 		if late == nil { // else its own time went by as well
 			if err := b.call("Emulation.setVirtualTimePolicy", map[string]any{
 				"policy":                            "pauseIfNetworkFetchesPending",
@@ -497,13 +545,13 @@ func (b *chrome) settled(waitMS int, read func() error) error {
 			}
 			if b.documents == shown {
 				b.waited = false // the word on an earlier document can still have been on its way
-				err := b.until(hold, func() bool { return b.waited || b.documents != shown })
+				err := b.until(hold, func() bool { return b.waited || b.moving || b.documents != shown })
 				if err != nil && !errors.Is(err, errPageLate) {
 					return err
 				}
 			}
 		}
-		if b.documents == shown {
+		if b.documents == shown && !b.moving {
 			b.waited = true
 			if err := read(); b.documents == shown {
 				return err
