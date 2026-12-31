@@ -44,16 +44,17 @@ var (
 // text after another, each ended by a zero byte. It takes the steps Chrome's own --dump-dom and
 // --screenshot take, and one they do not: each request of the page is held until it is counted.
 type chrome struct {
-	cmd     *exec.Cmd
-	stderr  *limitedBuffer
-	to      io.WriteCloser
-	from    io.ReadCloser
-	in      *bufio.Reader        // reads from
-	longest int                  // bytes in the longest message that is read
-	says    chan devtoolsMessage // what Chrome says; closed when no more of it is read
-	ended   error                // why that is so
-	calls   int                  // the id of the last command
-	session string               // the page's session; empty for a command to the browser itself
+	cmd      *exec.Cmd
+	stderr   *limitedBuffer
+	to       io.WriteCloser
+	from     io.ReadCloser
+	in       *bufio.Reader        // reads from
+	longest  int                  // bytes in the longest message that is read
+	says     chan devtoolsMessage // what Chrome says; closed when no more of it is read
+	ended    error                // why that is so
+	calls    int                  // the id of the last command
+	session  string               // the page's session; empty for a command to the browser itself
+	textOnly bool                 // the page is read for its text, without images, media and fonts
 
 	asked     int                     // how many things the page has asked the web for
 	top       string                  // the id of the page's top frame
@@ -388,6 +389,10 @@ func (b *chrome) request(params json.RawMessage) error {
 			// The frame stays on the document it shows. Every other reason puts an error page there.
 			refused = "Aborted"
 			b.strayed = b.strayed || top
+		}
+	case "Image", "Media", "Font":
+		if b.textOnly || b.asked >= maxRequests {
+			refused = "BlockedByClient"
 		}
 	default:
 		if b.asked >= maxRequests {

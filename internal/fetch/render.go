@@ -154,8 +154,8 @@ func (c *Client) FetchScreenshot(ctx context.Context, rawURL string, maxBytes in
 
 // inBrowser opens rawURL in a Chrome of its own, after the checks a fetch makes before it asks a
 // site for anything, and runs read on the page when it has settled. The page is shown in a window of
-// the size viewport, when there is one. It returns the address it opened. A page over the limit is
-// errMessageTooLong; every other failure of the browser is typed.
+// the size viewport, or, without one, loaded for its text alone. It returns the address it opened.
+// A page over the limit is errMessageTooLong; every other failure of the browser is typed.
 func (c *Client) inBrowser(ctx context.Context, rawURL string, maxBytes int, browserPath string, waitMS int, viewport string, read func(*chrome) error) (string, error) {
 	if waitMS <= 0 {
 		waitMS = DefaultRenderWaitMS
@@ -193,15 +193,17 @@ func (c *Client) inBrowser(ctx context.Context, rawURL string, maxBytes int, bro
 	rctx, cancel := context.WithTimeout(ctx, 45*time.Second+time.Duration(waitMS)*time.Millisecond)
 	defer cancel()
 
-	var more []string
-	if viewport != "" {
-		more = append(more, "--window-size="+viewport)
+	show := "--window-size=" + viewport
+	if viewport == "" {
+		// An image that is refused can have its page ask for it again. This way none is asked for.
+		show = "--blink-settings=imagesEnabled=false"
 	}
 	// JSON writes a character in up to six bytes, and other words stand around the page.
-	b, err := startChrome(rctx, bin, profileDir, 6*maxBytes+(1<<20), more...)
+	b, err := startChrome(rctx, bin, profileDir, 6*maxBytes+(1<<20), show)
 	if err != nil {
 		return "", fmt.Errorf("render start: %w", err)
 	}
+	b.textOnly = viewport == ""
 	if err = b.open(u.String()); err == nil {
 		err = b.settled(waitMS, func() error { return read(b) })
 	}

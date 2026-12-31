@@ -80,6 +80,9 @@ var standInSites = map[string]func(n int, address string) standInPage{
 	},
 	"redirects to itself": func(_ int, address string) standInPage { return standInPage{redirect: address} },
 	"opens a dialog":      func(int, string) standInPage { return standInPage{html: "<p>the page</p>", dialog: true} },
+	"asks for files": func(int, string) standInPage {
+		return standInPage{html: "<p>the page</p>", files: []string{"Script", "Image", "Media", "Font", "Fetch"}}
+	},
 	"asks for data without end": func(int, string) standInPage {
 		return standInPage{html: "<p>the page</p>", files: []string{"XHR"}, greedy: true}
 	},
@@ -380,6 +383,42 @@ func TestBuiltInBrowserReadsAPageThatIsWaitingForMore(t *testing.T) {
 		if err != nil || string(html) != "<p>the page</p>" {
 			t.Errorf("a page that %s: read %q, %v", site, html, err)
 		}
+	}
+}
+
+// A reader of the text needs no images, films and fonts, and each is one more request to the site.
+func TestBuiltInBrowserLoadsPicturesOnlyForAPicture(t *testing.T) {
+	const off = "--blink-settings=imagesEnabled=false"
+	files := func(lines []string) (got []string) {
+		for _, line := range lines {
+			if strings.HasPrefix(line, "file ") || strings.HasPrefix(line, "no ") {
+				got = append(got, line)
+			}
+		}
+		return got
+	}
+	c, log := standInChrome(t, "asks for files")
+	if _, _, _, err := c.FetchRendered(context.Background(), standInAddress, 64<<10, ""); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"file Script", "no Image BlockedByClient", "no Media BlockedByClient", "no Font BlockedByClient", "file Fetch"}
+	if got := files(log()); !reflect.DeepEqual(got, want) {
+		t.Errorf("for the text: %q, want %q", got, want)
+	}
+	if !strings.Contains(log()[0], off) {
+		t.Errorf("for the text Chrome is started without %s: %q", off, log()[0])
+	}
+
+	c, log = standInChrome(t, "asks for files")
+	if _, _, err := c.FetchScreenshot(context.Background(), standInAddress, 64<<10, "", 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"file Script", "file Image", "file Media", "file Font", "file Fetch"}
+	if got := files(log()); !reflect.DeepEqual(got, want) {
+		t.Errorf("for a picture: %q, want %q", got, want)
+	}
+	if strings.Contains(log()[0], off) {
+		t.Errorf("for a picture Chrome is started without images: %q", log()[0])
 	}
 }
 

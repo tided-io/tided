@@ -59,6 +59,9 @@ unfinished phase item so readers can judge what works today versus what remains 
   element. Its `final_url` is the address it was asked for, also when a script on the page moved the
   reader on. Chrome makes a few small requests to Google of its own when it starts, such as one for
   the time. TIDED switches Chrome's updates off for a render and leaves these.
+- **The built-in browser loads no images, media or fonts for the text of a page.** A script that
+  writes a part of the text when an image has loaded, or has failed to load, does not write it. A
+  screenshot has them.
 - **The built-in browser follows a page so far and no further.** It loads six documents at most, and
   the same address twice at most (what a redirect leads to and a form the page posts are held to the
   six alone). It asks for 500 things, and waits 30 s for the page to load and then 10 s (or
