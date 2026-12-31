@@ -34,12 +34,17 @@ type standInPage struct {
 	goes     string // where the page sends the frame once it has loaded, "" to stay
 	posts    bool   // it goes there by posting a form
 	early    bool   // it goes there while it is still being read in: Chrome then reports no load event
+	asRead   bool   // it goes there when it is read
+	late     bool   // its answer comes when the page before it is read
 	dialog   bool   // it opens a dialog, and stands still until it is answered
 	lost     bool   // the address brings nothing, and Chrome shows a page of its own that says so
+	download bool   // the address brings a file, and Chrome shows nothing
 
-	files   []string // what it asks for once it has loaded, by Chrome's name for the kind of file
-	greedy  bool     // it asks for the last of them again and again, until it is refused
-	waitFor string   // what never comes: "parsing", "loading" or "an answer"
+	files   []string      // what it asks for once it has loaded, by Chrome's name for the kind of file
+	greedy  bool          // it asks for the last of them again and again, until it is refused
+	waitFor string        // what does not come: "parsing", "loading" or "an answer"
+	after   time.Duration // the answer does come then, or, when it waits for nothing, its load event
+	before  string        // what the page says until that comes
 }
 
 const standInAddress = "https://example.invalid/app"
@@ -79,14 +84,47 @@ var standInSites = map[string]func(n int, address string) standInPage{
 		}
 		return standInPage{html: fmt.Sprintf("<p>load %d</p>", n), goes: standInAddress}
 	},
+	"is sent back by a redirect after two loads": func(n int, _ string) standInPage {
+		switch n {
+		case 1:
+			return standInPage{html: "<p>wait</p>", goes: standInAddress}
+		case 2:
+			return standInPage{html: "<p>agree</p>", goes: standInAddress + "/agree"}
+		case 3:
+			return standInPage{redirect: standInAddress}
+		}
+		return standInPage{html: "<p>the page</p>"}
+	},
 	"goes on to an address without a page": func(n int, _ string) standInPage {
 		if n == 1 {
 			return standInPage{html: "<p>one moment</p>", goes: standInAddress + "/gone"}
 		}
 		return standInPage{html: "<p>This site cannot be reached</p>", lost: true}
 	},
-	"redirects to itself": func(_ int, address string) standInPage { return standInPage{redirect: address} },
-	"opens a dialog":      func(int, string) standInPage { return standInPage{html: "<p>the page</p>", dialog: true} },
+	"goes on as it is read, and then goes on at once": func(n int, _ string) standInPage {
+		if n < 3 {
+			return standInPage{html: "<p>one moment</p>", goes: fmt.Sprintf("%s?%d", standInAddress, n), late: n == 2, early: n == 2}
+		}
+		return standInPage{html: "<p>the page</p>", before: "<p>loading</p>", after: 50 * time.Millisecond}
+	},
+	"goes on as it is read, and never loads all its files": func(n int, _ string) standInPage {
+		if n == 1 {
+			return standInPage{html: "<p>one moment</p>", goes: standInAddress + "?1", early: true, waitFor: "loading"}
+		}
+		return standInPage{html: "<p>the page</p>", before: "<p>loading</p>", after: 50 * time.Millisecond, late: true}
+	},
+	"goes on because it is read": func(n int, address string) standInPage {
+		return standInPage{html: fmt.Sprintf("<p>load %d</p>", n), goes: address, asRead: true}
+	},
+	"goes on to a page that is never read in to its end": func(n int, _ string) standInPage {
+		if n == 1 {
+			return standInPage{html: "<p>one moment</p>", goes: standInAddress + "?1"}
+		}
+		return standInPage{html: "<p>a part</p>", waitFor: "parsing"}
+	},
+	"is a file to download": func(int, string) standInPage { return standInPage{download: true} },
+	"redirects to itself":   func(_ int, address string) standInPage { return standInPage{redirect: address} },
+	"opens a dialog":        func(int, string) standInPage { return standInPage{html: "<p>the page</p>", dialog: true} },
 	"asks for files": func(int, string) standInPage {
 		return standInPage{html: "<p>the page</p>", files: []string{"Script", "Image", "Media", "Font", "Fetch"}}
 	},
@@ -96,7 +134,10 @@ var standInSites = map[string]func(n int, address string) standInPage{
 	"is never read in to its end": func(int, string) standInPage { return standInPage{html: "<p>a part</p>", waitFor: "parsing"} },
 	"never loads all its files":   func(int, string) standInPage { return standInPage{html: "<p>the page</p>", waitFor: "loading"} },
 	"has a live feed":             func(int, string) standInPage { return standInPage{html: "<p>the page</p>", waitFor: "an answer"} },
-	"is longer than asked":        func(int, string) standInPage { return standInPage{html: strings.Repeat("long ", 20<<10)} },
+	"gets its text late": func(int, string) standInPage {
+		return standInPage{html: "<p>the page</p>", before: "<p>loading</p>", waitFor: "an answer", after: time.Second}
+	},
+	"is longer than asked": func(int, string) standInPage { return standInPage{html: strings.Repeat("long ", 20<<10)} },
 }
 
 // serveAsChrome is the main function of the fake Chrome.
@@ -113,7 +154,17 @@ func serveAsChrome(name string) int {
 	case "says nothing":
 		time.Sleep(time.Minute)
 	}
-	site, in, out := standInSites[name], bufio.NewReader(os.NewFile(3, "in")), os.NewFile(4, "out")
+	site, out, commands := standInSites[name], os.NewFile(4, "out"), make(chan []byte)
+	go func() {
+		defer close(commands)
+		for in := bufio.NewReader(os.NewFile(3, "in")); ; {
+			text, err := in.ReadBytes(0)
+			if err != nil {
+				return
+			}
+			commands <- text
+		}
+	}()
 	say := func(m map[string]any) {
 		text, _ := json.Marshal(m)
 		_, _ = out.Write(append(text, 0))
@@ -122,11 +173,16 @@ func serveAsChrome(name string) int {
 		say(map[string]any{"method": method, "params": params, "sessionId": "session"})
 	}
 	var (
-		n         int         // documents asked for
-		now, next standInPage // the page that is there, and the one that is being answered
-		navigate  float64     // the command that is answered when a document is there
-		held      string      // the address a document is asked for at, while that is held
+		n         int              // documents asked for
+		now, next standInPage      // the page that is there, and the one that is being answered
+		navigate  float64          // the command that is answered when a document is there
+		read      float64          // the command to read a page that asks for a document first
+		held      string           // the address a document is asked for at, while that is held
+		comes     <-chan time.Time // when what the page waits for comes
 	)
+	said := func(html string) map[string]any {
+		return map[string]any{"result": map[string]any{"type": "string", "value": html}}
+	}
 	// ask holds a request for a document, as Fetch.enable has it.
 	ask := func(address, after string, posts bool) {
 		method := "GET"
@@ -145,17 +201,62 @@ func serveAsChrome(name string) int {
 		case len(now.files) > 0:
 			event("Fetch.requestPaused", map[string]any{"requestId": "file", "frameId": "top", "resourceType": now.files[0], "request": map[string]any{"url": standInAddress + "/file", "method": "GET"}})
 		case now.waitFor == "an answer":
-		case now.goes == "":
+			if now.after > 0 {
+				comes = time.After(now.after)
+			}
+		case now.goes == "" || now.asRead:
 			event("Emulation.virtualTimeBudgetExpired", map[string]any{})
 		default:
 			held = now.goes
 			ask(held, "", now.posts)
 		}
 	}
+	// show puts the document that was answered in the frame.
+	show := func() {
+		now, comes = next, nil
+		frame := map[string]any{"id": "top", "url": held}
+		if now.lost {
+			frame = map[string]any{"id": "top", "url": "chrome-error://chromewebdata/", "unreachableUrl": held}
+		}
+		event("Page.frameNavigated", map[string]any{"frame": frame})
+		event("Page.frameStoppedLoading", map[string]any{"frameId": "a frame in it"})
+		if navigate != 0 {
+			say(map[string]any{"id": navigate, "result": map[string]any{"frameId": "top"}, "sessionId": "session"})
+			navigate = 0
+		}
+		if now.dialog {
+			event("Page.javascriptDialogOpening", map[string]any{"message": "hello"})
+			return
+		}
+		if now.waitFor != "parsing" && (!now.early || now.waitFor == "loading") {
+			event("Page.domContentEventFired", map[string]any{})
+		}
+		switch {
+		case now.early:
+			held = now.goes
+			ask(held, "", false)
+		case now.waitFor == "parsing" || now.waitFor == "loading":
+		case now.after > 0 && now.waitFor == "":
+			comes = time.After(now.after)
+		default:
+			event("Page.loadEventFired", map[string]any{})
+		}
+	}
 	for {
-		text, err := in.ReadBytes(0)
-		if err != nil {
-			return 0
+		var text []byte
+		select {
+		case <-comes:
+			comes, now.before = nil, ""
+			if now.waitFor == "an answer" {
+				event("Emulation.virtualTimeBudgetExpired", map[string]any{})
+			} else {
+				event("Page.loadEventFired", map[string]any{})
+			}
+			continue
+		case text = <-commands:
+			if text == nil {
+				return 0
+			}
 		}
 		var c struct {
 			ID     float64        `json:"id"`
@@ -167,6 +268,9 @@ func serveAsChrome(name string) int {
 		}
 		answer := func(result any) { say(map[string]any{"id": c.ID, "result": result, "sessionId": "session"}) }
 		switch c.Method {
+		case "Browser.setDownloadBehavior":
+			answer(map[string]any{})
+			fmt.Fprintf(log, "downloads: %s\n", c.Params["behavior"])
 		case "Target.createTarget":
 			answer(map[string]any{"targetId": "top"})
 		case "Target.attachToTarget":
@@ -202,28 +306,16 @@ func serveAsChrome(name string) int {
 				ask(held, "document", false)
 				continue
 			}
-			now = next
-			frame := map[string]any{"id": "top", "url": held}
-			if now.lost {
-				frame = map[string]any{"id": "top", "url": "chrome-error://chromewebdata/", "unreachableUrl": held}
+			if next.download {
+				say(map[string]any{"id": navigate, "result": map[string]any{"frameId": "top", "errorText": "net::ERR_ABORTED", "isDownload": true}, "sessionId": "session"})
+				continue
 			}
-			event("Page.frameNavigated", map[string]any{"frame": frame})
-			if navigate != 0 {
-				say(map[string]any{"id": navigate, "result": map[string]any{"frameId": "top"}, "sessionId": "session"})
-				navigate = 0
+			if !next.late {
+				show()
 			}
-			switch {
-			case now.dialog:
-				event("Page.javascriptDialogOpening", map[string]any{"message": "hello"})
-			case now.early:
-				held = now.goes
-				ask(held, "", false)
-			case now.waitFor == "parsing":
-			case now.waitFor == "loading":
-				event("Page.domContentEventFired", map[string]any{})
-			default:
-				event("Page.domContentEventFired", map[string]any{})
-				event("Page.loadEventFired", map[string]any{})
+			if read != 0 {
+				say(map[string]any{"id": read, "result": said(now.html), "sessionId": "session"})
+				read = 0
 			}
 		case "Fetch.failRequest":
 			answer(map[string]any{})
@@ -237,6 +329,9 @@ func serveAsChrome(name string) int {
 			switch {
 			case navigate != 0:
 				say(map[string]any{"id": navigate, "result": map[string]any{"frameId": "top", "errorText": "net::ERR_ABORTED"}, "sessionId": "session"})
+			case read != 0:
+				say(map[string]any{"id": read, "result": said(now.html), "sessionId": "session"})
+				read = 0
 			case now.early:
 				event("Page.frameStoppedLoading", map[string]any{"frameId": "top"})
 				now.goes = ""
@@ -250,7 +345,19 @@ func serveAsChrome(name string) int {
 			answer(map[string]any{})
 			load()
 		case "Runtime.evaluate":
-			answer(map[string]any{"result": map[string]any{"type": "string", "value": now.html}})
+			if next.late {
+				next.late = false
+				show()
+			}
+			switch {
+			case now.asRead:
+				read, held = c.ID, now.goes
+				ask(held, "", false)
+			case now.before != "":
+				answer(said(now.before))
+			default:
+				answer(said(now.html))
+			}
 		case "Page.captureScreenshot":
 			answer(map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("picture of " + now.html))})
 		case "Browser.close":
@@ -299,6 +406,7 @@ func TestBuiltInBrowserFollowsAPageAFewTimes(t *testing.T) {
 		asked   []string
 		refused string // the address that is not asked for again
 		html    string // the page that is read
+		hurry   bool
 	}{
 		{site: "stays", asked: []string{a}, html: "<html><body><nav>menu</nav><main><h1>JS_HYDRATED_VALUE</h1></main></body></html>"},
 		{site: "sets a cookie and loads itself again", asked: []string{a, a}, html: "<p>the page</p>"},
@@ -308,10 +416,18 @@ func TestBuiltInBrowserFollowsAPageAFewTimes(t *testing.T) {
 		{site: "goes on to a new address without end", asked: []string{a, a + "?1", a + "?2", a + "?3", a + "?4", a + "?5"}, refused: a + "?6", html: "<p>load 6</p>"},
 		{site: "posts a form to itself without end", asked: []string{a, a, a, a, a, a}, refused: a, html: "<p>load 6</p>"},
 		{site: "comes back to itself over a redirect", asked: []string{a, a + "/there", a, a + "/there"}, refused: a, html: "<p>load 4</p>"},
+		{site: "is sent back by a redirect after two loads", asked: []string{a, a, a + "/agree", a}, html: "<p>the page</p>"},
 		{site: "opens a dialog", asked: []string{a}, html: "<p>the page</p>"},
+		// What it asked for before it was read is still followed, and what it asks for then is not.
+		{site: "goes on as it is read, and then goes on at once", asked: []string{a, a + "?1", a + "?2"}, html: "<p>the page</p>", hurry: true},
+		{site: "goes on as it is read, and never loads all its files", asked: []string{a, a + "?1"}, html: "<p>the page</p>", hurry: true},
+		{site: "goes on because it is read", asked: []string{a}, refused: a, html: "<p>load 1</p>"},
 	} {
 		t.Run(tc.site, func(t *testing.T) {
 			c, log := standInChrome(t, tc.site)
+			if tc.hurry {
+				hurry(t)
+			}
 			html, _, _, err := c.FetchRendered(context.Background(), a, 64<<10, "")
 			if err != nil {
 				t.Fatal(err)
@@ -323,6 +439,9 @@ func TestBuiltInBrowserFollowsAPageAFewTimes(t *testing.T) {
 			lines := log()
 			if !slices.Contains(lines, "holds everything") {
 				t.Error("Chrome is not told to hold what the page asks for")
+			}
+			if !slices.Contains(lines, "downloads: deny") {
+				t.Error("Chrome is not told to keep no file a page sends")
 			}
 			for _, line := range lines {
 				if address, ok := strings.CutPrefix(line, "asked "); ok {
@@ -354,13 +473,15 @@ func TestBuiltInBrowserSaysWhyItReadNoPage(t *testing.T) {
 		{"redirects to itself", OutcomeFailedPermanent, ReasonRedirectRefused, "redirect limit reached"},
 		{"is longer than asked", OutcomeFailedConfig, ReasonTooLarge, "exceeds bytes_per_fetch limit (65536 bytes)"},
 		{"goes on to an address without a page", OutcomeFailedRetryable, ReasonRenderFailed, standInAddress + "/gone brought no page"},
+		{"is a file to download", OutcomeFailedRetryable, ReasonRenderFailed, "the address is a download"},
 		{"cannot start", OutcomeFailedRetryable, ReasonRenderFailed, "no display"},
 		{"says nothing", OutcomeFailedRetryable, ReasonTimeout, "the page was not ready in time"},
 		{"is never read in to its end", OutcomeFailedRetryable, ReasonTimeout, "the page was not ready in time"},
+		{"goes on to a page that is never read in to its end", OutcomeFailedRetryable, ReasonTimeout, "the page was not ready in time"},
 	} {
 		t.Run(tc.site, func(t *testing.T) {
 			c, _ := standInChrome(t, tc.site)
-			if tc.site == "is never read in to its end" {
+			if strings.HasSuffix(tc.site, "is never read in to its end") {
 				hurry(t)
 			}
 			ctx := context.Background()
@@ -399,14 +520,24 @@ func hurry(t *testing.T) {
 }
 
 // A tracker that does not answer holds a page's load event back, and a live feed always has more to
-// come. Neither page used to be read at all: the fetch waited until its time was over.
+// come. Neither page used to be read at all: the fetch waited until its time was over. A wait that is
+// longer than the time for such answers takes its place.
 func TestBuiltInBrowserReadsAPageThatIsWaitingForMore(t *testing.T) {
-	for _, site := range []string{"never loads all its files", "has a live feed"} {
+	for _, tc := range []struct {
+		site   string
+		waitMS int
+		html   string
+	}{
+		{"never loads all its files", 50, "<p>the page</p>"},
+		{"has a live feed", 50, "<p>the page</p>"},
+		{"gets its text late", 50, "<p>loading</p>"},
+		{"gets its text late", 10000, "<p>the page</p>"},
+	} {
 		hurry(t)
-		c, _ := standInChrome(t, site)
-		html, _, _, err := c.FetchRenderedWithWait(context.Background(), standInAddress, 64<<10, "", 50)
-		if err != nil || string(html) != "<p>the page</p>" {
-			t.Errorf("a page that %s: read %q, %v", site, html, err)
+		c, _ := standInChrome(t, tc.site)
+		html, _, _, err := c.FetchRenderedWithWait(context.Background(), standInAddress, 64<<10, "", tc.waitMS)
+		if err != nil || string(html) != tc.html {
+			t.Errorf("a page that %s, with a wait of %d ms: read %q, %v, want %q", tc.site, tc.waitMS, html, err, tc.html)
 		}
 	}
 }
