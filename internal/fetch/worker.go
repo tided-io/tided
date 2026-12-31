@@ -264,11 +264,12 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 	}
 	useRender := req.Render || strings.EqualFold(strings.TrimSpace(req.Driver), "chrome")
 
+	vp := strings.TrimSpace(os.Getenv("TIDED_VIEWPORT"))
+	if vp == "" {
+		vp = DefaultScreenshotViewport
+	}
+
 	if captureMode == CaptureScreenshot {
-		vp := strings.TrimSpace(os.Getenv("TIDED_VIEWPORT"))
-		if vp == "" {
-			vp = DefaultScreenshotViewport
-		}
 		pngBytes, finalURL, err := c.FetchScreenshot(ctx, req.Source, maxBytes, req.BrowserPath, req.RenderWaitMS, vp)
 		if err != nil {
 			return failResponse(err)
@@ -308,7 +309,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 	needTrace := HasTool(tools, ToolRedirectTrace)
 	needShot := HasTool(tools, ToolScreenshot)
 
-	var body []byte
+	var body, shotBytes []byte
 	var ct, finalURL, etag, lastModified string
 	var httpStatus int
 	var trace *RedirectTrace
@@ -325,7 +326,12 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 				targetURL = trRes.FinalURL
 			}
 		}
-		body, ct, finalURL, err = c.FetchRenderedWithWait(ctx, targetURL, maxBytes, req.BrowserPath, req.RenderWaitMS)
+		if needShot {
+			ct = "text/html"
+			body, shotBytes, finalURL, err = c.FetchRenderedWithScreenshot(ctx, targetURL, maxBytes, req.BrowserPath, req.RenderWaitMS, vp)
+		} else {
+			body, ct, finalURL, err = c.FetchRenderedWithWait(ctx, targetURL, maxBytes, req.BrowserPath, req.RenderWaitMS)
+		}
 		if err != nil {
 			return failResponse(err)
 		}
@@ -359,12 +365,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		trace = res.RedirectTrace
 	}
 
-	var shotBytes []byte
-	if needShot {
-		vp := strings.TrimSpace(os.Getenv("TIDED_VIEWPORT"))
-		if vp == "" {
-			vp = DefaultScreenshotViewport
-		}
+	if needShot && !useRender {
 		shotBytes, _, err = c.FetchScreenshot(ctx, finalURL, maxBytes, req.BrowserPath, req.RenderWaitMS, vp)
 		if err != nil {
 			return failResponse(err)

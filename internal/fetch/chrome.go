@@ -87,7 +87,7 @@ type devtoolsMessage struct {
 
 var (
 	errChromeGone     = errors.New("the browser ended before the page was read")
-	errMessageTooLong = errors.New("the page is too long to read")
+	errMessageTooLong = errors.New("exceeds bytes_per_fetch limit")
 	errPageLate       = errors.New("the page was not ready in time")
 )
 

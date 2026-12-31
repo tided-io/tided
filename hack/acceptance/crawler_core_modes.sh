@@ -253,7 +253,7 @@ starts = []
 for p in sorted(glob.glob(os.path.join(sys.argv[7], "chrome", "*.json"))):
     with open(p, "r", encoding="utf-8") as f:
         starts.append([json.loads(line) for line in f])
-assert starts, "the stand-in browser was never started"
+assert len(starts) == 2, f"{len(starts)} starts of the browser for two modules, want one visit each"
 budgets, pictures = set(), 0
 for args, *commands in starts:
     given = {c["method"]: c["params"] for c in commands}

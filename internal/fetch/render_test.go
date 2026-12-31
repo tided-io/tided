@@ -45,3 +45,33 @@ func TestBuiltInBrowserStartsWithoutUpdatesOrAKeychainKey(t *testing.T) {
 		}
 	}
 }
+
+// A page that is wanted as text and as a picture is one page, and one visit.
+func TestBuiltInBrowserTakesTextAndPictureInOneVisit(t *testing.T) {
+	c, log := standInChrome(t, "stays")
+	resp := ExecuteWorkerWithClient(context.Background(), c, WorkerRequest{
+		Source: standInAddress, Shape: "page", MaxBytes: 64 << 10, Render: true, Tools: []string{ToolScreenshot},
+	})
+	if resp.Outcome != OutcomeFetched || resp.FinalURL != standInAddress {
+		t.Fatalf("got %s, %s at %q", resp.Outcome, resp.Error, resp.FinalURL)
+	}
+	files := map[string]string{}
+	for _, f := range resp.Files {
+		files[f.Path] = string(f.Content)
+	}
+	if !strings.Contains(files["index"], "JS_HYDRATED_VALUE") || !strings.HasPrefix(files["screenshot.png"], "picture of ") {
+		t.Errorf("the page came back as %q", files)
+	}
+	starts, asked := 0, 0
+	for _, line := range log() {
+		if strings.HasPrefix(line, "args ") {
+			starts++
+		}
+		if strings.HasPrefix(line, "asked ") {
+			asked++
+		}
+	}
+	if starts != 1 || asked != 1 {
+		t.Errorf("the browser was started %d times and asked for the page %d times, want once", starts, asked)
+	}
+}
