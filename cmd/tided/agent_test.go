@@ -23,6 +23,11 @@ func agent(t *testing.T, stdin string, args ...string) (code int, stdout, stderr
 
 func TestAgentCommandRefusesWhatItCannotDo(t *testing.T) {
 	dir := t.TempDir()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TIDED_DRIVER_HERE", self)
 	for name, args := range map[string][]string{
 		"no subcommand":                  {},
 		"unknown subcommand":             {"connect"},
@@ -33,6 +38,10 @@ func TestAgentCommandRefusesWhatItCannotDo(t *testing.T) {
 		"-dir at user scope":             {"install", "claude", "-dir", dir},
 		"-dir that is missing":           {"install", "claude", "-scope", "project", "-dir", filepath.Join(dir, "nope")},
 		"-fetch-allow without -fetch":    {"install", "claude", "-scope", "project", "-dir", dir, "-fetch-allow", "example.org"},
+		"-fetch-driver without -fetch":   {"install", "claude", "-scope", "project", "-dir", dir, "-fetch-driver", "here"},
+		"-fetch-driver with a host list": {"install", "claude", "-scope", "project", "-dir", dir, "-fetch", "-fetch-driver", "here", "-fetch-allow", "example.org"},
+		"-fetch-driver with no browser":  {"install", "claude", "-scope", "project", "-dir", dir, "-fetch", "-fetch-driver", "http"},
+		"a driver that is not installed": {"install", "claude", "-scope", "project", "-dir", dir, "-fetch", "-fetch-driver", "elsewhere"},
 		"a host list that does not read": {"install", "claude", "-scope", "project", "-dir", dir, "-fetch", "-fetch-allow", "exa mple"},
 		"a project name that is not one": {"install", "claude", "-scope", "project", "-dir", dir, "-default-project", "a/b"},
 		"install flags on uninstall":     {"uninstall", "claude", "-fetch"},
@@ -45,6 +54,47 @@ func TestAgentCommandRefusesWhatItCannotDo(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Errorf("a refused command wrote %v", entries)
+	}
+}
+
+// "Always use this browser" is one flag of the installer. A browser that only a variable of this
+// shell leads to is not there for a server that a harness starts without it, and the installer says so.
+func TestAgentInstallWithOneBrowser(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	onPath := t.TempDir()
+	for _, name := range []string{"tided-driver-here", "tided-driver-here.exe"} {
+		if err := os.Symlink(self, filepath.Join(onPath, name)); err != nil {
+			t.Skipf("no links here: %v", err)
+		}
+	}
+	for _, tc := range []struct{ driver, variable, value, path string }{
+		{"here", "TIDED_DRIVER_HERE", self, ""},
+		{"here", "", "", onPath},
+		{"chrome", "TIDED_BROWSER", self, ""},
+	} {
+		t.Setenv("TIDED_DRIVER_HERE", "")
+		t.Setenv("PATH", tc.path)
+		if tc.variable != "" {
+			t.Setenv(tc.variable, tc.value)
+		}
+		dir := t.TempDir()
+		code, out, _ := agent(t, "", "install", "claude", "-scope", "project", "-dir", dir, "-bin", "/opt/bin/tided", "-skills=false", "-fetch", "-fetch-driver", tc.driver)
+		if code != 0 {
+			t.Fatalf("%+v: exit %d\n%s", tc, code, out)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, ".mcp.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if args := strings.Join(strings.Fields(string(data)), ""); !strings.Contains(args, `"args":["mcp","-fetch","-fetch-driver","`+tc.driver+`"]`) {
+			t.Errorf("%+v: registration: %s", tc, data)
+		}
+		if said := strings.Contains(out, "found through "); said != (tc.variable != "") || !strings.Contains(out, tc.variable) {
+			t.Errorf("%+v: the installer says\n%s", tc, out)
+		}
 	}
 }
 

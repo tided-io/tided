@@ -50,6 +50,7 @@ type mcpFetchConfig struct {
 	TTL      time.Duration // -fetch-ttl
 	Keep     int           // -fetch-keep
 	Graph    string        // -fetch-graph
+	Driver   string        // -fetch-driver: the one browser every page is read with, "" for the -auto flow
 }
 
 // mcpFetcher answers tided_fetch calls for one server process.
@@ -109,6 +110,17 @@ func newMCPFetcher(cfg mcpFetchConfig) (*mcpFetcher, error) {
 			return nil, fmt.Errorf("-fetch-graph applies without -fetch-allow: a host list limits the tool to the HTTP fetch, which takes no escalation step")
 		}
 	}
+	if cfg.Driver != "" {
+		if err := checkFetchDriver(cfg.Driver); err != nil {
+			return nil, fmt.Errorf("-fetch-driver: %w", err)
+		}
+		if f.hasAllow {
+			return nil, errors.New("-fetch-driver applies without -fetch-allow: a browser cannot be held to a host list")
+		}
+		if cfg.Graph != "" {
+			return nil, errors.New("-fetch-graph applies without -fetch-driver: with one browser for every page there is no step to choose")
+		}
+	}
 	if cfg.Graph != "" {
 		// A graph that cannot decide is found when the server starts, not on a model's first call.
 		if err := policy.CheckFetchGraph(context.Background(), cfg.Graph); err != nil {
@@ -129,10 +141,23 @@ func newMCPFetcher(cfg mcpFetchConfig) (*mcpFetcher, error) {
 
 // note is the operator sentence the server adds to the tool description and its instructions.
 func (f *mcpFetcher) note() string {
-	if !f.hasAllow {
-		return ""
+	switch {
+	case f.hasAllow:
+		return "This server fetches over HTTP from these hosts only: " + strings.Join(f.entries, ", ") + "."
+	case f.cfg.Driver != "":
+		return "This server opens every page in a browser (" + f.cfg.Driver + ")."
 	}
-	return "This server fetches over HTTP from these hosts only: " + strings.Join(f.entries, ", ") + "."
+	return ""
+}
+
+// checkFetchDriver reports whether name is a browser every page can be read with. Whether that
+// browser can run is left to the fetch, which says so as a typed result: a server that did not
+// start for it would take the read tools with it.
+func checkFetchDriver(name string) error {
+	if strings.EqualFold(strings.TrimSpace(name), "http") {
+		return errors.New("http is no browser; without the flag every page is fetched over HTTP first")
+	}
+	return fetch.ValidateDriver(name)
 }
 
 // scratchName is the module a URL is stored under: a readable slug and 16 hex digits of the
@@ -229,17 +254,20 @@ func (f *mcpFetcher) fetch(ctx context.Context, req mcpserver.FetchRequest) mcps
 		return answer()
 	}
 
-	// 7. The fetch: with a host list, the built-in HTTP fetch held to the list; without one, the
-	// -auto flow (the HTTP fetch and at most one browser fetch and one probe). Both ask once more
-	// when the source asked for a short pause.
+	// 7. The fetch: with a host list, the built-in HTTP fetch held to the list; with a driver, that
+	// browser; without either, the -auto flow (the HTTP fetch and at most one browser fetch and one
+	// probe). Each asks once more when the source asked for a short pause, as far as the driver
+	// reports one.
 	base := fetch.WorkerRequest{Source: norm, Shape: "page", MaxBytes: ceilings.BytesPerFetch}
-	if haveStored {
+	if haveStored && f.cfg.Driver == "" {
+		// A browser asks for the whole page each time.
 		base.ETag, base.LastModified = stored.ETag, stored.LastModified
 	}
 	var res fetchResult
 	var ferr error
-	if f.hasAllow {
+	if f.hasAllow || f.cfg.Driver != "" {
 		base.RedirectHosts = f.entries
+		base.Driver, base.Render = f.cfg.Driver, f.cfg.Driver == "chrome"
 		resp, werr := f.single(ctx, base)
 		if pause, short := shortPause(typedResponse(resp, werr)); short && f.sleep(ctx, pause) == nil {
 			if again, err := f.single(ctx, base); ctx.Err() == nil {

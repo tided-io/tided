@@ -87,7 +87,8 @@ runs over the `tided-fetch` skill and the rules block of §3.6.
 
 ```
 tided mcp [-project P] [-default-project P] [-framing M]
-          [-fetch [-fetch-allow LIST] [-fetch-per-day N] [-fetch-ttl D] [-fetch-keep N] [-fetch-graph FILE]]
+          [-fetch [-fetch-allow LIST] [-fetch-per-day N] [-fetch-ttl D] [-fetch-keep N]
+                  [-fetch-driver NAME | -fetch-graph FILE]]
 ```
 
 Without `-fetch` the server registers the six read tools and is built exactly as before. With it,
@@ -143,6 +144,23 @@ There is no argument for a method, a header, a body, a driver, a render setting 
 8. A `fetched` result is stored in the scratch project, with its `robots_policy` when a
    `robots.txt` check was skipped (DR-011). A `304` confirms the stored copy. Every other outcome
    stores nothing.
+
+**One browser for every page.** With `-fetch-driver NAME` step 7 is one read with that browser
+(`chrome`, or an installed driver such as `browser`, `cdp` or `playwright`) and no HTTP fetch before
+it. This is slower for the pages an HTTP fetch would have read, and it spares a page that needs a
+browser the first visit. The `robots.txt` gate, the pacing, the daily count and the answer from the
+store stay the same. A short pause is waited out when the driver says how long the source asked for,
+which `browser` does and `chrome`, `cdp` and `playwright` do not. A browser asks for the whole page
+each time, so no validator is sent. The built-in `chrome` reports no HTTP status, so the text of a
+refusal page is returned and stored as the page. The three drivers named above report a refusal as
+one.
+
+The server refuses to start with a name that is no driver, with `http`, and with `-fetch-allow` or
+`-fetch-graph` beside the flag: a browser cannot be held to the list, and there is no step left to
+choose. A browser that is not installed is reported with the page (`failed_config`,
+`driver_unavailable` or `no_browser`), because a server that did not start would take the read tools
+with it. `tided agent install` checks for it, while someone is there to read the answer, and says so
+when an environment variable of its shell led to the browser: the server may not have that one.
 
 **The host list.** `-fetch-allow` takes the grammar of the `robots.txt` opt-out list (DR-011 item
 4): exact hosts, `*.domain`, IP literals, `*`. The parser is shared (`fetch.ParseHostList`). The
@@ -302,7 +320,7 @@ make. The hook always exits 0, so it cannot block a tool call, and it makes no n
 
 ```
 tided agent install   claude|codex|antigravity|all [-scope user|project] [-dir DIR]
-                      [-fetch] [-fetch-allow LIST] [-default-project P]
+                      [-fetch] [-fetch-allow LIST | -fetch-driver NAME] [-default-project P]
                       [-skills=true] [-hook] [-bin PATH] [-dry-run]
 tided agent uninstall claude|codex|antigravity|all [-scope user|project] [-dir DIR] [-dry-run]
 tided agent status    [-scope user|project] [-dir DIR]

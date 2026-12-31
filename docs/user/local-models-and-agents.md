@@ -54,6 +54,7 @@ skill covers one page: which call to make, what each `next` value means, and wha
 | Option | What it adds |
 |---|---|
 | `-fetch` | The `tided_fetch` tool, so the agent reads a page in one tool call. See the note below. |
+| `-fetch -fetch-driver playwright` | The same tool, and every page is read with this browser: `chrome` (built in), `browser`, `cdp`, `playwright` or another installed driver. Slower than the default, which tries a plain fetch first and opens a browser when the page needs one. `chrome` reports no HTTP status, so a page that refuses the reader comes back as the page; the other three report it as a refusal. |
 | `-default-project notes` | The project to serve when the agent is opened outside a directory with a `tided.toml`. |
 | `-hook` (Claude Code) | After a plain `curl` or `wget` GET fails or returns a `4xx`, a `5xx` or a script shell, one line of context names the TIDED call for the same URL. The hook makes no request and cannot block a command. |
 

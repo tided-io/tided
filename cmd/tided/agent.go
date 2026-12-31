@@ -22,7 +22,7 @@ import (
 
 const agentUsage = `tided agent — connect TIDED to Claude Code, Codex and Antigravity
 
-  tided agent install   claude|codex|antigravity|all [-scope user|project] [-dir DIR] [-fetch] [-fetch-allow HOSTS]
+  tided agent install   claude|codex|antigravity|all [-scope user|project] [-dir DIR] [-fetch] [-fetch-allow HOSTS | -fetch-driver NAME]
                         [-default-project P] [-skills=true] [-hook] [-bin PATH] [-dry-run]
   tided agent uninstall claude|codex|antigravity|all [-scope user|project] [-dir DIR] [-dry-run]
   tided agent status    [-scope user|project] [-dir DIR]
@@ -149,12 +149,13 @@ func runAgentInstall(sub string, args []string, stdout, stderr io.Writer) int {
 	dir := fs.String("dir", "", "with -scope project: the project directory (default: the working directory)")
 	dryRun := fs.Bool("dry-run", false, "print every diff and command and change nothing")
 	var fetchOn, hook *bool
-	var fetchAllow, defaultProject, bin *string
+	var fetchAllow, fetchDriver, defaultProject, bin *string
 	withSkills := new(bool)
 	*withSkills = true
 	if sub == "install" {
 		fetchOn = fs.Bool("fetch", false, "register the server with -fetch: the tided_fetch tool, an outbound channel the agent can use (DR-012)")
 		fetchAllow = fs.String("fetch-allow", "", "with -fetch: comma-separated hosts the tool may request")
+		fetchDriver = fs.String("fetch-driver", "", "with -fetch: read every page with this browser (chrome, browser, cdp, playwright, or another installed driver)")
 		defaultProject = fs.String("default-project", "", "project to serve where no tided.toml is found")
 		withSkills = fs.Bool("skills", true, "write the tided-fetch and tided-discover skills")
 		hook = fs.Bool("hook", false, "Claude Code: after a blocked curl or wget, add one line naming the TIDED call")
@@ -213,7 +214,7 @@ func runAgentInstall(sub string, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if sub == "install" {
-		serverArgs, err := agentServerArgs(*fetchOn, *fetchAllow, *defaultProject)
+		serverArgs, err := agentServerArgs(*fetchOn, *fetchAllow, strings.TrimSpace(*fetchDriver), *defaultProject)
 		if err != nil {
 			fmt.Fprintf(stderr, "agent install: %v\n", err)
 			return 2
@@ -246,6 +247,9 @@ func runAgentInstall(sub string, args []string, stdout, stderr io.Writer) int {
 	}
 	if sub == "install" && *fetchOn && total.Changed > 0 {
 		fmt.Fprintln(stdout, "note: with -fetch the server has a tool that makes outbound requests. It is bounded per call and per day, and -fetch-allow limits it to hosts you name.")
+		if name := browserVariable(strings.TrimSpace(*fetchDriver)); name != "" {
+			fmt.Fprintf(stdout, "note: the browser was found through %s, which is set in this shell. The server looks there only where the harness sets that variable for it as well.\n", name)
+		}
 	}
 	if total.LeftAlone+total.Failed > 0 {
 		return 1
@@ -255,10 +259,16 @@ func runAgentInstall(sub string, args []string, stdout, stderr io.Writer) int {
 
 // agentServerArgs builds the arguments of the registered server and checks them the way
 // `tided mcp` will, so a registration that could not start is refused here.
-func agentServerArgs(fetchOn bool, allow, defaultProject string) ([]string, error) {
+func agentServerArgs(fetchOn bool, allow, driver, defaultProject string) ([]string, error) {
 	args := []string{"mcp"}
 	if allow != "" && !fetchOn {
 		return nil, errors.New("-fetch-allow applies with -fetch")
+	}
+	if driver != "" && !fetchOn {
+		return nil, errors.New("-fetch-driver applies with -fetch")
+	}
+	if driver != "" && allow != "" {
+		return nil, errors.New("-fetch-driver applies without -fetch-allow: a browser cannot be held to a host list")
 	}
 	if fetchOn {
 		args = append(args, "-fetch")
@@ -268,6 +278,15 @@ func agentServerArgs(fetchOn bool, allow, defaultProject string) ([]string, erro
 			}
 			args = append(args, "-fetch-allow", allow)
 		}
+		if driver != "" {
+			if err := checkFetchDriver(driver); err != nil {
+				return nil, fmt.Errorf("-fetch-driver: %w", err)
+			}
+			if err := browserCanRun(driver); err != nil {
+				return nil, fmt.Errorf("-fetch-driver: %w", err)
+			}
+			args = append(args, "-fetch-driver", driver)
+		}
 	}
 	if defaultProject != "" {
 		if err := store.ValidateIdent(defaultProject); err != nil {
@@ -276,4 +295,32 @@ func agentServerArgs(fetchOn bool, allow, defaultProject string) ([]string, erro
 		args = append(args, "-default-project", defaultProject)
 	}
 	return args, nil
+}
+
+// browserVariable names the environment variable that says where a server's one browser is, or ""
+// when none does.
+func browserVariable(driver string) string {
+	name := ""
+	switch driver {
+	case "":
+	case "chrome":
+		name = "TIDED_BROWSER"
+	default:
+		name = fetch.DriverEnvVar(driver)
+	}
+	if strings.TrimSpace(os.Getenv(name)) == "" {
+		return ""
+	}
+	return name
+}
+
+// browserCanRun reports whether a browser a server is to use is on this machine. It is asked while
+// the person who installs is there to read the answer.
+func browserCanRun(driver string) error {
+	if driver == "chrome" {
+		_, err := fetch.FindBrowser("")
+		return err
+	}
+	_, err := fetch.ResolveExternalDriver(driver)
+	return err
 }

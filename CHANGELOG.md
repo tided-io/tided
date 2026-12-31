@@ -6,6 +6,7 @@ This repository follows Conventional Commits and authoritative milestone trackin
 ## [Unreleased]
 
 ### Added
+- **One browser for every page an agent reads:** `tided mcp -fetch -fetch-driver playwright` (or `chrome`, `browser`, `cdp`, another installed driver) reads each page with that browser and makes no HTTP fetch first. `tided agent install ... -fetch -fetch-driver playwright` registers it, and refuses a browser that is not on the machine. Without the flag a page is fetched over HTTP, and in a browser when it needs one, as before (`docs/design/agent-attach.md` §3.3).
 - **The title of a page comes with the page:** a plain fetch leaves the title out of the text of a page, so an agent that wanted both had to fetch the page twice. A fetch reports it now: in the field `title` of `tided fetch -json`, on stderr without `-json`, and as the first line of what `tided_fetch` returns, for a repeat call from the store too. A kept page's text stays as it is (`docs/design/typed-fetch-results.md` §3.1).
 
 ### Changed

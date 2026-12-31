@@ -237,6 +237,29 @@ assert count("/second") == seen, "a call over the ceiling made a request"
 s.close()
 PY
 
+# With one browser named for every page, the page is asked for by that browser and by nothing else.
+cat > "$work/fake-chrome.sh" <<EOF
+#!/bin/sh
+FAKE_CHROME_HTML='<html><head><title>Rendered</title></head><body><main><p>Text the browser wrote.</p></main></body></html>' exec python3 "$PWD/hack/acceptance/fake_chrome.py" "\$@"
+EOF
+chmod +x "$work/fake-chrome.sh"
+if "$T" mcp -fetch -fetch-driver chrome -fetch-allow example.org < /dev/null > "$work/driver-allow.out" 2>&1; then echo "agent_attach: -fetch-driver started beside -fetch-allow"; exit 1; fi
+grep -q "a browser cannot be held to a host list" "$work/driver-allow.out" || { echo "agent_attach: -fetch-driver beside -fetch-allow was refused for another reason"; cat "$work/driver-allow.out"; exit 1; }
+TIDED_BROWSER="$work/fake-chrome.sh" python3 - "$T" "$work" "$base" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[2])
+from mcp import Server
+T, work, base = sys.argv[1:4]
+s = Server([T, "mcp", "-default-project", "notes", "-fetch", "-fetch-driver", "chrome"], work + "/empty", client="gate-driver")
+meta, blocks = s.fetch(base + "/only-in-a-browser")
+f = meta["fetch"]
+assert (f["outcome"], f["driver"], f["next"]) == ("fetched", "chrome", "done"), f
+assert "title: Rendered\n\nText the browser wrote." in blocks[0], blocks[0][:200]
+with open(work + "/requests.log", encoding="utf-8") as log:
+    assert "/only-in-a-browser" not in log.read(), "the page was fetched over HTTP as well"
+s.close()
+PY
+
 echo "agent_attach: 3. tided agent install"
 cat > "$work/proj/.mcp.json" <<'EOF'
 {

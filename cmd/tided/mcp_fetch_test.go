@@ -555,6 +555,59 @@ func TestMCPFetchPutsTheTitleAboveTheText(t *testing.T) {
 	}
 }
 
+// An operator can have every page read with one browser: no HTTP fetch goes first, and the browser
+// is asked for the whole page, not whether it changed.
+func TestMCPFetchReadsEveryPageWithTheDriverTheOperatorNames(t *testing.T) {
+	for _, driver := range []string{"playwright", "chrome"} {
+		r := newFetchRig(t, mcpFetchConfig{Driver: driver, TTL: time.Minute})
+		r.answer = func(fetch.WorkerRequest) (fetchResult, error) {
+			res := pageResult("# Ferries\n")
+			res.ETag = `"v1"`
+			return res, nil
+		}
+		got := r.call("https://example.org/a")
+		r.advance(2 * time.Minute)
+		r.call("https://example.org/a")
+		if len(r.autos) != 0 || len(r.single) != 2 {
+			t.Fatalf("%s: %d fetches over the -auto flow and %d with the driver, want 0 and 2", driver, len(r.autos), len(r.single))
+		}
+		for i, req := range r.single {
+			if req.Driver != driver || req.Render != (driver == "chrome") || req.ETag != "" || len(req.RedirectHosts) != 0 {
+				t.Errorf("%s: fetch %d is asked for as %+v", driver, i+1, req)
+			}
+		}
+		if got.Facts.Outcome != fetch.OutcomeFetched || got.Facts.Next != policy.NextDone || got.Facts.Driver != driver {
+			t.Errorf("%s: %+v", driver, got.Facts)
+		}
+		if want := "This server opens every page in a browser (" + driver + ")."; r.f.note() != want {
+			t.Errorf("the agent is told %q, want %q", r.f.note(), want)
+		}
+	}
+	for name, cfg := range map[string]mcpFetchConfig{
+		"http, which is no browser": {Driver: "http"},
+		"a path":                    {Driver: "/bin/sh"},
+		"a host list beside it":     {Driver: "playwright", Allow: "example.org", AllowSet: true},
+		"a graph beside it":         {Driver: "playwright", Graph: "graph.json"},
+	} {
+		cfg.PerDay, cfg.Keep = 1, 1
+		if _, err := newMCPFetcher(cfg); err == nil || !strings.Contains(err.Error(), "-fetch-driver") {
+			t.Errorf("%s: %v, want a refusal that names -fetch-driver", name, err)
+		}
+	}
+}
+
+// A browser that is not there is said to be missing with the first page, and the server runs on.
+func TestMCPFetchSaysThatTheDriverIsMissing(t *testing.T) {
+	r := newFetchRig(t, mcpFetchConfig{Driver: "playwright"})
+	r.answer = func(fetch.WorkerRequest) (fetchResult, error) {
+		return fetchResult{}, &fetch.FetchError{Class: fetch.OutcomeFailedConfig, Reason: fetch.ReasonDriverMissing}
+	}
+	got := r.call("https://example.org/a").Facts
+	if got.Outcome != fetch.OutcomeFailedConfig || got.Reason != fetch.ReasonDriverMissing || got.Next != policy.NextFixConfig {
+		t.Errorf("%+v", got)
+	}
+}
+
 // A host list that is given and empty is a mistake to report, such as a variable that was not
 // set: the server does not start with the tool held to no host.
 func TestMCPFetchRefusesAnEmptyHostList(t *testing.T) {
