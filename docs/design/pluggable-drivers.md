@@ -97,6 +97,11 @@ single-document HTTP validators):
 - A process ends with exit status `0` once it has written its answer, also when the answer is a
   failure. The output of a process that ends with another status is not read: it gave no answer,
   and neither did one whose output is no JSON object. Both are `failed_retryable`.
+- A driver has 90 s (3 minutes for `shape = "pages"`), and `render_wait_ms` on top. When that time is
+  over, or the fetch is cancelled, the keeper sends `SIGTERM` to the driver's process group and kills
+  what is left of the group 3 s later. On Windows the driver is killed at once. A browser that a
+  driver started in another process group gets neither signal, so the driver has to end it when it is
+  asked to stop.
 - `outcome`, `status`, `reason`, `retry_after_s` and `signals` say what happened as data
   ([typed-fetch-results.md](typed-fetch-results.md)). `outcome` is one of `fetched`, `unchanged`,
   `incomplete`, `failed_retryable`, `failed_permanent`, `failed_config`; `status` is the HTTP status

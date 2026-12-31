@@ -333,6 +333,39 @@ func TestCrawlerCoreTemplateDriverExecutesCleanly(t *testing.T) {
 	}
 }
 
+// A driver can have its browser in a process group of its own, where only the driver can end it.
+func TestADriverIsAskedToStopBeforeItIsKilled(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fixture is a shell script")
+	}
+	freshPacer(t)
+	c, _, _ := newTestClient(func(r *http.Request) (*http.Response, error) { return textResponse(404, "text/plain", ""), nil })
+	clientPrecheck(t, c)
+	dir := t.TempDir()
+	drv, ready, ended := filepath.Join(dir, "tided-driver-gatedemo"), filepath.Join(dir, "ready"), filepath.Join(dir, "ended")
+	script := "#!/bin/sh\ntrap 'echo > \"" + ended + "\"; exit 0' TERM\necho > \"" + ready + "\"\nwhile :; do sleep 0.02; done\n"
+	if err := os.WriteFile(drv, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TIDED_DRIVER_GATEDEMO", drv)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := os.Stat(ready); err == nil {
+				cancel()
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	if resp, err := RunWorker(ctx, "", WorkerRequest{Source: "https://example.org/open", Shape: "page", Driver: "gatedemo"}); err == nil {
+		t.Fatalf("a cancelled fetch gave %+v", resp)
+	}
+	if _, err := os.Stat(ended); err != nil {
+		t.Errorf("the driver had no time to end its browser: %v", err)
+	}
+}
+
 // A driver that cannot be started asked no site, and the answer says so. One that starts and
 // breaks off is told apart from one that answers, and from one that was stopped.
 func TestExternalDriverThatGivesNoAnswer(t *testing.T) {

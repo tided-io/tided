@@ -17,3 +17,6 @@ func ConfigureSubprocess(cmd *exec.Cmd) {
 		cmd.WaitDelay = 3 * time.Second
 	}
 }
+
+// AskToStop changes nothing on Windows, which has no such request: a cancelled child is killed.
+func AskToStop(*exec.Cmd) {}

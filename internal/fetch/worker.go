@@ -697,6 +697,10 @@ func runWorkerProcess(ctx context.Context, workerBin string, req WorkerRequest) 
 	cmd.Env = env
 	cmd.Stdin = bytes.NewReader(inBytes)
 	netguard.ConfigureSubprocess(cmd)
+	if IsExternalDriver(req.Driver) {
+		// Its browser may run outside its process group. The driver alone can end it there.
+		netguard.AskToStop(cmd)
+	}
 
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
