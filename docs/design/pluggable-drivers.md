@@ -97,6 +97,10 @@ single-document HTTP validators):
 - A process ends with exit status `0` once it has written its answer, also when the answer is a
   failure. The output of a process that ends with another status is not read: it gave no answer,
   and neither did one whose output is no JSON object. Both are `failed_retryable`.
+- `render_wait_ms` is the wait for the page, and is left out when there is none: nobody named one, or
+  it is `0s`. Many a page is written by its scripts after it has loaded, so a driver that reads one in
+  a browser has a wait of its own for that case. The fallback driver of a kept module gets `2000` when
+  the module names no wait, unless it is `browser`.
 - A driver has 90 s (3 minutes for `shape = "pages"`), and `render_wait_ms` on top. When that time is
   over, or the fetch is cancelled, the keeper sends `SIGTERM` to the driver's process group and kills
   what is left of the group 3 s later. On Windows the driver is killed at once. A browser that a
