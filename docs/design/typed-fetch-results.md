@@ -113,7 +113,7 @@ callers use `errors.As` and never parse the message. The message text is unchang
 | `no_browser` | config | `errored: no browser` (R-20) |
 | `driver_unavailable` | config | external driver not installed, or a file that cannot be started |
 | `invalid_request` | config | a request the keeper or the worker refuses before any fetch: a source that is not a web address (one that carries a user name is none, as the target of a redirect too), an unknown shape, a reader that is not installed, a parser that does not exist, an invalid `TIDED_ROBOTS_OPT_OUT`, a graph that cannot be evaluated, an element to wait for with no driver that can wait (§3.6) |
-| `render_failed` | retryable | the browser process failed |
+| `render_failed` | retryable | the browser process failed, the address brought no page (a download, or nothing at all), or the page led on to one that brought none |
 | `thin_spa_shell` | incomplete | §3.4 |
 | `empty_body` | incomplete | §3.4 |
 | `content_type_mismatch` | incomplete | §3.4 |
@@ -366,8 +366,9 @@ typed data:
   `rate_limited` or `too_early`.
 - A fallback is held to the rule of §3.6. After a failure the source or the network answered with,
   its result needs a `2xx` status of its own, and a driver that reports none is skipped. A primary
-  driver that could not run (`no_browser`, `driver_unavailable`), or whose browser broke down
-  (`render_failed`), says nothing about the source, so any fallback may take its place.
+  driver that could not run (`no_browser`, `driver_unavailable`), or that read no page because its
+  browser broke down or was led to an address that brought none (`render_failed`), has no answer of
+  the source to go by, so any fallback may take its place.
 - What stood in for a driver that cannot run on this machine (`no_browser`, `driver_unavailable`) is
   not learned: the next fetch starts with that driver again, be it the module's own, a learned or a
   pinned one. In place of the module's own driver, `tided recipe show` names both. In place of a

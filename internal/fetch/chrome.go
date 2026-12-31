@@ -64,6 +64,7 @@ type chrome struct {
 	loaded    bool                    // it fired its load event
 	waited    bool                    // the time given to it has passed
 	strayed   bool                    // a move of the top frame was not followed
+	lost      string                  // the address that brought no page, while Chrome shows one of its own
 }
 
 // frameVisits is what one frame has asked the site for.
@@ -290,7 +291,8 @@ func (b *chrome) event(m devtoolsMessage) error {
 	case "Page.frameNavigated":
 		var p struct {
 			Frame struct {
-				ID string `json:"id"`
+				ID          string `json:"id"`
+				Unreachable string `json:"unreachableUrl"`
 			} `json:"frame"`
 		}
 		if err := json.Unmarshal(m.Params, &p); err != nil {
@@ -300,6 +302,7 @@ func (b *chrome) event(m devtoolsMessage) error {
 		if p.Frame.ID == b.top {
 			b.documents++
 			b.parsed, b.loaded, b.waited = false, false, false
+			b.lost = p.Frame.Unreachable
 		}
 	case "Page.domContentEventFired":
 		b.parsed = true
@@ -464,8 +467,18 @@ func (b *chrome) open(address string) error {
 // time, which stands still while the page waits for an answer. A page that has moved on by then is
 // waited for anew. --dump-dom waits for each answer however long it takes; here a page is read as it
 // stands when chromeLoadTime or chromeHoldTime is over.
+//
+// Where a page sent its frame to an address that brings no page, Chrome shows one of its own that
+// says so. That is not the site's, and read is not run on it.
 func (b *chrome) settled(waitMS int, read func() error) error {
 	hold := max(chromeHoldTime, time.Duration(waitMS)*time.Millisecond)
+	look := read
+	read = func() error {
+		if b.lost != "" {
+			return fmt.Errorf("%s brought no page", b.lost)
+		}
+		return look()
+	}
 	for {
 		late := b.until(chromeLoadTime, func() bool { return b.loaded })
 		if late != nil && (!b.parsed || !errors.Is(late, errPageLate)) {

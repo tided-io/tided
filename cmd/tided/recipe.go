@@ -290,8 +290,9 @@ func runFetchWithRecipeEscalation(
 
 	// After a failure the source or the network answered with, a fallback has to show that it was
 	// served the page: its result needs a 2xx status of its own, and a driver that reports no
-	// status is not started. A primary driver that could not run, or whose browser broke down, says
-	// nothing about the source, so any fallback may take its place.
+	// status is not started. A primary driver that could not run, or that read no page because its
+	// browser broke down or was led to an address that brought none, has no answer of the source to
+	// go by, so any fallback may take its place.
 	needStatus := err != nil && !couldNotRun(reason) && reason != fetch.ReasonRenderFailed
 	sameRender := false
 

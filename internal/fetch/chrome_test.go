@@ -35,6 +35,7 @@ type standInPage struct {
 	posts    bool   // it goes there by posting a form
 	early    bool   // it goes there while it is still being read in: Chrome then reports no load event
 	dialog   bool   // it opens a dialog, and stands still until it is answered
+	lost     bool   // the address brings nothing, and Chrome shows a page of its own that says so
 
 	files   []string // what it asks for once it has loaded, by Chrome's name for the kind of file
 	greedy  bool     // it asks for the last of them again and again, until it is refused
@@ -77,6 +78,12 @@ var standInSites = map[string]func(n int, address string) standInPage{
 			return standInPage{redirect: standInAddress + "/there"}
 		}
 		return standInPage{html: fmt.Sprintf("<p>load %d</p>", n), goes: standInAddress}
+	},
+	"goes on to an address without a page": func(n int, _ string) standInPage {
+		if n == 1 {
+			return standInPage{html: "<p>one moment</p>", goes: standInAddress + "/gone"}
+		}
+		return standInPage{html: "<p>This site cannot be reached</p>", lost: true}
 	},
 	"redirects to itself": func(_ int, address string) standInPage { return standInPage{redirect: address} },
 	"opens a dialog":      func(int, string) standInPage { return standInPage{html: "<p>the page</p>", dialog: true} },
@@ -196,7 +203,11 @@ func serveAsChrome(name string) int {
 				continue
 			}
 			now = next
-			event("Page.frameNavigated", map[string]any{"frame": map[string]any{"id": "top", "url": held}})
+			frame := map[string]any{"id": "top", "url": held}
+			if now.lost {
+				frame = map[string]any{"id": "top", "url": "chrome-error://chromewebdata/", "unreachableUrl": held}
+			}
+			event("Page.frameNavigated", map[string]any{"frame": frame})
 			if navigate != 0 {
 				say(map[string]any{"id": navigate, "result": map[string]any{"frameId": "top"}, "sessionId": "session"})
 				navigate = 0
@@ -342,6 +353,7 @@ func TestBuiltInBrowserSaysWhyItReadNoPage(t *testing.T) {
 	}{
 		{"redirects to itself", OutcomeFailedPermanent, ReasonRedirectRefused, "redirect limit reached"},
 		{"is longer than asked", OutcomeFailedConfig, ReasonTooLarge, "exceeds bytes_per_fetch limit (65536 bytes)"},
+		{"goes on to an address without a page", OutcomeFailedRetryable, ReasonRenderFailed, standInAddress + "/gone brought no page"},
 		{"cannot start", OutcomeFailedRetryable, ReasonRenderFailed, "no display"},
 		{"says nothing", OutcomeFailedRetryable, ReasonTimeout, "the page was not ready in time"},
 		{"is never read in to its end", OutcomeFailedRetryable, ReasonTimeout, "the page was not ready in time"},
