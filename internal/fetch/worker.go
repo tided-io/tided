@@ -636,7 +636,7 @@ func runWorkerGated(ctx context.Context, workerBin string, req WorkerRequest, pr
 	return resp, err
 }
 
-// startError is a fetcher process that could not be started: nothing ran and no site was asked.
+// startError is a fetcher process or a browser that could not be started: nothing ran.
 type startError struct{ error }
 
 func (e startError) Unwrap() error { return e.error }

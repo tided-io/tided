@@ -378,6 +378,19 @@ func TestBuiltInBrowserSaysWhyItReadNoPage(t *testing.T) {
 	}
 }
 
+// A file that is there and cannot be run is no browser. A second try would not make it one.
+func TestBuiltInBrowserThatCannotBeStarted(t *testing.T) {
+	c, _ := standInChrome(t, "stays")
+	bin := filepath.Join(t.TempDir(), "chrome")
+	if err := os.WriteFile(bin, []byte("\x00not a program\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, err := c.FetchRendered(context.Background(), standInAddress, 64<<10, bin)
+	if class, reason, _, _ := ClassifyError(err); class != OutcomeFailedConfig || reason != ReasonNoBrowser {
+		t.Errorf("%s %s (%v), want %s %s", class, reason, err, OutcomeFailedConfig, ReasonNoBrowser)
+	}
+}
+
 // hurry has a test wait a moment where a fetch waits for seconds.
 func hurry(t *testing.T) {
 	load, hold := chromeLoadTime, chromeHoldTime

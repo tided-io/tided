@@ -220,7 +220,11 @@ func (c *Client) inBrowser(ctx context.Context, rawURL string, maxBytes int, bro
 	// JSON writes a character in up to six bytes, and other words stand around the page.
 	b, err := startChrome(rctx, bin, profileDir, 6*maxBytes+(1<<20), show)
 	if err != nil {
-		return "", fmt.Errorf("render start: %w", err)
+		err = fmt.Errorf("render start: %w", err)
+		if start := (startError{}); errors.As(err, &start) {
+			err = failedConfig(ReasonNoBrowser, err)
+		}
+		return "", err
 	}
 	b.textOnly = viewport == ""
 	if err = b.open(u.String()); err == nil {

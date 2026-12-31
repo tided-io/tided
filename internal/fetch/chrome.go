@@ -144,7 +144,9 @@ func startChrome(ctx context.Context, bin, profileDir string, longest int, more 
 	b.stderr = &limitedBuffer{max: 4 << 10}
 	b.cmd.Stderr = b.stderr
 	if err = handPipes(b.cmd, chromeReads, chromeWrites); err == nil {
-		err = b.cmd.Start()
+		if err = b.cmd.Start(); err != nil {
+			err = startError{err}
+		}
 	}
 	// Chrome has its own ends now. Held here, they would hide that it has gone.
 	_, _ = chromeReads.Close(), chromeWrites.Close()
