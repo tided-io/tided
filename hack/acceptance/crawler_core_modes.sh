@@ -3,7 +3,7 @@
 #   1. capture="package" + tools=["redirect_trace", "screenshot"] + render_wait="1250ms":
 #      - Traces multi-hop HTTP redirects (302 -> 301 -> 200), redacts Set-Cookie values (names only),
 #        detects static <meta http-equiv="refresh"> and JS redirect declarations
-#      - Captures viewport PNG via fixture browser verifying --virtual-time-budget=1250 and --window-size=1440,900
+#      - Captures viewport PNG via fixture browser verifying the 1250 ms it is given and the 1440 by 900 window
 #      - Atomically stores index, raw.html, components.json, links.txt, redirects.json, screenshot.png
 #      - Emits typed Graphula-ready features in index and withholds binary PNG cleanly on read
 #   2. capture="screenshot": fails closed with `errored: no browser` under TIDED_BROWSER=none, succeeds with fixture browser
@@ -32,29 +32,12 @@ trap cleanup EXIT
 CGO_ENABLED=0 go build -o "$work/tided" ./cmd/tided
 T="$work/tided"
 
-# Fixture browser recording args and emitting valid PNG bytes for --screenshot=<path>. Modules are
-# fetched concurrently, so each start records its args in a file of its own.
+# A stand-in for Chrome that shows one page. Modules are fetched concurrently, so each start
+# records what it was told in a file of its own.
+mkdir -p "$work/chrome"
 cat > "$work/fake-browser.sh" <<EOF
 #!/bin/sh
-set -eu
-printf '%s\n' "\$@" > "$work/browser-args.\$\$.txt"
-shot=""
-for arg in "\$@"; do
-  case "\$arg" in
-    --screenshot=*) shot="\${arg#--screenshot=}" ;;
-  esac
-done
-if [ -n "\$shot" ]; then
-  python3 - "\$shot" <<'PY'
-import sys
-# Minimal valid 1x1 PNG header + payload
-png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x00IEND\xaeB\x60\x82"
-with open(sys.argv[1], "wb") as f:
-    f.write(png)
-PY
-  exit 0
-fi
-printf '<!doctype html><html><body><h1>Rendered Page</h1></body></html>'
+FAKE_CHROME_LOG="$work/chrome" exec python3 "$PWD/hack/acceptance/fake_chrome.py" "\$@"
 EOF
 chmod +x "$work/fake-browser.sh"
 
@@ -266,13 +249,23 @@ assert shot_only["schema"] == "tided.capture-screenshot/v1" and shot_only["rende
 ext_doc = json.loads(json.load(open(sys.argv[6], "r", encoding="utf-8"))["content"])
 assert ext_doc["driver_echo"] == "custom" and ext_doc["render_wait_ms"] == 1800
 
-starts = [open(p, "r", encoding="utf-8").read() for p in sorted(glob.glob(os.path.join(sys.argv[7], "browser-args.*.txt")))]
-assert starts, "the fixture browser was never started"
-budgets = set()
-for bargs in starts:
-    assert "--window-size=1440,900" in bargs, bargs
-    budgets.update(l for l in bargs.split("\n") if l.startswith("--virtual-time-budget="))
-assert budgets == {"--virtual-time-budget=900", "--virtual-time-budget=1250"}, budgets
+starts = []
+for p in sorted(glob.glob(os.path.join(sys.argv[7], "chrome", "*.json"))):
+    with open(p, "r", encoding="utf-8") as f:
+        starts.append([json.loads(line) for line in f])
+assert starts, "the stand-in browser was never started"
+budgets, pictures = set(), 0
+for args, *commands in starts:
+    given = {c["method"]: c["params"] for c in commands}
+    budgets.add(given["Emulation.setVirtualTimePolicy"]["budget"])
+    if "Page.captureScreenshot" in given:
+        pictures += 1
+        assert "--window-size=1440,900" in args["args"], args
+        clip = given["Page.captureScreenshot"]["clip"]
+        assert (clip["width"], clip["height"]) == (1440, 900), clip
+        assert given["Browser.setContentsSize"] == {"windowId": 1, "width": 1440, "height": 900}, given
+assert budgets == {900, 1250}, budgets
+assert pictures == 2, starts
 PY
 
 # 3. Bounded MCP read of package index and sibling redirects.json

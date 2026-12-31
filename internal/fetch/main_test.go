@@ -12,7 +12,11 @@ import (
 // TestMain lets the test binary stand in for the keeper's own executable. The keeper answers
 // robots prechecks, and runs its warm pool, with children of os.Executable(); under `go test`
 // that is this binary, so it serves the fetch-worker subcommand exactly as `tided` does.
+// The built-in browser's tests start it once more, in Chrome's place.
 func TestMain(m *testing.M) {
+	if site := os.Getenv(standInSiteEnv); site != "" {
+		os.Exit(serveAsChrome(site))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "fetch-worker" {
 		os.Exit(serveAsFetchWorker(os.Args[2:]))
 	}

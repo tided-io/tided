@@ -150,7 +150,7 @@ phases:
             desc: change detection by content hash after HTML5 boilerplate stripping (`<!-- -->`, script/style/noscript/svg/head/nav/footer/template, and an aside that stands beside the page); unchanged pages cost no new version
           - id: M2.1-d4
             done: true
-            desc: render tier (`render = true`, local Chrome/Chromium `--dump-dom`) selectable per module, failing closed with `errored: no browser` when absent
+            desc: render tier (`render = true`, local Chrome/Chromium) selectable per module, failing closed with `errored: no browser` when absent
         acceptance:
           - id: M2.1-a1
             met: true

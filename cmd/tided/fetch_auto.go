@@ -62,8 +62,8 @@ const maxFetchCandidates = 5
 var externalBrowserDrivers = []string{"cdp", "playwright", "browser"}
 
 // ownBrowserDriver is TIDED's own browser driver. When it is installed -auto starts it before
-// the built-in one: it reports the status and the address of the page it loaded and holds the
-// page until it settles, and the built-in driver can do neither.
+// the built-in one: it reports the status and the address of the page it loaded, and the built-in
+// driver reports neither.
 const ownBrowserDriver = "browser"
 
 // availableBrowserDrivers lists the browser drivers installed on this machine in the order -auto
@@ -90,7 +90,7 @@ var availableBrowserDrivers = func() []string {
 }
 
 // waitsForElement reports whether a driver can hold a page until an element appears. The built-in
-// driver prints the document once and cannot.
+// driver holds one for a time, whatever is on it.
 func waitsForElement(slug string) bool { return slug != "chrome" }
 
 // setAside says why a browser driver made no browser fetch, so that the next one is started. The
@@ -124,8 +124,8 @@ func inOneLine(words string) string {
 }
 
 // statusBlindDriver reports whether a driver returns a rendered document without the HTTP status
-// of the page it loaded. The built-in driver reads Chrome's --dump-dom output and nothing else,
-// so an error page and the page itself look the same to it.
+// of the page it loaded. The built-in driver reads the document and nothing else, so an error page
+// and the page itself look the same to it.
 func statusBlindDriver(slug string) bool { return slug == "chrome" }
 
 func failedOutcome(outcome string) bool {

@@ -50,7 +50,7 @@ unfinished phase item so readers can judge what works today versus what remains 
 - **A web source is an absolute `http` or `https` URL with a host name and no embedded
   credentials (R-63).** `tided add` and manifest load refuse anything else. Send credentials with
   `headers_env`, never in the URL.
-- **Built-in headless render (`driver = "chrome"`) uses `--dump-dom`; use `tided-driver-cdp` or
+- **Built-in headless render (`driver = "chrome"`) reports no HTTP status; use `tided-driver-cdp` or
   `tided-driver-playwright` from `tided-io/tided-plugins` for real HTTP status checks, CSS selector
   waiting, and full-page PNG snapshots.** Built-in `chrome` fails closed with `errored: no browser`
   when absent. `tided-driver-browser` from `tided-io/tided-browser` also reports the HTTP status
@@ -59,6 +59,12 @@ unfinished phase item so readers can judge what works today versus what remains 
   element. Its `final_url` is the address it was asked for, also when a script on the page moved the
   reader on. Chrome makes a few small requests to Google of its own when it starts, such as one for
   the time. TIDED switches Chrome's updates off for a render and leaves these.
+- **The built-in browser follows a page so far and no further.** It loads six documents at most, and
+  the same address twice at most (what a redirect leads to and a form the page posts are held to the
+  six alone). It asks for 500 things, and waits 30 s for the page to load and then 10 s (or
+  `render_wait` when that is longer) for answers that are still on their way. The page is then read
+  as it stands, so what comes later is not in the text. A page whose data takes longer than 10 s
+  needs a longer `render_wait`. A render ends as `timeout` after 45 s and `render_wait`.
 - **A plain fetch reads the document. It loads no stylesheet and runs no script.** Text that only a
   stylesheet hides is in the stored page. Text the page marks `hidden` is in it when a script or a
   link on the page can show it, and is left out otherwise. What a script writes needs a browser.

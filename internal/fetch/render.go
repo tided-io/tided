@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -96,29 +94,6 @@ func FindBrowser(explicit string) (string, error) {
 	return "", ErrNoBrowser
 }
 
-// chromeCommand starts Chrome for one fetch: headless, under TIDED's User-Agent, in a profile that
-// is new and is removed afterwards. Chrome brings a new profile up to date when it starts, its
-// components, its extensions and its list of trials. Two switches stop that, so that a fetch does
-// not ask for Chrome's own updates each time. Two more give it a stand-in for the key it keeps in
-// the keychain or keyring of the person who runs it: a profile that is thrown away holds no password.
-func chromeCommand(ctx context.Context, bin, profileDir string, waitMS int, more ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, bin, append([]string{
-		"--headless",
-		"--disable-gpu",
-		"--no-first-run",
-		"--no-default-browser-check",
-		"--disable-background-networking",
-		"--disable-component-update",
-		"--use-mock-keychain",
-		"--password-store=basic",
-		"--user-data-dir=" + profileDir,
-		"--user-agent=" + UserAgent,
-		"--virtual-time-budget=" + strconv.Itoa(waitMS),
-	}, more...)...)
-	netguard.ConfigureSubprocess(cmd)
-	return cmd
-}
-
 // FetchRendered fetches a URL using an available headless Chrome/Chromium binary after verifying
 // robots.txt and enforcing per-origin politeness and maxBytes. Never silently downgrades to HTTP.
 func (c *Client) FetchRendered(ctx context.Context, rawURL string, maxBytes int, browserPath string) ([]byte, string, string, error) {
@@ -131,80 +106,21 @@ func (c *Client) FetchRenderedWithWait(ctx context.Context, rawURL string, maxBy
 	if maxBytes <= 0 {
 		maxBytes = MaxBytes
 	}
-	if waitMS <= 0 {
-		waitMS = DefaultRenderWaitMS
+	var body []byte
+	finalURL, err := c.inBrowser(ctx, rawURL, maxBytes, browserPath, waitMS, "", func(b *chrome) (err error) {
+		body, err = b.html()
+		return err
+	})
+	if err == nil && len(body) > maxBytes {
+		err = errMessageTooLong
 	}
-	maxWaitMS := int(MaxRenderWait / time.Millisecond)
-	if waitMS > maxWaitMS {
-		waitMS = maxWaitMS
+	if errors.Is(err, errMessageTooLong) {
+		return nil, "", "", failedConfig(ReasonTooLarge, fmt.Errorf("%s: rendered body exceeds bytes_per_fetch limit (%d bytes)", rawURL, maxBytes))
 	}
-	u, err := parseWebURL(rawURL)
 	if err != nil {
 		return nil, "", "", err
 	}
-	bin, err := FindBrowser(browserPath)
-	if err != nil {
-		return nil, "", "", err
-	}
-	if err := c.checkRobots(ctx, u); err != nil {
-		return nil, "", "", err
-	}
-	if err := c.validateRenderTarget(ctx, u); err != nil {
-		return nil, "", "", fmt.Errorf("%s: render target blocked: %w", u.String(), err)
-	}
-	origin := originOf(u)
-	release, err := c.acquireOrigin(ctx, origin)
-	if err != nil {
-		return nil, "", "", err
-	}
-	defer release()
-	if err := c.waitForOrigin(ctx, origin); err != nil {
-		return nil, "", "", err
-	}
-
-	profileDir, err := os.MkdirTemp("", "tided-render-*")
-	if err != nil {
-		return nil, "", "", fmt.Errorf("render profile dir: %w", err)
-	}
-	defer os.RemoveAll(profileDir)
-
-	rctx, cancel := context.WithTimeout(ctx, 45*time.Second+time.Duration(waitMS)*time.Millisecond)
-	defer cancel()
-
-	cmd := chromeCommand(rctx, bin, profileDir, waitMS, "--dump-dom", u.String())
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, "", "", fmt.Errorf("render pipe: %w", err)
-	}
-	stderr := &limitedBuffer{max: 4 << 10}
-	cmd.Stderr = stderr
-	if err := cmd.Start(); err != nil {
-		return nil, "", "", fmt.Errorf("render start: %w", err)
-	}
-	body, readErr := io.ReadAll(io.LimitReader(stdout, int64(maxBytes)+1))
-	exceeded := len(body) > maxBytes
-	if exceeded {
-		cancel()
-		_ = stdout.Close()
-	}
-	waitErr := cmd.Wait()
-	if exceeded {
-		return nil, "", "", failedConfig(ReasonTooLarge, fmt.Errorf("%s: rendered body exceeds bytes_per_fetch limit (%d bytes)", u.String(), maxBytes))
-	}
-	if readErr != nil {
-		return nil, "", "", failed(OutcomeFailedRetryable, ReasonRenderFailed, 0, fmt.Errorf("render read: %w", readErr))
-	}
-	if waitErr != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if len(msg) > 200 {
-			msg = msg[:200]
-		}
-		if msg != "" {
-			return nil, "", "", renderFailure(rctx, fmt.Errorf("render failed (%v): %s", waitErr, msg))
-		}
-		return nil, "", "", renderFailure(rctx, fmt.Errorf("render failed: %w", waitErr))
-	}
-	return body, "text/html", u.String(), nil
+	return body, "text/html", finalURL, nil
 }
 
 // FetchScreenshot captures a viewport PNG of rawURL using local headless Chrome/Chromium after
@@ -213,79 +129,107 @@ func (c *Client) FetchScreenshot(ctx context.Context, rawURL string, maxBytes in
 	if maxBytes <= 0 {
 		maxBytes = MaxBytes
 	}
-	if waitMS <= 0 {
-		waitMS = DefaultRenderWaitMS
-	}
-	maxWaitMS := int(MaxRenderWait / time.Millisecond)
-	if waitMS > maxWaitMS {
-		waitMS = maxWaitMS
-	}
 	if strings.TrimSpace(viewport) == "" {
 		viewport = DefaultScreenshotViewport
 	}
-	u, err := parseWebURL(rawURL)
+	var picture []byte
+	finalURL, err := c.inBrowser(ctx, rawURL, maxBytes, browserPath, waitMS, viewport, func(b *chrome) (err error) {
+		picture, err = b.png(viewport)
+		return err
+	})
+	if err == nil && len(picture) > maxBytes {
+		err = errMessageTooLong
+	}
+	if errors.Is(err, errMessageTooLong) {
+		return nil, "", failedConfig(ReasonTooLarge, fmt.Errorf("%s: screenshot exceeds bytes_per_fetch limit (%d bytes)", rawURL, maxBytes))
+	}
 	if err != nil {
 		return nil, "", err
+	}
+	if len(picture) == 0 {
+		return nil, "", failed(OutcomeFailedRetryable, ReasonRenderFailed, 0, errors.New("screenshot output empty"))
+	}
+	return picture, finalURL, nil
+}
+
+// inBrowser opens rawURL in a Chrome of its own, after the checks a fetch makes before it asks a
+// site for anything, and runs read on the page when it has settled. The page is shown in a window of
+// the size viewport, when there is one. It returns the address it opened. A page over the limit is
+// errMessageTooLong; every other failure of the browser is typed.
+func (c *Client) inBrowser(ctx context.Context, rawURL string, maxBytes int, browserPath string, waitMS int, viewport string, read func(*chrome) error) (string, error) {
+	if waitMS <= 0 {
+		waitMS = DefaultRenderWaitMS
+	}
+	waitMS = min(waitMS, int(MaxRenderWait/time.Millisecond))
+	u, err := parseWebURL(rawURL)
+	if err != nil {
+		return "", err
 	}
 	bin, err := FindBrowser(browserPath)
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	if err := c.checkRobots(ctx, u); err != nil {
-		return nil, "", err
+		return "", err
 	}
 	if err := c.validateRenderTarget(ctx, u); err != nil {
-		return nil, "", fmt.Errorf("%s: screenshot target blocked: %w", u.String(), err)
+		return "", fmt.Errorf("%s: render target blocked: %w", u.String(), err)
 	}
 	origin := originOf(u)
 	release, err := c.acquireOrigin(ctx, origin)
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	defer release()
 	if err := c.waitForOrigin(ctx, origin); err != nil {
-		return nil, "", err
+		return "", err
 	}
 
-	profileDir, err := os.MkdirTemp("", "tided-shot-*")
+	profileDir, err := os.MkdirTemp("", "tided-render-*")
 	if err != nil {
-		return nil, "", fmt.Errorf("screenshot temp dir: %w", err)
+		return "", fmt.Errorf("render profile dir: %w", err)
 	}
 	defer os.RemoveAll(profileDir)
-	outPath := filepath.Join(profileDir, "screenshot.png")
-
 	rctx, cancel := context.WithTimeout(ctx, 45*time.Second+time.Duration(waitMS)*time.Millisecond)
 	defer cancel()
 
-	cmd := chromeCommand(rctx, bin, profileDir, waitMS, "--window-size="+viewport, "--screenshot="+outPath, u.String())
-	stderr := &limitedBuffer{max: 4 << 10}
-	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if len(msg) > 200 {
-			msg = msg[:200]
-		}
-		if msg != "" {
-			return nil, "", renderFailure(rctx, fmt.Errorf("screenshot failed (%v): %s", err, msg))
-		}
-		return nil, "", renderFailure(rctx, fmt.Errorf("screenshot failed: %w", err))
+	var more []string
+	if viewport != "" {
+		more = append(more, "--window-size="+viewport)
 	}
-	f, err := os.Open(outPath)
+	// JSON writes a character in up to six bytes, and other words stand around the page.
+	b, err := startChrome(rctx, bin, profileDir, 6*maxBytes+(1<<20), more...)
 	if err != nil {
-		return nil, "", failed(OutcomeFailedRetryable, ReasonRenderFailed, 0, fmt.Errorf("screenshot output missing: %w", err))
+		return "", fmt.Errorf("render start: %w", err)
 	}
-	defer f.Close()
-	pngBytes, err := io.ReadAll(io.LimitReader(f, int64(maxBytes)+1))
-	if err != nil {
-		return nil, "", fmt.Errorf("screenshot read: %w", err)
+	if err = b.open(u.String()); err == nil {
+		err = b.settled(waitMS, func() error { return read(b) })
 	}
-	if len(pngBytes) == 0 {
-		return nil, "", failed(OutcomeFailedRetryable, ReasonRenderFailed, 0, errors.New("screenshot output empty"))
+	if err != nil && !errors.Is(err, errMessageTooLong) {
+		var typed *FetchError
+		if !errors.As(err, &typed) {
+			reason := ReasonRenderFailed
+			// Chrome is ended when the time for the whole fetch is over.
+			if errors.Is(rctx.Err(), context.DeadlineExceeded) {
+				err = errPageLate
+			}
+			if errors.Is(err, errPageLate) {
+				reason = ReasonTimeout
+			}
+			err = failed(OutcomeFailedRetryable, reason, 0, fmt.Errorf("%s: render failed: %w", u.String(), err))
+		}
 	}
-	if len(pngBytes) > maxBytes {
-		return nil, "", failedConfig(ReasonTooLarge, fmt.Errorf("%s: screenshot exceeds bytes_per_fetch limit (%d bytes)", u.String(), maxBytes))
+	said := b.quit(cancel)
+	if errors.Is(err, errChromeGone) && said != "" {
+		if len(said) > 200 {
+			said = said[:200]
+		}
+		var typed *FetchError
+		if errors.As(err, &typed) {
+			typed.Err = fmt.Errorf("%w: %s", typed.Err, said)
+		}
 	}
-	return pngBytes, u.String(), nil
+	return u.String(), err
 }
 
 func (c *Client) validateRenderTarget(ctx context.Context, u *url.URL) error {
@@ -304,13 +248,4 @@ func (c *Client) validateRenderTarget(ctx context.Context, u *url.URL) error {
 		return err
 	}
 	return nil
-}
-
-// renderFailure types a failed browser process: a deadline is a timeout, anything else is
-// render_failed.
-func renderFailure(ctx context.Context, err error) error {
-	if ctx != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return failed(OutcomeFailedRetryable, ReasonTimeout, 0, err)
-	}
-	return failed(OutcomeFailedRetryable, ReasonRenderFailed, 0, err)
 }

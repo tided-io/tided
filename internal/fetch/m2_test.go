@@ -314,25 +314,18 @@ func TestM2RenderTierNoBrowserFailsClosedAndFixtureRenders(t *testing.T) {
 		t.Fatalf("expected errored: no browser, got %v", err)
 	}
 
-	// 2. Executable fixture browser renders JS-injected DOM cleanly on Unix.
-	if runtime.GOOS != "windows" {
-		script := filepath.Join(t.TempDir(), "fake-chrome.sh")
-		body := "#!/bin/sh\nprintf '<html><body><nav>menu</nav><main><h1>JS_HYDRATED_VALUE</h1></main></body></html>'\n"
-		if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-			t.Fatalf("write fake browser: %v", err)
-		}
-		t.Setenv("TIDED_BROWSER", script)
-		dom, ct, _, err := c.FetchRendered(context.Background(), "https://example.invalid/app", 64<<10, "")
-		if err != nil {
-			t.Fatalf("FetchRendered with fixture browser: %v", err)
-		}
-		if ct != "text/html" {
-			t.Fatalf("expected text/html, got %q", ct)
-		}
-		shaped, _ := ShapeWithBase("page", dom, ct, "https://example.invalid/app")
-		if !strings.Contains(string(shaped), "JS_HYDRATED_VALUE") || strings.Contains(string(shaped), "menu") {
-			t.Fatalf("unexpected rendered+shaped text: %q", string(shaped))
-		}
+	// 2. A browser that is there renders the page.
+	c, _ = standInChrome(t, "stays")
+	dom, ct, _, err := c.FetchRendered(context.Background(), standInAddress, 64<<10, "")
+	if err != nil {
+		t.Fatalf("FetchRendered with the stand-in browser: %v", err)
+	}
+	if ct != "text/html" {
+		t.Fatalf("expected text/html, got %q", ct)
+	}
+	shaped, _ := ShapeWithBase("page", dom, ct, standInAddress)
+	if !strings.Contains(string(shaped), "JS_HYDRATED_VALUE") || strings.Contains(string(shaped), "menu") {
+		t.Fatalf("unexpected rendered+shaped text: %q", string(shaped))
 	}
 }
 

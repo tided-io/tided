@@ -21,4 +21,5 @@
 ## 4. Render tier without CGO or extra Go dependencies (R-20, §5.2)
 
 - Invoking an installed Chrome/Chromium binary directly inside `fetch-worker` with `--headless --disable-gpu --user-data-dir=<temp> --user-agent=... --dump-dom --virtual-time-budget=5000` avoids external DevTools/WebSocket dependencies (`chromedp` deferred), preserves `CGO_ENABLED=0` cross-builds on all three DR-002 targets, and fails closed with `errored: no browser` when absent (verified by `TestM2RenderTierNoBrowserFailsClosedAndFixtureRenders`, 2026-11-30).
+- Changed 2026-12-30: TIDED steers the same browser itself, over a pipe and still without a dependency, because `--dump-dom` sets no limit on what a page asks for (`docs/design/m2-fetch-isolation.md` §4). The trade-off below stands: the HTTP status could be read that way, and is not yet.
 - Known trade-off of `--dump-dom` vs full CDP: `robots.txt` is checked for the initial URL before Chrome launches, and HTTP 4xx/5xx error pages rendered by Chrome cannot be distinguished from 200 status codes without switching to CDP in a later slice.

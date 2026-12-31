@@ -132,7 +132,7 @@ single-document HTTP validators):
 | Driver | Built into `tided`? | Typical use |
 |---|---|---|
 | **Built-in HTTP (`net/http`)** | Yes (default) | Static docs, feeds, JSON APIs, raw PDFs/archives, hyperlink discovery indexes (`links`), prefix walks (`pages`) |
-| **Built-in Headless Chrome (`--dump-dom`)** | Yes (`render = true`, uses local Chrome/Chromium) | Single-pass client-rendered pages with zero CGO/dependency overhead |
+| **Built-in Headless Chrome** | Yes (`render = true`, uses local Chrome/Chromium) | Single-pass client-rendered pages with zero CGO/dependency overhead |
 | **External Playwright / Selenium wrapper** | External open binary speaking `fetch-worker` JSON | Custom browser waits, multi-step scripted navigation, standard Playwright/Selenium grids |
 | **Custom external drivers** | Separate repository speaking `fetch-worker` JSON | Domain-specific crawling, custom authentication, or specialized extraction returning structured entries inside `files[]` |
 

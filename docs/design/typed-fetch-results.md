@@ -256,9 +256,8 @@ inputs, and against a real binary when `TIDED_REAL_GRAPHULA_BIN` names one.
 - Any other action ends the run and becomes `next` (§3.5).
 
 **The order of the drivers.** TIDED's own driver, `browser`, is started first. It reports the HTTP
-status and the address of the page it loaded and holds the page until it settles, and the built-in
-driver can do neither. It reads a page as text, so it is left out for `shape = "components"` and
-`"links"`.
+status and the address of the page it loaded, and the built-in driver reports neither. It reads a
+page as text, so it is left out for `shape = "components"` and `"links"`.
 
 **A driver that is set aside.** A driver that turns the request down before it asks the site for
 anything has not made the one browser fetch: `failed_config` with `invalid_request`,
@@ -291,14 +290,13 @@ sitemap, and without one the answer is `stop_refused`. A browser fetch is the sa
 respect a site's policy speaks to: the same `robots.txt` check in the keeper before the driver
 starts (DR-011), the same per-origin pacing, and the TIDED user agent. A second refusal is final.
 
-**What the built-in browser cannot report.** The built-in `chrome` driver prints the DOM once. It
-has no HTTP status to give, and no address: its `final_url` is the address that was asked for, also
-when a script on the page moved the reader on. A driver that watches the page (`browser`, `cdp`,
-`playwright`) reports both.
+**What the built-in browser does not report.** The built-in `chrome` driver gives no HTTP status,
+and no address: its `final_url` is the address that was asked for, also when a script on the page
+moved the reader on. The other browser drivers (`browser`, `cdp`, `playwright`) report both.
 
 **An element to wait for.** `-wait-selector` names an element the page has to show before it is
 read. Under `-auto` the selector travels with the browser fetch, and only a driver that can wait for
-an element is started. The built-in `chrome` driver prints the document once, so it is left out, and
+an element is started. The built-in `chrome` driver does not look for one, so it is left out, and
 with no other driver installed the decision goes on as it does without a browser. When no driver
 that can wait made the fetch (the plain fetch read the page, none is installed, or each one was set
 aside), the last hop of the plain fetch says in its `note` that the element was not waited for.

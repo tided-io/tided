@@ -342,9 +342,9 @@ func runFetchOneShot(args []string, stdout, stderr io.Writer) error {
 		return refuse(fmt.Errorf("-graph applies to -auto"))
 	}
 	if req.WaitSelector != "" && !*auto && !fetch.IsExternalDriver(req.Driver) {
-		// An element to wait for needs a driver that watches the page. The built-in browser
-		// prints the document once and a plain fetch never loads it, so the flag is refused
-		// here and never dropped without a word.
+		// An element to wait for needs a driver that looks for it. The built-in browser holds a
+		// page for a time and a plain fetch never loads it, so the flag is refused here and
+		// never dropped without a word.
 		return refuse(fmt.Errorf("-wait-selector needs an external browser driver (-driver %s) or -auto: the built-in browser and a plain fetch cannot wait for an element",
 			strings.Join(externalBrowserDrivers, ", -driver ")))
 	}

@@ -220,14 +220,35 @@ if TIDED_BROWSER=none "$T" add "http://127.0.0.1:${port}/article.html" -project 
 fi
 grep -q "errored: no browser" "$work/render-err.out" || { echo "M2: missing 'errored: no browser' message"; cat "$work/render-err.out"; exit 1; }
 
-cat > "$work/fake-chrome.sh" <<'EOF'
+cat > "$work/fake-chrome.sh" <<EOF
 #!/bin/sh
-printf '<html><body><main><h1>JS_RENDERED_BY_M2</h1></main></body></html>\n'
+FAKE_CHROME_HTML='<html><body><main><h1>JS_RENDERED_BY_M2</h1></main></body></html>' exec python3 "$PWD/hack/acceptance/fake_chrome.py" "\$@"
 EOF
 chmod +x "$work/fake-chrome.sh"
 TIDED_BROWSER="$work/fake-chrome.sh" "$T" fetch -project m2gate -force >/dev/null 2>&1
 "$T" read rendered -project m2gate | grep -q "JS_RENDERED_BY_M2" || { echo "M2: fixture browser render failed"; exit 1; }
 echo "[m2] render tier verified"
+
+# The stand-in shows what TIDED asks of a browser. What the page then does only a browser can show.
+cat > "$work/site/again.html" <<'EOF'
+<!doctype html><title>Again</title><h1>Harbour notes</h1><p>The ferry leaves the north pier at nine.</p>
+<script>setTimeout(function () { location.reload() }, 100)</script>
+EOF
+"$T" fetch "http://127.0.0.1:${port}/again.html" -driver chrome -json > "$work/again.json" 2>/dev/null || true
+python3 - "$work/again.json" "$work/access.jsonl" <<'PY'
+import base64, json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    got = json.load(f)
+if got.get("reason") == "no_browser":
+    print("[m2] a page that loads itself again: not run, no browser is installed")
+    sys.exit(0)
+with open(sys.argv[2], encoding="utf-8") as f:
+    asked = sum(json.loads(line)["path"] == "/again.html" for line in f)
+text = b"".join(base64.b64decode(f["content"]) for f in got.get("files") or [])
+assert got["outcome"] == "fetched" and b"nine" in text, got
+assert asked == 2, f"a page that loads itself again was asked for {asked} times, want 2"
+print("[m2] a page that loads itself again is asked for twice and read")
+PY
 
 echo "[m2] 5. verify which daemon stops when its store is removed"
 # The helpers below read their arguments from named variables, set on the line that calls them.

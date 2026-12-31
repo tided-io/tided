@@ -17,7 +17,7 @@ when plain HTTP suffices and add deeper instrumentation only where a source dema
    external `fetch-worker` driver (for example Playwright, Selenium, or a custom external driver)
    speaking the documented `WorkerRequest` → `WorkerResponse` JSON contract.
 2. **JS Settle Timer (`render_wait`)** — bounded wait budget (`0s` to `60s`) forwarded to headless
-   Chrome (`--virtual-time-budget`) and external drivers (`render_wait_ms`).
+   Chrome (as the time a loaded page gets) and external drivers (`render_wait_ms`).
 3. **Capture Mode (`capture`)** — `snapshot` (default single stored projection), `package` (atomic
    multi-file bundle storing `raw.html`, `components.json`, `links.txt`, optional `redirects.json`,
    optional `screenshot.png`, and a deterministic `index` manifest with typed numeric/categorical
@@ -31,8 +31,10 @@ when plain HTTP suffices and add deeper instrumentation only where a source dema
   <https://www.rfc-editor.org/rfc/rfc9110#section-15.4>.
 - Static HTML `<meta http-equiv="refresh">` parsing: WHATWG HTML Living Standard,
   <https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-refresh>.
-- Headless Chromium flags (`--dump-dom`, `--screenshot`, `--window-size`, `--virtual-time-budget`):
-  Chromium Headless documentation, <https://developer.chrome.com/docs/chromium/headless>.
+- Headless Chromium and its `--window-size` flag: Chromium Headless documentation,
+  <https://developer.chrome.com/docs/chromium/headless>. The commands TIDED gives it
+  (`Emulation.setVirtualTimePolicy`, `Page.captureScreenshot` and others): Chrome DevTools Protocol,
+  <https://chromedevtools.github.io/devtools-protocol/>.
 
 ## 3. Security and Trust-Boundary Rules
 
@@ -146,8 +148,9 @@ Verified offline by `hack/acceptance/crawler_core_modes.sh` and `go test -race .
 1. External `driver = "custom"` resolves strictly via `TIDED_DRIVER_CUSTOM` (rejecting unsafe
    driver names and failing closed when uninstalled) and exchanges `WorkerRequest` (`render_wait_ms`,
    `capture`, `tools`, `parsers`) → `WorkerResponse` inside the isolated subprocess sandbox.
-2. `render_wait` forwards `--virtual-time-budget=<ms>` to headless Chrome and `render_wait_ms` to
-   external drivers, rejecting negative or >60s durations at manifest load.
+2. `render_wait` is the time headless Chrome gives a loaded page (the `budget` of
+   `Emulation.setVirtualTimePolicy`) and goes to external drivers as `render_wait_ms`; negative or
+   >60s durations are rejected at manifest load.
 3. `tools = ["redirect_trace"]` records multi-hop HTTP redirects, strips cookie values (preserving
    only sorted cookie names), detects static `<meta http-equiv="refresh">` and JS redirect
    declarations without executing JS, and stores `redirects.json`.

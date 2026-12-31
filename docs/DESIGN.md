@@ -117,7 +117,7 @@ tided daemon  (one per machine; launchd gui/<uid> (planned); no root at any poin
          ▼
 fetcher (separate process; can fetch and parse, cannot read the store or other modules)
    ├─ http tier            net/http, robots, per-host limits, boilerplate strip, content hash
-   └─ render tier          headless Chrome/Chromium (`--dump-dom` in M2; chromedp deferred, optional per module)
+   └─ render tier          headless Chrome/Chromium, steered over a pipe (optional per module)
          │
          ▼
 sources: sites · docs trees · feeds · folders · repositories
@@ -158,16 +158,17 @@ proven there. The daemon's acceptance script builds all three targets or the cha
 
 ### 5.2 Browsers
 
-M2 implements the optional render tier by invoking an installed Chrome or Chromium binary directly
-inside `tided fetch-worker` with `--headless --disable-gpu --user-data-dir=<temp> --dump-dom`
-(`docs/findings-m2.md`), deferring `chromedp` to avoid extra DevTools/WebSocket dependencies while
-keeping `CGO_ENABLED=0` static builds clean across all three targets. (Note: `chromedp` was also
-checked 2026-11-08 at <https://github.com/chromedp/chromedp> and likewise downloads no browser.)
-In both designs the render tier depends on a Chrome or Chromium already on the machine; a module
-that asks for `render = true` on a machine without one fails closed with `errored: no browser` and
-never silently downgrades to plain HTTP. Known `--dump-dom` limitation: `robots.txt` is checked on
-the initial URL before launch, and non-2xx error pages cannot be distinguished from HTTP 200 without
-moving to CDP in a later slice.
+The optional render tier starts an installed Chrome or Chromium binary inside `tided fetch-worker`,
+headless and in a new profile, and steers it with the DevTools protocol over two pipes
+(`docs/design/m2-fetch-isolation.md` §4). M2 began with Chrome's own `--dump-dom`
+(`docs/findings-m2.md`), which sets no limit on how often a page loads itself again. The client is a
+few hundred lines on the standard library, so `chromedp` stays out and the `CGO_ENABLED=0` static
+builds stay clean across all three targets. (Note: `chromedp` was also checked 2026-11-08 at
+<https://github.com/chromedp/chromedp> and likewise downloads no browser.) The render tier depends
+on a Chrome or Chromium already on the machine; a module that asks for `render = true` on a machine
+without one fails closed with `errored: no browser` and never silently downgrades to plain HTTP.
+Known limitation: `robots.txt` is checked on the initial URL before launch, and an error page is
+returned like the page itself, because the HTTP status is not reported.
 
 ### 5.3 Signing, notarization, Gatekeeper
 
