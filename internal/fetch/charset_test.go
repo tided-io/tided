@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -153,6 +156,33 @@ func TestACrawlAndARedirectInHTMLReadTheEncoding(t *testing.T) {
 	resp := ExecuteWorkerWithClient(context.Background(), c, WorkerRequest{Source: "https://example.invalid/old", Shape: "page", MaxBytes: 64 << 10})
 	if resp.FinalURL != "https://example.invalid/fares" {
 		t.Errorf("the redirect led to %q, %s", resp.FinalURL, resp.Error)
+	}
+}
+
+// A reader that is a program of its own reads the file itself, and its text is what is stored.
+func TestAnExternalReaderGetsTheFileAsItCame(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the reader is a shell script")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "tided-reader-table")
+	script := "#!/bin/sh\ncat >'" + dir + "/asked'\nprintf '%s' '" + `{"schema":"tided.reader/v1","text":"` + textFares + `","mime_type":"text/plain"}` + "'\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := oneDocument(t, "text/csv; charset=Shift_JIS", sjisCSV)
+	resp := ExecuteWorkerWithClient(context.Background(), c, WorkerRequest{Source: "https://example.invalid/fares", Reader: "table", ReaderBin: bin, KeepRaw: true, MaxBytes: 64 << 10})
+	if got := fileNamed(t, resp, "index"); got != textFares {
+		t.Errorf("the text is %q, want %q", got, textFares)
+	}
+	if got := fileNamed(t, resp, "raw"); got != sjisCSV {
+		t.Errorf("the raw file is %q, want %q", got, sjisCSV)
+	}
+	var asked struct {
+		Content []byte `json:"content_base64"`
+	}
+	if sent, err := os.ReadFile(filepath.Join(dir, "asked")); err != nil || json.Unmarshal(sent, &asked) != nil || string(asked.Content) != sjisCSV {
+		t.Errorf("the reader was given %q, error %v, want %q", asked.Content, err, sjisCSV)
 	}
 }
 
