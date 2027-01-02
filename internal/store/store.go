@@ -157,6 +157,15 @@ type PutMeta struct {
 	RobotsPolicy    string
 }
 
+// sourceDate returns the date of the source with its basis, neither without the other.
+func (m PutMeta) sourceDate() (asOf time.Time, basis string) {
+	basis = strings.TrimSpace(m.SourceAsOfBasis)
+	if m.SourceAsOf.IsZero() || basis == "" {
+		return time.Time{}, ""
+	}
+	return m.SourceAsOf.UTC(), basis
+}
+
 type entry struct {
 	SHA256   string `json:"sha256"`
 	Bytes    int    `json:"bytes"`
@@ -681,10 +690,8 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 	s.ETag = strings.TrimSpace(meta.ETag)
 	s.LastModified = strings.TrimSpace(meta.LastModified)
 	s.RobotsPolicy = policy
-	if !meta.SourceAsOf.IsZero() {
-		s.SourceAsOf = meta.SourceAsOf.UTC()
-		s.SourceAsOfBasis = strings.TrimSpace(meta.SourceAsOfBasis)
-	}
+	// The date belongs to this content: one the source no longer gives is not kept for it.
+	s.SourceAsOf, s.SourceAsOfBasis = meta.sourceDate()
 	if meta.Recipe != nil {
 		if merged, rerr := normalizeAndMergeRecipe(s.Recipe, *meta.Recipe, now); rerr == nil {
 			s.Recipe = merged
@@ -741,6 +748,11 @@ func TouchNotModifiedWithMeta(project, name string, meta PutMeta) error {
 	if s.Recipe != nil {
 		s.Recipe.Criteria.ConsecutiveOK++
 		s.Recipe.Criteria.VerifiedAt = now
+	}
+	// The content is the same, and so is the date it has, unless the source gives it a new one. A
+	// header is no newer word than what was read from the content itself.
+	if asOf, basis := meta.sourceDate(); basis != "" && (s.SourceAsOfBasis == "" || s.SourceAsOfBasis == basis) {
+		s.SourceAsOf, s.SourceAsOfBasis = asOf, basis
 	}
 	s.RobotsPolicy = cleanRobotsPolicy(meta.RobotsPolicy)
 	// A 304 confirms the newest version, so that version carries this poll's policy.
