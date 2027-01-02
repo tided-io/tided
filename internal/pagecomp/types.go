@@ -48,9 +48,10 @@ const (
 
 // Input carries exact retained document bytes and their capture-layer context.
 type Input struct {
-	Body           []byte
+	Body           []byte // in UTF-8
 	DocumentURL    string
 	ContentType    string
+	Charset        string // the encoding Body was converted from, "" when it is as it was retained
 	Representation string
 }
 
@@ -265,12 +266,14 @@ type ExtractorInfo struct {
 	Budgets            Budgets         `json:"budgets"`
 }
 
-// InputInfo binds every extracted span and feature to the exact retained byte slice.
+// InputInfo binds every extracted span and feature to the exact retained byte slice. When Charset
+// is set, that slice is the page converted from it to UTF-8, and no longer the page as it came.
 type InputInfo struct {
 	DocumentURL      string `json:"document_url,omitempty"`
 	EffectiveBaseURL string `json:"effective_base_url,omitempty"`
 	Representation   string `json:"representation"`
 	ContentType      string `json:"content_type,omitempty"`
+	Charset          string `json:"charset,omitempty"`
 	Bytes            int    `json:"bytes"`
 	SHA256           string `json:"sha256"`
 }

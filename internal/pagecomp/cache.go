@@ -13,6 +13,7 @@ type CacheKey struct {
 	Representation string
 	DocumentURL    string
 	ContentType    string
+	Charset        string
 	OptionsDigest  string
 }
 
@@ -58,7 +59,7 @@ func NewCache(maxEntries, maxBytes int) *Cache {
 }
 
 // Extract returns a cached Document when the exact (input SHA-256, representation, document URL,
-// content type, options) key matches; otherwise it parses once and stores the result within bounds.
+// content type, charset, options) key matches; otherwise it parses once and stores the result within bounds.
 func (c *Cache) Extract(ctx context.Context, in Input, opts Options) (Document, bool, error) {
 	opts = opts.normalized()
 	rep := strings.TrimSpace(in.Representation)
@@ -70,6 +71,7 @@ func (c *Cache) Extract(ctx context.Context, in Input, opts Options) (Document, 
 		Representation: rep,
 		DocumentURL:    strings.TrimSpace(in.DocumentURL),
 		ContentType:    normalizeContentType(in.ContentType),
+		Charset:        in.Charset,
 		OptionsDigest:  opts.digest(),
 	}
 

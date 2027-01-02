@@ -122,6 +122,7 @@ func Extract(ctx context.Context, in Input, opts Options) (Document, error) {
 			DocumentURL:    strings.TrimSpace(in.DocumentURL),
 			Representation: rep,
 			ContentType:    ct,
+			Charset:        in.Charset,
 			Bytes:          len(in.Body),
 			SHA256:         sha256Hex(in.Body),
 		},

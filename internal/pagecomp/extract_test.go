@@ -620,8 +620,14 @@ func TestCacheContextIsolationAndDeterminism(t *testing.T) {
 	if len(d3.Relationships) != 1 || d3.Relationships[0].TargetURL != "https://b.example.org/sub/docs/v2" {
 		t.Fatalf("d3 target leaked d1 base URL: %+v", d3.Relationships)
 	}
+
+	// The same bytes converted from another encoding must NOT come back without its name.
+	d4, hit4, err := cache.Extract(context.Background(), Input{Body: raw, DocumentURL: "https://a.example.org/app/", ContentType: "text/html", Charset: "gbk"}, DefaultOptions())
+	if err != nil || hit4 || d4.Input.Charset != "gbk" {
+		t.Fatalf("a converted page: hit=%v charset=%q err=%v", hit4, d4.Input.Charset, err)
+	}
 	stats := cache.Stats()
-	if stats.Hits != 1 || stats.Misses != 2 || stats.Entries != 2 {
+	if stats.Hits != 1 || stats.Misses != 3 || stats.Entries != 3 {
 		t.Fatalf("unexpected cache stats: %+v", stats)
 	}
 }

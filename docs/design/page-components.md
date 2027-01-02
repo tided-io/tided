@@ -105,7 +105,11 @@ All parsing rules derive from public specifications (verified against specificat
      owned by TIDED's state and read envelope).
    - Context-sensitive fields (resolved URLs) depend on `document_url` and `<base href>`. An
      in-process bounded cache keys entries by `(input_sha256, representation, document_url,
-     options_digest)` so identical bytes at different URLs never share resolved targets.
+     content_type, charset, options_digest)` so identical bytes at different URLs never share
+     resolved targets.
+   - A page that is not UTF-8 is converted before it is parsed. `input.charset` then names the
+     encoding it was converted from, and `bytes`, `sha256` and every span are those of the page in
+     UTF-8. Without the field they are those of the bytes as they came.
 
 ## 4. Schema Summary (`tided.page-components/v1`)
 
@@ -115,7 +119,7 @@ Top-level JSON object:
 |---|---|
 | `schema` | Literal `"tided.page-components/v1"`. |
 | `extractor` | Extractor name, version, parser identifier, budget profile, and effective options. |
-| `input` | `document_url`, `effective_base_url`, `representation` (`http_html`, `rendered_dom`, `raw_html`), `content_type`, exact `bytes`, and `sha256`. |
+| `input` | `document_url`, `effective_base_url`, `representation` (`http_html`, `rendered_dom`, `raw_html`), `content_type`, `charset` (only for a converted page), exact `bytes`, and `sha256`. |
 | `coverage` | Overall `status` (`complete`, `partial`, `unsupported`), per-module states (`html_tree`, `text_runs`, `controls`, `links`, `media`, `scripts`, `script_syntax`, `frames`), `limits_reached`, `reasons`, and parse `stats`. |
 | `components` | Ordered structural nodes with document-local `id` (`c0`, `c1`, ...), `parent_id`, `order`, `kind`, `tag`, `inert`, `hidden_declared`, `inferred`, `repair_reason`, allowlisted `attrs`, bounded `text`, `text_runs`, and `span`. |
 | `relationships` | Explicit `label_for_control`, `form_owns_control`, and `resource_ref` edges with `basis` and `ambiguous` flags. |
