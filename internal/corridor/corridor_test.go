@@ -125,3 +125,50 @@ func TestCorridorHeadersSitemapFeedAndHubInvalidation(t *testing.T) {
 		t.Fatalf("changed hub should invalidate seq=4: (%+v, %v)", res, err)
 	}
 }
+
+// A site map or a feed in an older encoding says when a page changed like any other.
+func TestCorridorReadsDocumentsThatAreNotUTF8(t *testing.T) {
+	if os.Getenv("TIDED_CI_SKIP_LOOPBACK") == "1" {
+		t.Skip("requires loopback HTTP")
+	}
+	t.Setenv("TIDED_HOME", t.TempDir())
+	t.Setenv("TIDED_ALLOW_LOOPBACK", "1")
+	const fares = "\xf2\xe0\xf0\xe8\xf4\xfb" // "тарифы" in windows-1251
+	next := time.Now().UTC().Add(time.Hour)
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		const head = `<?xml version="1.0" encoding="windows-1251"?>`
+		switch r.URL.Path {
+		case "/sitemap.xml":
+			_, _ = w.Write([]byte(head + `<urlset><!-- ` + fares + ` --><url><loc>` + srv.URL + `/doc</loc><lastmod>` + next.Format(time.RFC3339) + `</lastmod></url></urlset>`))
+		case "/rss.xml":
+			_, _ = w.Write([]byte(head + `<rss><channel><item><title>` + fares + `</title><link>` + srv.URL + `/doc</link><pubDate>` + next.Format(time.RFC1123Z) + `</pubDate></item></channel></rss>`))
+		case "/atom.xml":
+			_, _ = w.Write([]byte(head + `<feed xmlns="http://www.w3.org/2005/Atom"><title>` + fares + `</title><updated>` + next.Format(time.RFC3339) + `</updated></feed>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := fetch.NewClient()
+	c.MinInterval = 0
+	for i, opts := range []Options{
+		{Detector: DetectorSitemap, Client: c},
+		{Detector: DetectorFeed, HubURL: srv.URL + "/rss.xml", Client: c},
+		{Detector: DetectorFeed, HubURL: srv.URL + "/atom.xml", Client: c},
+	} {
+		m := store.Module{Project: "cor", Name: "doc" + string(rune('a'+i)), Source: srv.URL + "/doc", Schedule: "24h", Shape: "page"}
+		if err := store.Add(m); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.PutFilesWithValidators("cor", m.Name, []store.File{{Path: store.Path, Content: []byte("text"), MIMEType: "text/plain"}}, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		res, err := CheckModule(context.Background(), m, store.GetState("cor", m.Name), opts)
+		if err != nil || !res.Changed {
+			t.Errorf("%s %s: changed %v (%s), error %v", opts.Detector, opts.HubURL, res.Changed, res.Reason, err)
+		}
+	}
+}

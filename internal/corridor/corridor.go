@@ -8,7 +8,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tided-io/tided/internal/charset"
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/netguard"
 	"github.com/tided-io/tided/internal/store"
@@ -277,8 +277,9 @@ func checkSitemap(ctx context.Context, c *fetch.Client, m store.Module, st store
 		if ferr != nil {
 			continue
 		}
+		text, _ := fetched.Text()
 		var urlset xmlURLSet
-		if xerr := xml.Unmarshal(fetched.Body, &urlset); xerr != nil {
+		if xerr := charset.NewXMLDecoder(text).Decode(&urlset); xerr != nil {
 			continue
 		}
 		for _, entry := range urlset.URLs {
@@ -346,11 +347,12 @@ func checkHubOrFeed(ctx context.Context, c *fetch.Client, m store.Module, st sto
 		return res, err
 	}
 
+	text, _ := fetched.Text()
 	ct := strings.ToLower(fetched.ContentType)
 	isXML := strings.Contains(ct, "xml") || strings.Contains(ct, "rss") || strings.Contains(ct, "atom") ||
-		strings.HasPrefix(strings.TrimSpace(string(fetched.Body)), "<?xml") ||
-		strings.Contains(strings.ToLower(string(fetched.Body[:min(256, len(fetched.Body))])), "<rss") ||
-		strings.Contains(strings.ToLower(string(fetched.Body[:min(256, len(fetched.Body))])), "<feed")
+		strings.HasPrefix(strings.TrimSpace(string(text)), "<?xml") ||
+		strings.Contains(strings.ToLower(string(text[:min(256, len(text))])), "<rss") ||
+		strings.Contains(strings.ToLower(string(text[:min(256, len(text))])), "<feed")
 
 	if preferFeed && isXML {
 		res.Detector = DetectorFeed
@@ -359,7 +361,7 @@ func checkHubOrFeed(ctx context.Context, c *fetch.Client, m store.Module, st sto
 		var matchedLink bool
 
 		var rf rssFeed
-		if xml.Unmarshal(fetched.Body, &rf) == nil && len(rf.Channel.Items) > 0 {
+		if charset.NewXMLDecoder(text).Decode(&rf) == nil && len(rf.Channel.Items) > 0 {
 			for _, it := range rf.Channel.Items {
 				t, ok := parseFlexibleTime(it.PubDate)
 				if strings.TrimRight(strings.TrimSpace(it.Link), "/") == normTarget {
@@ -373,7 +375,7 @@ func checkHubOrFeed(ctx context.Context, c *fetch.Client, m store.Module, st sto
 			}
 		} else {
 			var af atomFeed
-			if xml.Unmarshal(fetched.Body, &af) == nil {
+			if charset.NewXMLDecoder(text).Decode(&af) == nil {
 				if t, ok := parseFlexibleTime(af.Updated); ok && t.After(newest) {
 					newest = t
 				}
@@ -407,7 +409,7 @@ func checkHubOrFeed(ctx context.Context, c *fetch.Client, m store.Module, st sto
 
 	// Hub link-set digest diff (HTML index/hub page).
 	res.Detector = DetectorHub
-	links := fetch.Links(fetched.Body, fetched.FinalURL)
+	links := fetch.Links(text, fetched.FinalURL)
 	sum := sha256.Sum256(links)
 	digest := hex.EncodeToString(sum[:])
 
