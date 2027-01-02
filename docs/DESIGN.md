@@ -83,7 +83,7 @@ ranks, answers or chats. The facts the design rests on:
 | Constraint | Fact | Status |
 |---|---|---|
 | Attach by one MCP entry | `resources/read` → `contents[]{uri, mimeType, text}`; subscriptions optional | ✅ spec read 2026-11-08 |
-| Freshness on every read | the spec has no freshness field on `contents[]`; resource *definitions* carry `annotations.lastModified` | ⚠️ freshness travels in a JSON envelope inside `text` (§6.2) and in `lastModified` on the listed resource |
+| Freshness on every read | the spec has no freshness field on `contents[]`; resource *definitions* carry `annotations.lastModified` | ⚠️ freshness travels in a JSON envelope inside `text` (§6.2); a listed resource does not carry it |
 | One static Go binary, no cgo in the daemon | Go 1.27.3 `darwin/arm64` on the development machine; go-sdk v1.7.x resolves | ✅ `go version`, `go list -m -versions`, 2026-11-08 |
 | Rendered pages need a browser | chromedp "starts a browser and talks to it through a pipe"; it downloads none | ⚠️ render tier is optional per module; HTTP-only when no Chrome is found (§5.2) |
 | First run on a fresh Mac without a Gatekeeper warning | `stapler` supports "UDIF disk images, code-signed executable bundles, and signed flat installer packages"; a bare executable takes no staple | ⚠️ the CLI is notarized and checked online on first run; the app bundle is stapled (§5.3) |
@@ -255,7 +255,9 @@ leaving the store intact unless `--purge` is passed.
 The service file carries the `PATH` of the shell that ran `tided install`, and what that shell has set
 of `TIDED_BROWSER`, `TIDED_DRIVER_*`, `TIDED_READER_*`, `NODE_PATH` and `PLAYWRIGHT_BROWSERS_PATH`.
 launchd starts a service with `/usr/bin:/bin:/usr/sbin:/sbin`, where no driver and no reader is. A
-variable that changes the rules of a fetch (`TIDED_ROBOTS_OPT_OUT`, `TIDED_ALLOW_LOOPBACK`) is left out.
+variable that changes the rules of a fetch (`TIDED_ROBOTS_OPT_OUT`, `TIDED_ALLOW_LOOPBACK`) is left out:
+an operator writes it into the file, where another `tided install` keeps it, as it keeps every variable
+it does not write itself.
 
 The service file sets `MaterializeDatalessFiles`, because a folder the daemon reads can be a cloud
 folder. macOS refuses a background service a file whose content is only in the cloud
@@ -318,9 +320,10 @@ tokens_per_day  = 400000            # per harness, UTC day
 ```
 
 Rules: `name` is unique within the project; `source` plus `shape` is the dedupe key across
-projects; a shared source is fetched once on the shortest schedule any project asks for. Every key
-of a source that publishes at set times, and of the readers, is in
-[user/kept-sources.md](user/kept-sources.md).
+projects; a shared source is fetched once on the shortest schedule any project asks for. The keys of
+a source that publishes at set times, and those of the readers, are in
+[user/kept-sources.md](user/kept-sources.md). One is for programs that write a manifest:
+`packed_mask`, the days and hours as the one number they compile to (`internal/freshness`).
 
 ### 6.2 The MCP contract
 

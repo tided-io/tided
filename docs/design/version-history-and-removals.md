@@ -6,7 +6,8 @@
 > - **Built:** `tided versions`, `tided diff`, `tided removals`, `tided read -version` and `-as-of`,
 >   with the same in `tided_versions`, `tided_diff`, `tided_removals` and `tided_read`
 >   (`internal/store/history.go`, `diff.go`, `removals.go`). Diffs are framed, and charged like reads.
->   `keep_versions` sets how far back they reach.
+>   `keep_versions` sets how far back versions and diffs reach; of the removals the newest 2,000 are
+>   kept.
 >   [Kept Sources](../user/kept-sources.md#what-changed-what-went-what-it-said-before) explains it to
 >   a user.
 > - **Built differently:** a version is asked for by its number, which stays the same when older ones

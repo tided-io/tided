@@ -4,9 +4,10 @@
 > `@kitsumiko` in #8 on 2026-12-19; the sections below are the proposal as it was written, and their
 > "today" is that day.
 >
-> - **Built:** the vocabulary of § 3.1 (`outcome`, `status`, `reason`, and `retry_after_s`), in M2.10
->   as specified in [typed-fetch-results.md](typed-fetch-results.md). `silent` in reads and in
->   `tided features`. After a 404 or 410 of a module, `relocation_hint` in `tided status -json`: the
+> - **Built:** the outcomes of § 3.1 with `status`, `reason` and `retry_after_s`, in M2.10 as
+>   specified in [typed-fetch-results.md](typed-fetch-results.md). What § 3.1 calls `changed` is
+>   `fetched` there, and `incomplete` stands beside it, for a page that came without its text.
+>   `silent` in reads and in `tided features`. After a 404 or 410 of a module, `relocation_hint` in `tided status -json`: the
 >   likeliest new address, as a proposal.
 > - **Built differently:** `expected_cadence` and `silence_factor` belong to `[module.freshness]`, and
 >   the factor is 2 unless it is set
