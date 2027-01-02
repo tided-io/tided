@@ -178,6 +178,10 @@ type index struct {
 	// RobotsPolicy is the robots policy of the most recent fetch that produced or confirmed this
 	// version ("" when robots.txt was enforced, RobotsPolicyOptOut when it was skipped; DR-011).
 	RobotsPolicy string `json:"robots_policy,omitempty"`
+	// SourceAsOf is the date the source gave the content when it was first stored, with its basis
+	// (DR-007). A later fetch of the same content does not move it.
+	SourceAsOf      time.Time `json:"source_as_of,omitzero"`
+	SourceAsOfBasis string    `json:"source_as_of_basis,omitempty"`
 }
 
 // RobotsPolicyOptOut marks content fetched with a robots.txt check skipped by operator opt-out
@@ -631,7 +635,8 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 	s := GetState(project, name)
 	prev, prevDir := latestIndex(project, name)
 	policy := cleanRobotsPolicy(meta.RobotsPolicy)
-	idx := index{Paths: map[string]entry{}, RobotsPolicy: policy}
+	asOf, basis := meta.sourceDate()
+	idx := index{Paths: map[string]entry{}, RobotsPolicy: policy, SourceAsOf: asOf, SourceAsOfBasis: basis}
 	blobs := map[string][]byte{}
 	for _, f := range files {
 		sum := sha256.Sum256(f.Content)
@@ -691,7 +696,7 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 	s.LastModified = strings.TrimSpace(meta.LastModified)
 	s.RobotsPolicy = policy
 	// The date belongs to this content: one the source no longer gives is not kept for it.
-	s.SourceAsOf, s.SourceAsOfBasis = meta.sourceDate()
+	s.SourceAsOf, s.SourceAsOfBasis = asOf, basis
 	if meta.Recipe != nil {
 		if merged, rerr := normalizeAndMergeRecipe(s.Recipe, *meta.Recipe, now); rerr == nil {
 			s.Recipe = merged

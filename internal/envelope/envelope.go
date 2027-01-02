@@ -159,9 +159,10 @@ func sliceUTF8(content []byte, start, maxBytes int) ([]byte, bool) {
 
 // ForVersion returns e describing one retained version: its robots_policy is the version's own,
 // the policy of the fetch that produced or last confirmed that version, and not the policy of the
-// module's most recent fetch (DR-011).
+// module's most recent fetch (DR-011). Its source date is the one it was captured with (DR-007).
 func (e Envelope) ForVersion(v store.VersionSummary) Envelope {
 	e.RobotsPolicy = v.RobotsPolicy
+	e.SourceAsOf, e.SourceAsOfBasis = fmtTime(v.SourceAsOf), v.SourceAsOfBasis
 	return e
 }
 

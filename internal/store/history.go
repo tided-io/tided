@@ -22,6 +22,10 @@ type VersionSummary struct {
 	// RobotsPolicy is "operator_opt_out" when the fetch that produced or last confirmed this
 	// version skipped a robots.txt check (DR-011), and empty when robots.txt was enforced.
 	RobotsPolicy string `json:"robots_policy,omitempty"`
+	// SourceAsOf is the date the source gave this content when it was captured, with its basis, and
+	// is absent when it gave none (DR-007).
+	SourceAsOf      time.Time `json:"source_as_of,omitzero"`
+	SourceAsOfBasis string    `json:"source_as_of_basis,omitempty"`
 }
 
 type retainedVersion struct {
@@ -85,6 +89,8 @@ func loadRetainedVersionsLocked(project, name string) ([]retainedVersion, error)
 				Paths:             paths,
 				Bytes:             totalBytes,
 				RobotsPolicy:      cleanRobotsPolicy(idx.RobotsPolicy),
+				SourceAsOf:        idx.SourceAsOf,
+				SourceAsOfBasis:   idx.SourceAsOfBasis,
 			},
 			dir: fullDir,
 			idx: idx,
