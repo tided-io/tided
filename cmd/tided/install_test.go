@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ func TestRenderLaunchdPlistAndSystemdUnit(t *testing.T) {
 	spec := serviceSpec{
 		BinPath:     "/usr/local/bin/tided",
 		StoreRoot:   "/tmp/tided-store",
+		Env:         []string{"TIDED_HOME=/tmp/tided-store", "PATH=/opt/a & b/bin:/100%/bin:/usr/bin"},
 		Tick:        15 * time.Second,
 		Concurrency: 32,
 		Shard:       "1/4",
@@ -27,7 +29,9 @@ func TestRenderLaunchdPlistAndSystemdUnit(t *testing.T) {
 	if err := xml.Unmarshal([]byte(plist), &parsed); err != nil {
 		t.Fatalf("launchd plist is not valid XML: %v\n%s", err, plist)
 	}
-	for _, want := range []string{launchdLabel, "/usr/local/bin/tided", "-tick", "15s", "-concurrency", "32", "-shard", "1/4", "-quiet", "TIDED_HOME"} {
+	for _, want := range []string{launchdLabel, "/usr/local/bin/tided", "-tick", "15s", "-concurrency", "32", "-shard", "1/4", "-quiet",
+		"<key>TIDED_HOME</key>\n    <string>/tmp/tided-store</string>",
+		"<key>PATH</key>\n    <string>/opt/a &amp; b/bin:/100%/bin:/usr/bin</string>"} {
 		if !strings.Contains(plist, want) {
 			t.Fatalf("plist missing %q:\n%s", want, plist)
 		}
@@ -38,10 +42,43 @@ func TestRenderLaunchdPlistAndSystemdUnit(t *testing.T) {
 	}
 
 	unit := renderSystemdUnit(spec)
-	for _, want := range []string{"ExecStart=/usr/local/bin/tided daemon -tick 15s -concurrency 32 -shard 1/4 -quiet", "TIDED_HOME=", "Restart=on-failure"} {
+	for _, want := range []string{"ExecStart=/usr/local/bin/tided daemon -tick 15s -concurrency 32 -shard 1/4 -quiet", "Restart=on-failure",
+		`Environment="TIDED_HOME=/tmp/tided-store"`, `Environment="PATH=/opt/a & b/bin:/100%%/bin:/usr/bin"`} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("systemd unit missing %q:\n%s", want, unit)
 		}
+	}
+}
+
+// A kept source can name a browser driver or a document reader that is a program of its own. The
+// service looks for it where the shell did that registered the service.
+func TestServiceEnvNamesWhereProgramsAre(t *testing.T) {
+	got := serviceEnv("/store", []string{
+		"TIDED_READER_PDF=/opt/readers/pdf",
+		"TIDED_DRIVER_PLAYWRIGHT=/opt/drivers/playwright",
+		"TIDED_BROWSER=/opt/chromium",
+		"PATH=/opt/bin:/usr/bin",
+		"NODE_PATH=/opt/node",
+		"PLAYWRIGHT_BROWSERS_PATH=/opt/browsers",
+		"TIDED_DRIVER_UNSET=",
+		"TIDED_HOME=/another/store",
+		"TIDED_ROBOTS_OPT_OUT=docs.example.org",
+		"TIDED_ALLOW_LOOPBACK=1",
+		"TIDED_WORKER_BIN=/tmp/worker",
+		"BRAVE_API_KEY=secret",
+		"HOME=/home/somebody",
+	})
+	want := []string{
+		"TIDED_HOME=/store",
+		"NODE_PATH=/opt/node",
+		"PATH=/opt/bin:/usr/bin",
+		"PLAYWRIGHT_BROWSERS_PATH=/opt/browsers",
+		"TIDED_BROWSER=/opt/chromium",
+		"TIDED_DRIVER_PLAYWRIGHT=/opt/drivers/playwright",
+		"TIDED_READER_PDF=/opt/readers/pdf",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the service is started with\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}
 }
 
@@ -50,11 +87,12 @@ func TestInstallAndUninstallDryRun(t *testing.T) {
 		t.Skip("launchd/systemd per-user service is Unix-only")
 	}
 	t.Setenv("TIDED_HOME", t.TempDir())
+	t.Setenv("PATH", "/folder/of/this/shell:"+os.Getenv("PATH"))
 	var ibuf bytes.Buffer
 	if err := installCommand([]string{"-tick", "5s", "-concurrency", "8", "-shard", "2/4", "-dry-run"}, &ibuf); err != nil {
 		t.Fatalf("install -dry-run: %v", err)
 	}
-	if !strings.Contains(ibuf.String(), "dry-run:") || !strings.Contains(ibuf.String(), "2/4") {
+	if !strings.Contains(ibuf.String(), "dry-run:") || !strings.Contains(ibuf.String(), "2/4") || !strings.Contains(ibuf.String(), "/folder/of/this/shell:") {
 		t.Fatalf("unexpected install dry-run output:\n%s", ibuf.String())
 	}
 

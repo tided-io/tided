@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ const (
 type serviceSpec struct {
 	BinPath     string
 	StoreRoot   string
+	Env         []string // NAME=value, in the order it is written
 	Tick        time.Duration
 	Concurrency int
 	Shard       string
@@ -41,6 +43,25 @@ func (s serviceSpec) daemonArgs() []string {
 		args = append(args, "-quiet")
 	}
 	return args
+}
+
+// serviceEnv is what the service is started with: its store, and where this shell finds the programs
+// a fetch can start. launchd and systemd give a service a PATH of system folders, and a browser
+// driver, a document reader or the node a driver is written for is seldom in one of them. What changes
+// the rules of a fetch, such as TIDED_ROBOTS_OPT_OUT, stays out: an operator writes it into the file.
+func serviceEnv(storeRoot string, environ []string) []string {
+	var found []string
+	for _, entry := range environ {
+		name, value, _ := strings.Cut(entry, "=")
+		switch {
+		case value == "":
+		case name == "PATH", name == "NODE_PATH", name == "PLAYWRIGHT_BROWSERS_PATH", name == "TIDED_BROWSER",
+			strings.HasPrefix(name, "TIDED_DRIVER_"), strings.HasPrefix(name, "TIDED_READER_"):
+			found = append(found, entry)
+		}
+	}
+	sort.Strings(found)
+	return append([]string{"TIDED_HOME=" + storeRoot}, found...)
 }
 
 func xmlEscapeString(s string) string {
@@ -60,9 +81,12 @@ func renderLaunchdPlist(spec serviceSpec) string {
 		b.WriteString("    <string>" + xmlEscapeString(a) + "</string>\n")
 	}
 	b.WriteString("  </array>\n")
-	if spec.StoreRoot != "" {
+	if len(spec.Env) > 0 {
 		b.WriteString("  <key>EnvironmentVariables</key>\n  <dict>\n")
-		b.WriteString("    <key>TIDED_HOME</key>\n    <string>" + xmlEscapeString(spec.StoreRoot) + "</string>\n")
+		for _, entry := range spec.Env {
+			name, value, _ := strings.Cut(entry, "=")
+			b.WriteString("    <key>" + xmlEscapeString(name) + "</key>\n    <string>" + xmlEscapeString(value) + "</string>\n")
+		}
 		b.WriteString("  </dict>\n")
 	}
 	logPath := filepath.Join(spec.StoreRoot, "daemon.log")
@@ -90,8 +114,9 @@ func renderSystemdUnit(spec serviceSpec) string {
 	var b strings.Builder
 	b.WriteString("[Unit]\nDescription=TIDED local context keeper daemon\nAfter=network-online.target\n\n")
 	b.WriteString("[Service]\nType=simple\n")
-	if spec.StoreRoot != "" {
-		b.WriteString("Environment=TIDED_HOME=" + strconv.Quote(spec.StoreRoot) + "\n")
+	for _, entry := range spec.Env {
+		// systemd reads a percent sign as the start of a specifier, such as %h for the home directory.
+		b.WriteString("Environment=" + strconv.Quote(strings.ReplaceAll(entry, "%", "%%")) + "\n")
 	}
 	b.WriteString("ExecStart=" + strings.Join(quoted, " ") + "\n")
 	b.WriteString("Restart=on-failure\nRestartSec=5s\n\n")
@@ -138,6 +163,7 @@ func installCommand(args []string, stdout io.Writer) error {
 	spec := serviceSpec{
 		BinPath:     bin,
 		StoreRoot:   store.Root(),
+		Env:         serviceEnv(store.Root(), os.Environ()),
 		Tick:        *tick,
 		Concurrency: *conc,
 		Shard:       *shardSpec,
