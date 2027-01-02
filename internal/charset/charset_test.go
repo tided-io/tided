@@ -76,6 +76,8 @@ func TestToUTF8(t *testing.T) {
 		{"pdf", "text/html; charset=iso-8859-1", "%PDF-1.7\n\xe2\xe3\xcf\xd3\n", "%PDF-1.7\n\xe2\xe3\xcf\xd3\n", ""},
 		{"text with a payload", "text/plain", "#!/bin/sh\n" + strings.Repeat("# fare\n", 100) + "\xff\x00\xfe", "#!/bin/sh\n" + strings.Repeat("# fare\n", 100) + "\xff\x00\xfe", ""},
 		{"page with a stray NUL", "text/html", page("", western+"\x00"), page("", french+"\x00"), "windows-1252"},
+		{"page with a stray NUL that opens with any tag", "text/html", "<center>" + western + "\x00</center>", "<center>" + french + "\x00</center>", "windows-1252"},
+		{"picture sent as a page", "text/html", "\x89PNG\r\n\x1a\n\x00\xe9", "\x89PNG\r\n\x1a\n\x00\xe9", ""},
 		{"empty", "text/html; charset=gbk", "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

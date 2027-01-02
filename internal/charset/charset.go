@@ -59,7 +59,7 @@ func ToUTF8(doc []byte, contentType string) (text []byte, from string) {
 	switch {
 	case wide && hasNUL, name == escapedName && hasEscape:
 		// Text in these two passes for UTF-8, so the label alone tells.
-	case valid, !isText(doc):
+	case valid, !isText(doc, contentType):
 		return doc, ""
 	case (name == "" || name == westernName || saysUTF8) && mostlyUTF8(doc):
 		name = utf8Name
@@ -209,9 +209,12 @@ func mostlyUTF8(doc []byte) bool {
 
 // isText reports whether a document that is not UTF-8 can be text in another encoding. It opens
 // like text, and holds no NUL, which only a page may have by accident.
-func isText(doc []byte) bool {
+func isText(doc []byte, contentType string) bool {
 	kind := http.DetectContentType(doc)
 	if strings.HasPrefix(kind, "text/html") {
+		return true
+	}
+	if isPage(mediaType(contentType)) && bytes.HasPrefix(bytes.TrimLeft(doc, " \t\r\n"), []byte("<")) {
 		return true
 	}
 	return strings.HasPrefix(kind, "text/") && bytes.IndexByte(doc, 0) < 0
