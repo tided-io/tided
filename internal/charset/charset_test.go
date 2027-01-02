@@ -59,6 +59,10 @@ func TestToUTF8(t *testing.T) {
 		{"no type", "", page("", western), page("", french), "windows-1252"},
 		{"utf-8 by its label only", "text/csv; charset=utf-8", "fare\n" + western, "fare\n" + french, "windows-1252"},
 		{"one damaged letter", "text/html; charset=utf-8", page("", french+" caf\xe9"), page("", french+" caf\ufffd"), "utf-8"},
+		{"one damaged letter beside a name of old", "text/html; charset=utf-8", page(`<meta charset="gb2312">`, chinese+"\xb3"), page(`<meta charset="gb2312">`, chinese+"\ufffd"), "utf-8"},
+		{"one damaged letter in a page that names two", "text/html", page(`<meta charset="utf-8"><meta charset="gb2312">`, chinese+"\xb3"), page(`<meta charset="utf-8"><meta charset="gb2312">`, chinese+"\ufffd"), "utf-8"},
+		{"one damaged letter in a page that says utf-8 under a name of old", "text/html; charset=gbk", page(`<meta charset="utf-8">`, chinese+"\xb3"), page(`<meta charset="utf-8">`, chinese+"\ufffd"), "utf-8"},
+		{"another encoding under the page's own utf-8", "text/html; charset=gbk", page(`<meta charset="utf-8">`, gbk), page(`<meta charset="utf-8">`, chinese), "gbk"},
 		{"one damaged letter under the default label of a server", "text/html; charset=iso-8859-1", page("", french+" caf\xe9"), page("", french+" caf\ufffd"), "utf-8"},
 
 		{"utf-8 mark", "application/json", "\xef\xbb\xbf{\"fare\":2}", "{\"fare\":2}", "utf-8"},

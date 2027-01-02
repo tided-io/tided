@@ -35,9 +35,10 @@ var marks = []struct{ name, mark string }{
 // before any label does, because a label is often no more than the default of a server: a document
 // that is valid UTF-8 is UTF-8, for text in another encoding is that only by a rare chance. Any
 // other is read by the charset of its Content-Type, then by the encoding it names itself. When
-// neither names one, or the name is windows-1252, it is UTF-8 with some damaged letters if most
-// of its letters read as UTF-8, and windows-1252, the encoding browsers fall back to, if not.
-// What does not look like text is returned as it came.
+// neither names one, the name is windows-1252, or one of the two says UTF-8 and the other does not,
+// it is UTF-8 with some damaged letters if most of its letters read as UTF-8. If not, the other
+// name counts, and without one windows-1252, the encoding browsers fall back to. What does not look
+// like text is returned as it came.
 func ToUTF8(doc []byte, contentType string) (text []byte, from string) {
 	for _, m := range marks {
 		if rest, ok := bytes.CutPrefix(doc, []byte(m.mark)); ok {
@@ -50,8 +51,9 @@ func ToUTF8(doc []byte, contentType string) (text []byte, from string) {
 		return doc, ""
 	}
 	name := nameOf(assigned(contentType, "charset"))
+	own, saysUTF8 := named(doc, contentType)
 	if name == "" || name == utf8Name {
-		name = named(doc, contentType)
+		name, saysUTF8 = own, saysUTF8 || name == utf8Name
 	}
 	wide := strings.HasPrefix(name, utf16Prefix)
 	switch {
@@ -59,7 +61,7 @@ func ToUTF8(doc []byte, contentType string) (text []byte, from string) {
 		// Text in these two passes for UTF-8, so the label alone tells.
 	case valid, !isText(doc):
 		return doc, ""
-	case (name == "" || name == westernName) && mostlyUTF8(doc):
+	case (name == "" || name == westernName || saysUTF8) && mostlyUTF8(doc):
 		name = utf8Name
 	case name == "" || wide:
 		name = westernName
@@ -105,33 +107,35 @@ func nameOf(label string) string {
 
 // named returns the encoding a document names itself, in its XML declaration or, when it is a
 // page, in the first <meta> that does, and "" when it names none. Its bytes have shown by now that
-// it is not UTF-8, and a name that could be read is not written in UTF-16, so these two are passed
-// over.
-func named(doc []byte, contentType string) string {
+// it is not plain UTF-8, and a name that could be read is not written in UTF-16, so these two are
+// passed over. saysUTF8 reports whether UTF-8 was named on the way.
+func named(doc []byte, contentType string) (name string, saysUTF8 bool) {
 	other := func(label string) string {
-		if name := nameOf(label); name != utf8Name && !strings.HasPrefix(name, utf16Prefix) {
+		switch name := nameOf(label); {
+		case name == utf8Name:
+			saysUTF8 = true
+			return ""
+		case strings.HasPrefix(name, utf16Prefix):
+			return ""
+		default:
 			return name
 		}
-		return ""
 	}
 	if rest, ok := bytes.CutPrefix(bytes.TrimLeft(doc, " \t\r\n"), []byte("<?xml")); ok {
 		if decl, _, ok := bytes.Cut(rest, []byte("?>")); ok {
 			if name := other(assigned(string(decl), "encoding")); name != "" {
-				return name
+				return name, saysUTF8
 			}
 		}
 	}
-	media, _, _ := strings.Cut(contentType, ";")
-	switch strings.ToLower(strings.TrimSpace(media)) {
-	case "", "text/html", "application/xhtml+xml":
-	default:
-		return ""
+	if media := mediaType(contentType); media != "" && !isPage(media) {
+		return "", saysUTF8
 	}
 	z := html.NewTokenizer(bytes.NewReader(doc))
 	for {
 		switch z.Next() {
 		case html.ErrorToken:
-			return ""
+			return "", saysUTF8
 		case html.StartTagToken, html.SelfClosingTagToken:
 			tag, more := z.TagName()
 			if string(tag) != "meta" {
@@ -154,7 +158,7 @@ func named(doc []byte, contentType string) string {
 				label = assigned(content, "charset")
 			}
 			if name := other(label); name != "" {
-				return name
+				return name, saysUTF8
 			}
 		}
 	}
@@ -211,4 +215,13 @@ func isText(doc []byte) bool {
 		return true
 	}
 	return strings.HasPrefix(kind, "text/") && bytes.IndexByte(doc, 0) < 0
+}
+
+func mediaType(contentType string) string {
+	media, _, _ := strings.Cut(contentType, ";")
+	return strings.ToLower(strings.TrimSpace(media))
+}
+
+func isPage(media string) bool {
+	return media == "text/html" || media == "application/xhtml+xml"
 }
