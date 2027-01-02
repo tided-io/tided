@@ -319,7 +319,7 @@ so exact provenance and freshness travel with the content on every client:
 }
 ```
 
-Binary payloads (PDFs, archives, non-UTF-8; excluding `image/svg+xml`) set `"binary": true`,
+Binary payloads (PDFs, archives, raw bytes that are not UTF-8; excluding `image/svg+xml`) set `"binary": true`,
 `"content": ""`, and `"tokens_estimate": 0` while preserving `sha256`, `source`, `content_type`,
 and `bytes`. A read or `tided_grep` over budget returns the same envelope with `content` empty,
 `truncated: true` and a `refused` field naming the ceiling (`"refused": "tokens_per_day"`).

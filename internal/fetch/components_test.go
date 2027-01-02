@@ -12,7 +12,7 @@ import (
 func TestShapeWithContextComponents(t *testing.T) {
 	body := []byte(`<html><body><h1>API v3</h1><table><tr><th>Model</th><th>Context</th></tr><tr><td>alpha</td><td>128k</td></tr></table><input type="password" value="pw-hidden"><script>fetch("https://api.example.org/v3");</script></body></html>`)
 
-	out, mime, err := ShapeWithContext(context.Background(), "components", body, "text/html; charset=utf-8", "https://docs.example.org/ref", false, nil)
+	out, mime, err := ShapeWithContext(context.Background(), "components", body, "", "text/html; charset=utf-8", "https://docs.example.org/ref", false, nil)
 	if err != nil {
 		t.Fatalf("ShapeWithContext http_html: %v", err)
 	}
@@ -28,7 +28,7 @@ func TestShapeWithContextComponents(t *testing.T) {
 	}
 
 	// Rendered DOM sets representation=rendered_dom and honors parser module filtering.
-	out2, _, err := ShapeWithContext(context.Background(), "components", body, "text/html", "https://docs.example.org/ref", true, []string{"text", "tables"})
+	out2, _, err := ShapeWithContext(context.Background(), "components", body, "", "text/html", "https://docs.example.org/ref", true, []string{"text", "tables"})
 	if err != nil {
 		t.Fatalf("ShapeWithContext rendered_dom: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestShapeWithContextComponents(t *testing.T) {
 	}
 
 	// Non-HTML response marks unsupported cleanly rather than fabricating HTML components.
-	out3, mime3, err := ShapeWithContext(context.Background(), "components", []byte(`{"ok":true}`), "application/json", "https://docs.example.org/data.json", false, nil)
+	out3, mime3, err := ShapeWithContext(context.Background(), "components", []byte(`{"ok":true}`), "", "application/json", "https://docs.example.org/data.json", false, nil)
 	if err != nil || mime3 != "application/json" {
 		t.Fatalf("non-HTML err=%v mime=%q", err, mime3)
 	}
@@ -59,7 +59,7 @@ func TestShapeWithContextComponents(t *testing.T) {
 	// Context cancellation fails closed.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := ShapeWithContext(ctx, "components", body, "text/html", "https://docs.example.org/", false, nil); !errors.Is(err, context.Canceled) {
+	if _, _, err := ShapeWithContext(ctx, "components", body, "", "text/html", "https://docs.example.org/", false, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled err = %v, want context.Canceled", err)
 	}
 }

@@ -4,10 +4,12 @@ import (
 	"encoding/xml"
 	"fmt"
 	"strings"
+
+	"github.com/tided-io/tided/internal/charset"
 )
 
-// Feed turns an RSS 2.0 or Atom body into text: one block per entry, newest first as the feed
-// lists them, each with title, link, date and the summary stripped to text.
+// Feed turns an RSS 2.0 or Atom body in UTF-8 into text: one block per entry, newest first as the
+// feed lists them, each with title, link, date and the summary stripped to text.
 func Feed(body []byte) ([]byte, error) {
 	type atomLink struct {
 		Href string `xml:"href,attr"`
@@ -43,7 +45,7 @@ func Feed(body []byte) ([]byte, error) {
 	}
 	var b strings.Builder
 	var a atomFeed
-	if err := xml.Unmarshal(body, &a); err == nil && a.XMLName.Local == "feed" {
+	if err := charset.NewXMLDecoder(body).Decode(&a); err == nil && a.XMLName.Local == "feed" {
 		fmt.Fprintf(&b, "feed: %s\nupdated: %s\nentries: %d\n\n", strings.TrimSpace(a.Title), a.Updated, len(a.Entries))
 		for i, e := range a.Entries {
 			link := ""
@@ -77,7 +79,7 @@ func Feed(body []byte) ([]byte, error) {
 		Items   []rdfItem `xml:"item"`
 	}
 	var d rdf
-	if err := xml.Unmarshal(body, &d); err == nil && d.XMLName.Local == "RDF" {
+	if err := charset.NewXMLDecoder(body).Decode(&d); err == nil && d.XMLName.Local == "RDF" {
 		fmt.Fprintf(&b, "feed: %s\nentries: %d\n\n", strings.TrimSpace(d.Title), len(d.Items))
 		for i, it := range d.Items {
 			fmt.Fprintf(&b, "%d. %s\nlink: %s\nupdated: %s\n%s\n\n", i+1, strings.TrimSpace(it.Title), it.Link, it.Date, strings.TrimSpace(HTMLToText(it.Desc)))
@@ -85,7 +87,7 @@ func Feed(body []byte) ([]byte, error) {
 		return []byte(b.String()), nil
 	}
 	var r rss
-	if err := xml.Unmarshal(body, &r); err == nil && r.XMLName.Local == "rss" {
+	if err := charset.NewXMLDecoder(body).Decode(&r); err == nil && r.XMLName.Local == "rss" {
 		fmt.Fprintf(&b, "feed: %s\nentries: %d\n\n", strings.TrimSpace(r.Channel.Title), len(r.Channel.Items))
 		for i, it := range r.Channel.Items {
 			fmt.Fprintf(&b, "%d. %s\nlink: %s\nid: %s\nupdated: %s\n%s\n\n", i+1, strings.TrimSpace(it.Title), it.Link, it.GUID, it.PubDate, strings.TrimSpace(HTMLToText(it.Description)))

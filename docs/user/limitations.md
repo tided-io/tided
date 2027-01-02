@@ -87,8 +87,10 @@ unfinished phase item so readers can judge what works today versus what remains 
   older than the grace window. Retention runs after a stored fetch; an HTTP `304 Not Modified` poll
   does not prune.
 - **Binary artifacts are intentionally withheld from text reads:** PDFs, archives, images, and
-  invalid UTF-8 (excluding `image/svg+xml`) return `"binary": true`, `"content": ""`, and
-  `"tokens_estimate": 0` with exact `sha256`, `bytes`, `source`, and `content_type`.
+  what `shape = "raw"` or a local folder holds that is not UTF-8 (excluding `image/svg+xml`)
+  return `"binary": true`, `"content": ""`, and `"tokens_estimate": 0` with exact `sha256`,
+  `bytes`, `source`, and `content_type`. The text of a page, feed or file in an older encoding is
+  converted to UTF-8 when it is fetched. `shape = "news"` reads pages and feeds in UTF-8 only.
 
 ## Local daemon and upkeep
 

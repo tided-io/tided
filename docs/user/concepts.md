@@ -11,7 +11,9 @@ Every read over CLI (`tided read`) or MCP (`resources/read`, `tided_read`) retur
 - `fresh_as_of`, `changed_since`, and `stale` — when the source was last verified and when its content last changed
 - `bytes`, `tokens_estimate`, `truncated`, and `refused` — size accounting and budget enforcement
 
-Binary payloads (such as PDFs, archives, images, or invalid UTF-8) set `"binary": true`, return an empty `"content"`, set `"tokens_estimate": 0`, and preserve the exact `sha256`, `bytes`, `source`, and `content_type`.
+Binary payloads (such as PDFs, archives, or images) set `"binary": true`, return an empty `"content"`, set `"tokens_estimate": 0`, and preserve the exact `sha256`, `bytes`, `source`, and `content_type`.
+
+Text is stored in UTF-8. A page, feed or file in an older encoding, such as windows-1252, Shift_JIS or GBK, is converted when it is fetched. `shape = "raw"` keeps the bytes as they came, so a document that is not UTF-8 reads as binary there.
 
 ## Version retention
 

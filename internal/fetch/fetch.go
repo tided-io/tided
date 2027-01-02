@@ -4,6 +4,7 @@ package fetch
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/tided-io/tided/internal/charset"
 	"github.com/tided-io/tided/internal/netguard"
 	"github.com/tided-io/tided/internal/pagecomp"
 	"github.com/tided-io/tided/internal/robots"
@@ -322,7 +324,7 @@ func (c *Client) waitForOrigin(ctx context.Context, origin string) error {
 
 // FetchResult holds the payload, metadata, HTTP conditional-GET validators, and optional redirect trace.
 type FetchResult struct {
-	Body          []byte
+	Body          []byte // as the response held it; Text is the same document in UTF-8
 	ContentType   string
 	FinalURL      string
 	StatusCode    int
@@ -330,6 +332,14 @@ type FetchResult struct {
 	LastModified  string
 	NotModified   bool
 	RedirectTrace *RedirectTrace
+
+	contentType string // the Content-Type with its parameters, as the response sent it
+}
+
+// Text returns the body of a text document in UTF-8, and the name of the encoding it was read in,
+// "" when that is the body byte for byte. A body that is no text is returned as it came.
+func (r FetchResult) Text() (text []byte, from string) {
+	return charset.ToUTF8(r.Body, cmp.Or(r.contentType, r.ContentType))
 }
 
 func (c *Client) doOnce(ctx context.Context, u *url.URL, maxBytes int, etag, lastModified string, extraHeaders map[string]string) ([]byte, int, http.Header, error) {
@@ -798,11 +808,15 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 			u = next
 			continue
 		}
-		ct := hdr.Get("Content-Type")
-		if i := strings.Index(ct, ";"); i >= 0 {
-			ct = ct[:i]
+		normCT := normalizeCT(hdr.Get("Content-Type"))
+		res := FetchResult{
+			Body:          body,
+			ContentType:   normCT,
+			FinalURL:      u.String(),
+			StatusCode:    status,
+			RedirectTrace: trace,
+			contentType:   hdr.Get("Content-Type"),
 		}
-		normCT := strings.ToLower(strings.TrimSpace(ct))
 		if status < 200 || status > 299 {
 			if !allowNon2xx {
 				return FetchResult{}, statusError(status, hdr, c.now(), fmt.Errorf("%s: status %d", u.String(), status))
@@ -820,18 +834,13 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 				trace.HopCount = len(trace.Hops)
 				trace.Complete = true
 			}
-			return FetchResult{
-				Body:          body,
-				ContentType:   normCT,
-				FinalURL:      u.String(),
-				StatusCode:    status,
-				RedirectTrace: trace,
-			}, nil
+			return res, nil
 		}
-		if followRefresh && IsHTMLDocument(ct, body) {
+		text, _ := res.Text()
+		if followRefresh && IsHTMLDocument(normCT, text) {
 			// A page that sends its reader on at once is a redirect written in HTML. The target is
 			// one more hop: the same hop limit, loop check, robots.txt check and target rules.
-			if target, ok := instantRefreshTarget(body, u); ok {
+			if target, ok := instantRefreshTarget(text, u); ok {
 				next, err := c.redirectTarget(u, target, status)
 				if err != nil {
 					return FetchResult{}, err
@@ -853,23 +862,14 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 			trace.HopCount = len(trace.Hops)
 			trace.Complete = true
 			if normCT == "" || strings.Contains(normCT, "html") {
-				trace.MetaRefreshTargets, trace.JSRedirectIndicators = InspectHTMLRedirects(body, u.String())
+				trace.MetaRefreshTargets, trace.JSRedirectIndicators = InspectHTMLRedirects(text, u.String())
 			}
 		}
-		var respETag, respLM string
 		if hop == 0 {
-			respETag = strings.TrimSpace(hdr.Get("ETag"))
-			respLM = strings.TrimSpace(hdr.Get("Last-Modified"))
+			res.ETag = strings.TrimSpace(hdr.Get("ETag"))
+			res.LastModified = strings.TrimSpace(hdr.Get("Last-Modified"))
 		}
-		return FetchResult{
-			Body:          body,
-			ContentType:   normCT,
-			FinalURL:      u.String(),
-			StatusCode:    status,
-			ETag:          respETag,
-			LastModified:  respLM,
-			RedirectTrace: trace,
-		}, nil
+		return res, nil
 	}
 	return FetchResult{}, failed(OutcomeFailedPermanent, ReasonRedirectRefused, 0, fmt.Errorf("%s: redirect limit reached", rawURL))
 }
@@ -907,7 +907,7 @@ func Shape(shape string, body []byte, contentType string) ([]byte, string) {
 // ShapeWithBase turns a fetched body into stored text, using baseURL to resolve relative links
 // when shape is "links" or "components".
 func ShapeWithBase(shape string, body []byte, contentType, baseURL string) ([]byte, string) {
-	out, mime, err := ShapeWithContext(context.Background(), shape, body, contentType, baseURL, false, nil)
+	out, mime, err := ShapeWithContext(context.Background(), shape, body, "", contentType, baseURL, false, nil)
 	if err != nil {
 		return body, contentType
 	}
@@ -915,8 +915,9 @@ func ShapeWithBase(shape string, body []byte, contentType, baseURL string) ([]by
 }
 
 // ShapeWithContext shapes a fetched response body with explicit context, render representation,
-// and optional parser module selection (for shape="components").
-func ShapeWithContext(ctx context.Context, shape string, body []byte, contentType, baseURL string, rendered bool, parsers []string) ([]byte, string, error) {
+// and optional parser module selection (for shape="components"). body is in UTF-8, read in the
+// encoding from (FetchResult.Text), unless shape is "raw".
+func ShapeWithContext(ctx context.Context, shape string, body []byte, from, contentType, baseURL string, rendered bool, parsers []string) ([]byte, string, error) {
 	if shape == "components" {
 		opts := pagecomp.DefaultOptions()
 		if len(parsers) > 0 {
@@ -935,6 +936,7 @@ func ShapeWithContext(ctx context.Context, shape string, body []byte, contentTyp
 			Body:           body,
 			DocumentURL:    baseURL,
 			ContentType:    contentType,
+			Charset:        from,
 			Representation: rep,
 		}, opts)
 		if err != nil {

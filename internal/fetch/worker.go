@@ -310,8 +310,10 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 	needTrace := HasTool(tools, ToolRedirectTrace)
 	needShot := HasTool(tools, ToolScreenshot)
 
-	var body, shotBytes []byte
-	var ct, finalURL, etag, lastModified string
+	// body is the response as it came. text is the same document in UTF-8 and from the encoding it
+	// was read in, "" when the two are one.
+	var body, text, shotBytes []byte
+	var ct, from, finalURL, etag, lastModified string
 	var httpStatus int
 	var trace *RedirectTrace
 	if useRender {
@@ -336,6 +338,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		if err != nil {
 			return failResponse(err)
 		}
+		text = body // a browser hands over what it has read
 		if trace != nil && (ct == "" || strings.Contains(ct, "html")) {
 			trace.MetaRefreshTargets, trace.JSRedirectIndicators = InspectHTMLRedirects(body, finalURL)
 		}
@@ -362,6 +365,7 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 			}
 		}
 		body, ct, finalURL, etag, lastModified = res.Body, res.ContentType, res.FinalURL, res.ETag, res.LastModified
+		text, from = res.Text()
 		httpStatus = res.StatusCode
 		trace = res.RedirectTrace
 	}
@@ -376,6 +380,8 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 	if captureMode == CapturePackage {
 		files, err := BuildCapturePackage(ctx, PackageBuildInput{
 			RawBody:      body,
+			Text:         text,
+			Charset:      from,
 			ContentType:  ct,
 			FinalURL:     finalURL,
 			HTTPStatus:   httpStatus,
@@ -399,14 +405,19 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 			LastModified: lastModified,
 			Outcome:      OutcomeFetched,
 			Status:       httpStatus,
-			Title:        pageTitle(ct, body),
-			Signals:      observe(body, ct),
+			Title:        pageTitle(ct, text),
+			Signals:      observe(text, ct),
 		}
 	}
 
 	if strings.TrimSpace(req.Reader) != "" {
+		// The readers in the keeper read text. One outside it reads the file itself.
+		in := text
+		if reader.IsExternal(req.Reader) {
+			in = body
+		}
 		rOut, rErr := reader.Dispatch(ctx, req.Reader, req.ReaderBin, reader.Input{
-			Bytes:    body,
+			Bytes:    in,
 			MIMEType: ct,
 			URL:      finalURL,
 			MaxBytes: maxBytes,
@@ -451,7 +462,10 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		return resp
 	}
 
-	content, mime, err := ShapeWithContext(ctx, req.Shape, body, ct, finalURL, useRender, req.Parsers)
+	if req.Shape == "raw" {
+		text = body
+	}
+	content, mime, err := ShapeWithContext(ctx, req.Shape, text, from, ct, finalURL, useRender, req.Parsers)
 	if err != nil {
 		return failResponse(err)
 	}
@@ -474,8 +488,8 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		ETag:         etag,
 		LastModified: lastModified,
 		Status:       httpStatus,
-		Title:        pageTitle(ct, body),
-		Signals:      observe(body, ct),
+		Title:        pageTitle(ct, text),
+		Signals:      observe(text, ct),
 	}
 	assess(&resp, req.Shape, useRender, len(bytes.TrimSpace(content)))
 	return resp

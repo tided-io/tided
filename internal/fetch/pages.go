@@ -179,12 +179,11 @@ func (c *Client) crawlPagesWithStats(ctx context.Context, startURL string, opts 
 			}
 		}
 
-		var body []byte
-		var ct, finalStr string
+		var res FetchResult
 		if opts.Render {
-			body, ct, finalStr, err = c.FetchRendered(ctx, cur.String(), opts.MaxBytes, opts.BrowserPath)
+			res.Body, res.ContentType, res.FinalURL, err = c.FetchRendered(ctx, cur.String(), opts.MaxBytes, opts.BrowserPath)
 		} else {
-			body, ct, finalStr, err = c.Fetch(ctx, cur.String(), opts.MaxBytes)
+			res, err = c.FetchConditional(ctx, cur.String(), opts.MaxBytes, "", "")
 		}
 		if err != nil {
 			if isSeed {
@@ -196,14 +195,14 @@ func (c *Client) crawlPagesWithStats(ctx context.Context, startURL string, opts 
 			continue
 		}
 
-		finalURL, parseErr := parseWebURL(finalStr)
+		finalURL, parseErr := parseWebURL(res.FinalURL)
 		if parseErr != nil {
 			finalURL = cur
 		}
 		finalURL.Fragment = ""
 		if originOf(finalURL) != seedOrigin {
 			if isSeed {
-				return nil, 0, failed(OutcomeFailedPermanent, ReasonRedirectRefused, 0, fmt.Errorf("%s: redirected outside origin to %s", startURL, finalStr))
+				return nil, 0, failed(OutcomeFailedPermanent, ReasonRedirectRefused, 0, fmt.Errorf("%s: redirected outside origin to %s", startURL, res.FinalURL))
 			}
 			continue
 		}
@@ -213,15 +212,16 @@ func (c *Client) crawlPagesWithStats(ctx context.Context, startURL string, opts 
 			continue
 		}
 
-		if len(body) > maxRawBytes {
-			maxRawBytes = len(body)
+		if len(res.Body) > maxRawBytes {
+			maxRawBytes = len(res.Body)
 		}
-		content, mime := ShapeWithBase("page", body, ct, finalURL.String())
+		text, _ := res.Text()
+		content, mime := ShapeWithBase("page", text, res.ContentType, finalURL.String())
 		sp := storePathForURL(finalURL)
 		byPath[sp] = store.File{Path: sp, Content: content, MIMEType: mime}
 
-		if ct == "" || strings.Contains(strings.ToLower(ct), "html") {
-			for _, link := range extractHrefs(body, finalURL) {
+		if ct := res.ContentType; ct == "" || strings.Contains(strings.ToLower(ct), "html") {
+			for _, link := range extractHrefs(text, finalURL) {
 				if originOf(link) != seedOrigin {
 					continue
 				}

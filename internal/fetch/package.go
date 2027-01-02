@@ -74,7 +74,9 @@ type CaptureScreenshotManifest struct {
 
 // PackageBuildInput supplies all captured artifacts to assemble an atomic multi-file package.
 type PackageBuildInput struct {
-	RawBody      []byte
+	RawBody      []byte // stored as it came
+	Text         []byte // the page in UTF-8, which the parts are read from; RawBody when nil
+	Charset      string // the encoding Text was read in, "" when it is RawBody
 	ContentType  string
 	FinalURL     string
 	HTTPStatus   int
@@ -140,10 +142,15 @@ func BuildCapturePackage(ctx context.Context, in PackageBuildInput) ([]WorkerFil
 		opts.StaticScriptSyntax = sel.ScriptSyntax
 	}
 
+	text := in.Text
+	if text == nil {
+		text = in.RawBody
+	}
 	doc, err := pagecomp.Extract(ctx, pagecomp.Input{
-		Body:           in.RawBody,
+		Body:           text,
 		DocumentURL:    in.FinalURL,
 		ContentType:    in.ContentType,
+		Charset:        in.Charset,
 		Representation: rep,
 	}, opts)
 	if err != nil {
@@ -160,7 +167,7 @@ func BuildCapturePackage(ctx context.Context, in PackageBuildInput) ([]WorkerFil
 	}
 
 	if strings.Contains(strings.ToLower(rawMIME), "html") {
-		if links := Links(in.RawBody, in.FinalURL); len(links) > 0 {
+		if links := Links(text, in.FinalURL); len(links) > 0 {
 			siblings = append(siblings, WorkerFile{Path: "links.txt", Content: links, MIMEType: "text/plain"})
 		}
 	}
