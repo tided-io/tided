@@ -1,6 +1,7 @@
 # DR-008: Untrusted-content trust envelope for MCP reads
 
-**Date:** 2026-12-19. **Status:** draft (open for collaborator review). **Maintainer:** veronaimars.
+**Date:** 2026-12-19. **Status:** draft (open for collaborator review), and built for the most part
+([What is built](#what-is-built)). **Maintainer:** veronaimars.
 **Catalyst:** Design proposal 3 (`untrusted-content-envelope.md`) by `@kitsumiko` (PR #8).
 
 ## Question
@@ -111,9 +112,24 @@ JSON-parsing consumers?
   whatever `-framing` says for the read tools, and the final URL and candidate feeds a page or its
   server reported travel in a fence of their own.
 
+## What is built
+
+The code followed this draft before its review. What the review changes here is changed there too.
+
+- **Layer 1:** the two blocks for `tided_read`, `tided_grep`, `tided_diff`, `tided_removals` and
+  resource reads. `delimited` has been the default of `tided mcp` from the start, without an opt-in
+  release before it. Block 1 has neither `knowable_at` nor a health record. The pages of a site stand
+  in one fence, parted by `## <path>` lines that a page can imitate.
+- **Layer 2:** `exposure = "structured"`, for the shapes `components`, `links` and `json` and for a
+  module with a reader.
+- **Layer 3:** a test holds the default server to packages that reach neither the network nor another
+  program (`internal/mcpserver/imports_test.go`).
+
+[Kept Sources](../user/kept-sources.md#what-an-agent-gets) is the user's side of it.
+
 ## Feedback invited (`@kitsumiko` and `@tided-io/open-source-leadership`)
 
-Before locking DR-008 and starting implementation, we invite feedback on:
+Before DR-008 is locked, we invite feedback on:
 
 - **Missed bypass or edge-case payloads** (for example multi-block MCP client rendering quirks,
   partial UTF-8 boundary slicing around fence tags, or diff-header spoofing in `tided_diff`).

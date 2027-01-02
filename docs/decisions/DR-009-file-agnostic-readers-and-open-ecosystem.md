@@ -1,6 +1,7 @@
 # DR-009: File-agnostic Reader interface, Merkle version storage, and open plugin repositories
 
-**Date:** 2026-12-19. **Status:** draft (open for collaborator review). **Maintainer:** veronaimars.
+**Date:** 2026-12-19. **Status:** draft (open for collaborator review), and built for the most part
+([What is built](#what-is-built)). **Maintainer:** veronaimars.
 **Catalyst:** Design proposals 4 and 5 (`version-history-and-removals.md`, `structured-document-lenses.md`)
 by `@kitsumiko` (PR #8) and per-module `keep_versions` retention (PR #4).
 
@@ -128,9 +129,26 @@ type Reader interface {
 - Agent reading tools gain format-clean extraction, section/page targeting, and low-token version
   diffs over the exact same bounded budget and trust envelope.
 
+## What is built
+
+The code followed this draft before its review. What the review changes here is changed there too.
+
+- **Part 1:** the interface with `csv`, `json-select` and the isolated external readers; `pdf`, `docx`
+  and `xlsx` are in `tided-plugins`. The original file is stored under the path `raw`, without an
+  ending. What a reader reports of itself (`Truncated`, `Coverage`, `Sections`) is not kept with the
+  version, so a table cut at `max_rows` does not say so. HTML is read outside of the interface.
+- **Part 2:** the three repositories.
+- **Part 3:** the shared blobs, in one pool for all modules
+  ([DR-010](DR-010-scale-engine-and-sharding.md)), `content_root_sha256`, `tided gc`, and versions,
+  reads as of a date, diffs and removals over the command line and MCP. Not built: `observed_at` (a
+  version's directory has its time as its name), a date for each path, `version` and `as_of` for
+  `tided_grep`, and the counts of a diff as features.
+
+[Kept Sources](../user/kept-sources.md) is the user's side of parts 1 and 3.
+
 ## Feedback invited (`@kitsumiko` and `@tided-io/open-source-leadership`)
 
-Before locking DR-009 and standing up `internal/reader` and `tided-reader-pdf`, we invite feedback on:
+Before DR-009 is locked, we invite feedback on:
 
 - **Missed format or hostile-document edge cases** (encrypted or scanned PDFs, huge CSV headers,
   streaming/size caps, or section-index granularity for targeted agent reads).

@@ -1,6 +1,7 @@
 # DR-007: Time-based and event-based freshness model, packed bitmasks, and policy-gate export
 
-**Date:** 2026-12-19. **Status:** draft (open for collaborator review). **Maintainer:** veronaimars.
+**Date:** 2026-12-19. **Status:** draft (open for collaborator review), and built for the most part
+([What is built](#what-is-built)). **Maintainer:** veronaimars.
 **Catalyst:** Design proposals 1, 2, and 6 by `@kitsumiko` (PR #8) and retry-backoff work (PR #3).
 
 ## Question
@@ -160,10 +161,33 @@ contract) can run deterministic 3-valued freshness, liveness, and materiality po
 - Existing `tided.toml` manifests keep working unchanged with zero mandatory external dependencies.
 - Canonical schemas publish to `tided-io/tided-spec/schemas/freshness/`.
 
+## What is built
+
+The code followed this draft before its review. What the review changes here is changed there too.
+
+- **Part 1:** `source_as_of` with its basis, for a source of one page, file or feed. A version has the
+  time it was captured as `captured_at`, in place of `knowable_at`. Not built: the basis
+  `sitemap-lastmod`, and dates for the paths of a module of several pages (`path-max`,
+  `source_as_of_oldest`, `paths_undated`).
+- **Part 2:** the typed outcomes ([typed fetch results](../design/typed-fetch-results.md)), `silent`,
+  and after a `404` or `410` the likeliest new address as `relocation_hint`. A `404` is
+  `failed_permanent` at once and does not wait for that search. Not built: the `health` record.
+- **Part 3:** the active window, the three tiers, `background_refresh` and `hold_on_transient_error`.
+  `allow_fallback_mirror` is accepted and does nothing.
+- **Part 4:** `tided corridor check` with its detectors (headers, sitemap, feed, hub) and
+  `tided invalidate`, which set `invalidated_at`, `invalidated_by` and `event_seq` for a module as a
+  whole. Both are commands; the daemon starts no detector by itself. Not built: nodes for the pages of
+  a module, and `verified_for_event`.
+- **Part 5:** the window, the ages, the tier and the trigger of a module in `tided features`, for
+  `tided gate`. `policy_graph` is accepted in a manifest and does nothing. Not exported:
+  `source_age_oldest_s`, `paths_undated`, `knowable_age_s`, `robots_outcome`, `fetch_outcome` and the
+  counts of a diff.
+
+[Kept Sources](../user/kept-sources.md) is the user's side of parts 1 to 3.
+
 ## Feedback invited (`@kitsumiko` and `@tided-io/open-source-leadership`)
 
-We have settled the core architectural direction above; before locking DR-007 and opening
-implementation PRs, we specifically invite feedback on:
+Before DR-007 is locked, we specifically invite feedback on:
 
 - **Missed requirements or real-world failure modes** in the three-clock, `404 -> discover`, or
   `invalidated_at > fresh_as_of` event-logging model.
