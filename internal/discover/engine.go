@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tided-io/tided/internal/charset"
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/pagecomp"
 )
@@ -501,7 +500,9 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 			}
 			continue
 		}
-		body, _ = charset.ToUTF8(body, res.ContentType)
+		plain := res
+		plain.Body = body
+		body, _ = plain.Text()
 		via := "robots_sitemap"
 		if isFallback {
 			via = "sitemap_fallback"
