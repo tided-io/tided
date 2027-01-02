@@ -78,6 +78,9 @@ unfinished phase item so readers can judge what works today versus what remains 
   word of the source, and TIDED does not check it ([kept-sources.md](kept-sources.md#three-times)).
 - **The `csv` reader cuts a long table.** It keeps the first `max_rows` rows, 10,000 unless it is set,
   and a read does not say that rows are missing.
+- **One failed page of a site counts as removed.** With `shape = "pages"`, a page that does not answer
+  in one check is missing from the version stored then, and `tided removals` lists it. The next check
+  it answers brings it back, and the versions before keep its text.
 - **A failed check leaves its error, not a record.** `tided status -json` lists the last five errors of
   a module until its next check succeeds. How often a source failed before that is not kept.
 - **Unimplemented manifest features:**

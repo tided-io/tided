@@ -131,6 +131,8 @@ tided read rates -as-of 2027-01-04T09:00:00Z    # the text that was stored at th
 An agent has the same in `tided_versions`, `tided_diff`, `tided_removals`, and in `version` and `as_of`
 of `tided_read`. `keep_versions` sets how far back they reach. A removal says what went and when TIDED
 noticed. It does not say why: an entry that aged out of a feed and one that was taken down look alike.
+With `shape = "pages"` a page that fails in one check counts as gone too. It is missing from that
+version, and back in the next one once it answers.
 
 ## What an agent gets
 
