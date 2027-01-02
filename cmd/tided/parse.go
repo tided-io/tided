@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/tided-io/tided/internal/charset"
 	"github.com/tided-io/tided/internal/pagecomp"
 )
 
@@ -81,16 +82,18 @@ func parseCommand(args []string) error {
 		if err != nil {
 			return fmt.Errorf("read %s: %w", p, err)
 		}
+		text, from := charset.ToUTF8(body, *ct)
 		doc, _, err := cache.Extract(context.Background(), pagecomp.Input{
-			Body:           body,
+			Body:           text,
 			DocumentURL:    *docURL,
 			ContentType:    *ct,
+			Charset:        from,
 			Representation: *rep,
 		}, opts)
 		if err != nil {
 			return err
 		}
-		if err := pagecomp.Validate(doc, body); err != nil {
+		if err := pagecomp.Validate(doc, text); err != nil {
 			return fmt.Errorf("internal span validation failed: %w", err)
 		}
 		var out []byte

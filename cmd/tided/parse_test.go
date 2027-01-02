@@ -105,3 +105,31 @@ func TestParseCommandOfflineAndJSONL(t *testing.T) {
 		t.Fatal("expected error for invalid representation")
 	}
 }
+
+// A saved page is read in its own encoding, whether it names that itself or the caller does.
+func TestParseCommandReadsTheEncodingOfThePage(t *testing.T) {
+	const fares = "\xf2\xe0\xf0\xe8\xf4\xfb" // "тарифы" in windows-1251
+	path := filepath.Join(t.TempDir(), "fares.html")
+	for _, tc := range []struct {
+		name, page string
+		args       []string
+	}{
+		{"named by the page", `<meta charset="windows-1251"><h1>` + fares + `</h1>`, nil},
+		{"named by the caller", `<h1>` + fares + `</h1>`, []string{"-content-type", "text/html; charset=windows-1251"}},
+	} {
+		if err := os.WriteFile(path, []byte(tc.page), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := captureParseStdout(t, append(tc.args, path))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		var doc pagecomp.Document
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.Input.Charset != "windows-1251" || !strings.Contains(out, "тарифы") {
+			t.Errorf("%s: charset %q, output %s", tc.name, doc.Input.Charset, out)
+		}
+	}
+}
