@@ -53,10 +53,26 @@ func TestRenderLaunchdPlistAndSystemdUnit(t *testing.T) {
 // A kept source can name a browser driver or a document reader that is a program of its own. The
 // service looks for it where the shell did that registered the service.
 func TestServiceEnvNamesWhereProgramsAre(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("launchd/systemd per-user service is Unix-only")
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	for _, name := range []string{"pdf", "playwright", "chromium"} {
+		if err := os.WriteFile(name, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	got := serviceEnv("/store", []string{
-		"TIDED_READER_PDF=/opt/readers/pdf",
-		"TIDED_DRIVER_PLAYWRIGHT=/opt/drivers/playwright",
-		"TIDED_BROWSER=/opt/chromium",
+		"TIDED_READER_PDF=" + dir + "/pdf",
+		"TIDED_DRIVER_PLAYWRIGHT=./playwright",
+		"TIDED_DRIVER_GONE=/opt/drivers/gone",
+		"TIDED_DRIVER_KEY=secret",
+		"TIDED_READER_DOCX=none",
+		"TIDED_BROWSER=./chromium",
 		"PATH=/opt/bin:/usr/bin",
 		"NODE_PATH=/opt/node",
 		"PLAYWRIGHT_BROWSERS_PATH=/opt/browsers",
@@ -73,12 +89,16 @@ func TestServiceEnvNamesWhereProgramsAre(t *testing.T) {
 		"NODE_PATH=/opt/node",
 		"PATH=/opt/bin:/usr/bin",
 		"PLAYWRIGHT_BROWSERS_PATH=/opt/browsers",
-		"TIDED_BROWSER=/opt/chromium",
-		"TIDED_DRIVER_PLAYWRIGHT=/opt/drivers/playwright",
-		"TIDED_READER_PDF=/opt/readers/pdf",
+		"TIDED_BROWSER=" + dir + "/chromium",
+		"TIDED_DRIVER_PLAYWRIGHT=" + dir + "/playwright",
+		"TIDED_READER_DOCX=none",
+		"TIDED_READER_PDF=" + dir + "/pdf",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("the service is started with\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+	if got := serviceEnv("/store", []string{"TIDED_BROWSER=none"}); !slices.Contains(got, "TIDED_BROWSER=none") {
+		t.Errorf("a service that is to use no browser is started with %q", got)
 	}
 }
 

@@ -55,13 +55,39 @@ func serviceEnv(storeRoot string, environ []string) []string {
 		name, value, _ := strings.Cut(entry, "=")
 		switch {
 		case value == "":
-		case name == "PATH", name == "NODE_PATH", name == "PLAYWRIGHT_BROWSERS_PATH", name == "TIDED_BROWSER",
-			strings.HasPrefix(name, "TIDED_DRIVER_"), strings.HasPrefix(name, "TIDED_READER_"):
-			found = append(found, entry)
+		case namesPrograms(name):
+			program, err := exec.LookPath(value)
+			if err == nil {
+				program, err = filepath.Abs(program) // the service runs in another directory
+			}
+			switch {
+			case err == nil:
+				found = append(found, name+"="+program)
+			case !namesOneProgram(name), strings.EqualFold(value, "none"):
+				found = append(found, entry) // a list of folders, or a program that is switched off
+			}
 		}
 	}
 	sort.Strings(found)
 	return append([]string{"TIDED_HOME=" + storeRoot}, found...)
+}
+
+// namesOneProgram reports whether a variable names a browser driver or a document reader.
+func namesOneProgram(name string) bool {
+	return strings.HasPrefix(name, "TIDED_DRIVER_") || strings.HasPrefix(name, "TIDED_READER_")
+}
+
+// namesPrograms reports whether a variable says where the programs are that a fetch can start.
+func namesPrograms(name string) bool {
+	switch name {
+	case "PATH", "NODE_PATH", "PLAYWRIGHT_BROWSERS_PATH", "TIDED_BROWSER":
+		return true
+	}
+	return namesOneProgram(name)
+}
+
+func plistEntry(name, value string) string {
+	return "    <key>" + xmlEscapeString(name) + "</key>\n    <string>" + xmlEscapeString(value) + "</string>\n"
 }
 
 func xmlEscapeString(s string) string {
@@ -81,14 +107,12 @@ func renderLaunchdPlist(spec serviceSpec) string {
 		b.WriteString("    <string>" + xmlEscapeString(a) + "</string>\n")
 	}
 	b.WriteString("  </array>\n")
-	if len(spec.Env) > 0 {
-		b.WriteString("  <key>EnvironmentVariables</key>\n  <dict>\n")
-		for _, entry := range spec.Env {
-			name, value, _ := strings.Cut(entry, "=")
-			b.WriteString("    <key>" + xmlEscapeString(name) + "</key>\n    <string>" + xmlEscapeString(value) + "</string>\n")
-		}
-		b.WriteString("  </dict>\n")
+	b.WriteString("  <key>EnvironmentVariables</key>\n  <dict>\n")
+	for _, entry := range spec.Env {
+		name, value, _ := strings.Cut(entry, "=")
+		b.WriteString(plistEntry(name, value))
 	}
+	b.WriteString("  </dict>\n")
 	logPath := filepath.Join(spec.StoreRoot, "daemon.log")
 	b.WriteString("  <key>RunAtLoad</key>\n  <true/>\n")
 	b.WriteString("  <key>KeepAlive</key>\n  <true/>\n")
@@ -171,19 +195,22 @@ func installCommand(args []string, stdout io.Writer) error {
 	}
 
 	var content string
-	var activateCmd []string
+	var activate [][]string
 	switch runtime.GOOS {
 	case "darwin":
 		content = renderLaunchdPlist(spec)
 		domain := fmt.Sprintf("gui/%d", os.Getuid())
-		activateCmd = []string{"launchctl", "bootstrap", domain, unitPath}
+		activate = [][]string{{"launchctl", "bootstrap", domain, unitPath}}
 	case "linux":
 		content = renderSystemdUnit(spec)
-		activateCmd = []string{"systemctl", "--user", "enable", "--now", systemdService}
+		activate = [][]string{{"systemctl", "--user", "enable", "--now", systemdService}}
 	}
 
 	if *dryRun {
-		fmt.Fprintf(stdout, "# dry-run: would write %s\n%s\n# dry-run: would run: %s\n", unitPath, content, strings.Join(activateCmd, " "))
+		fmt.Fprintf(stdout, "# dry-run: would write %s\n%s\n", unitPath, content)
+		for _, args := range activate {
+			fmt.Fprintf(stdout, "# dry-run: would run: %s\n", strings.Join(args, " "))
+		}
 		return nil
 	}
 
@@ -199,15 +226,13 @@ func installCommand(args []string, stdout io.Writer) error {
 
 	switch runtime.GOOS {
 	case "darwin":
-		domain := fmt.Sprintf("gui/%d", os.Getuid())
-		_ = exec.Command("launchctl", "bootout", domain, unitPath).Run()
-		if out, err := exec.Command("launchctl", "bootstrap", domain, unitPath).CombinedOutput(); err != nil {
-			return fmt.Errorf("launchctl bootstrap: %v (%s)", err, strings.TrimSpace(string(out)))
-		}
+		_ = exec.Command("launchctl", "bootout", fmt.Sprintf("gui/%d", os.Getuid()), unitPath).Run()
 	case "linux":
 		_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
-		if out, err := exec.Command("systemctl", "--user", "enable", "--now", systemdService).CombinedOutput(); err != nil {
-			return fmt.Errorf("systemctl enable: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+	for _, args := range activate {
+		if out, err := exec.Command(args[0], args[1:]...).CombinedOutput(); err != nil {
+			return fmt.Errorf("%s: %v (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 		}
 	}
 	label := launchdLabel
