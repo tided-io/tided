@@ -117,32 +117,26 @@ func UnwrapDelimited(fenced, nonce string) (string, bool) {
 
 // GrepMeta is Block 1 keeper-authored metadata for DR-008 Layer 1 delimited tided_grep responses.
 type GrepMeta struct {
-	Schema         string `json:"schema"`
-	Module         string `json:"module"`
-	FreshAsOf      string `json:"fresh_as_of"`
-	Stale          bool   `json:"stale"`
-	RobotsPolicy   string `json:"robots_policy,omitempty"` // "operator_opt_out" when the searched content was fetched with a robots.txt check skipped (DR-011)
-	Framing        string `json:"framing"`
-	DelimiterID    string `json:"delimiter_id,omitempty"`
-	ContentAltered bool   `json:"content_altered,omitempty"`
-	Neutralized    int    `json:"neutralized,omitempty"`
+	Schema          string `json:"schema"`
+	Module          string `json:"module"`
+	FreshAsOf       string `json:"fresh_as_of"`
+	SourceAsOf      string `json:"source_as_of,omitempty"` // the date the source gives the content, with its basis (DR-007)
+	SourceAsOfBasis string `json:"source_as_of_basis,omitempty"`
+	Stale           bool   `json:"stale"`
+	RobotsPolicy    string `json:"robots_policy,omitempty"` // "operator_opt_out" when the searched content was fetched with a robots.txt check skipped (DR-011)
+	Framing         string `json:"framing"`
+	DelimiterID     string `json:"delimiter_id,omitempty"`
+	ContentAltered  bool   `json:"content_altered,omitempty"`
+	Neutralized     int    `json:"neutralized,omitempty"`
 }
 
-// FrameGrepDelimited wraps untrusted grep match lines in a DR-008 Layer 1 nonce fence separate from metadata.
-func FrameGrepDelimited(module, freshAsOf string, stale bool, robotsPolicy, body string) (metaJSON string, fencedBody string) {
+// FrameGrepDelimited wraps untrusted grep match lines in a DR-008 Layer 1 nonce fence separate from
+// metadata. meta says what was searched; the fields about the frame are filled in here.
+func FrameGrepDelimited(meta GrepMeta, body string) (metaJSON string, fencedBody string) {
 	clean, count := NeutralizeFenceTags(body)
 	nonce := NewNonce(clean)
-	meta := GrepMeta{
-		Schema:         SchemaVersion,
-		Module:         module,
-		FreshAsOf:      freshAsOf,
-		Stale:          stale,
-		RobotsPolicy:   robotsPolicy,
-		Framing:        FramingDelimited,
-		DelimiterID:    nonce,
-		ContentAltered: count > 0,
-		Neutralized:    count,
-	}
+	meta.Schema, meta.Framing, meta.DelimiterID = SchemaVersion, FramingDelimited, nonce
+	meta.ContentAltered, meta.Neutralized = count > 0, count
 	b, _ := json.MarshalIndent(meta, "", " ")
 	fenced := fmt.Sprintf("%s\n<tided-data id=%q>\n%s\n</tided-data id=%q>", untrustedDataNotice, nonce, clean, nonce)
 	return string(b), fenced

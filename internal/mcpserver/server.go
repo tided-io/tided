@@ -195,8 +195,8 @@ func newServer(project string, opts Options, subPollInterval time.Duration) *mcp
 			var b strings.Builder
 			line := func(m store.Module) {
 				st := store.GetState(m.Project, m.Name)
-				fmt.Fprintf(&b, "%s\tsource=%s\tfresh_as_of=%s\tchanged_since=%s\tstale=%v\tversions=%d\n",
-					m.Name, m.Source, fmtStamp(st.FreshAsOf), fmtStamp(st.ChangedSince), store.Stale(m, st), st.Versions)
+				fmt.Fprintf(&b, "%s\tsource=%s\tfresh_as_of=%s\tchanged_since=%s\tsource_as_of=%s\tstale=%v\tversions=%d\n",
+					m.Name, m.Source, fmtStamp(st.FreshAsOf), fmtStamp(st.ChangedSince), fmtStamp(st.SourceAsOf), store.Stale(m, st), st.Versions)
 			}
 			mods, _ := store.List(project)
 			for _, m := range mods {
@@ -440,7 +440,11 @@ func newServer(project string, opts Options, subPollInterval time.Duration) *mcp
 				if nl := strings.IndexByte(out, '\n'); nl >= 0 {
 					body = out[nl+1:]
 				}
-				metaJSON, fenced := envelope.FrameGrepDelimited(m.Name, fmtStamp(st.FreshAsOf), store.Stale(m, st), st.RobotsPolicy, body)
+				meta := envelope.GrepMeta{Module: m.Name, FreshAsOf: fmtStamp(st.FreshAsOf), Stale: store.Stale(m, st), RobotsPolicy: st.RobotsPolicy}
+				if !st.SourceAsOf.IsZero() {
+					meta.SourceAsOf, meta.SourceAsOfBasis = fmtStamp(st.SourceAsOf), st.SourceAsOfBasis
+				}
+				metaJSON, fenced := envelope.FrameGrepDelimited(meta, body)
 				return twoBlockText(metaJSON, fenced), nil, nil
 			}
 			return text(out), nil, nil
@@ -561,6 +565,9 @@ func grepWithLimit(m store.Module, content []byte, mime, pattern, prefix string,
 	st := store.GetState(m.Project, m.Name)
 	var b strings.Builder
 	fmt.Fprintf(&b, "fresh_as_of=%s stale=%v", fmtStamp(st.FreshAsOf), store.Stale(m, st))
+	if !st.SourceAsOf.IsZero() {
+		fmt.Fprintf(&b, " source_as_of=%s", fmtStamp(st.SourceAsOf))
+	}
 	if st.RobotsPolicy != "" {
 		// The lines below were fetched with a robots.txt check skipped (DR-011).
 		fmt.Fprintf(&b, " robots_policy=%s", st.RobotsPolicy)
