@@ -33,7 +33,8 @@ compiling private code into this repository.
 | **read** | one MCP `resources/read` of a path inside a module; bounded in bytes and tokens, read-only, exact |
 | **fresh_as_of** | the UTC time of the last successful fetch that produced the content a read returns |
 | **changed_since** | the UTC time the current version was stored when it replaced a prior version; omitted in the JSON read envelope and `""` in `tided status -json` on a first version |
-| **stale** | a module whose last successful fetch is older than its schedule allows |
+| **source_as_of** | the date the source gives the content itself, with the basis of it (a header, a feed's newest entry, a file); absent when the source gives none (DR-007) |
+| **stale** | a module whose last successful fetch is older than its schedule allows (with `[module.freshness]`: older than `fresh_for`, in the hours its source is open), whose last check failed, or that was invalidated since |
 | **budget** | the ceilings a project sets on what TIDED may spend: bytes per fetch, bytes and tokens per read, tokens per day per harness; §6.4 |
 | **harness** | the agent loop that attaches to TIDED over MCP: Claude Code, Cursor, Codex, a local-model loop |
 | **reference harness** | our own local-model loop, in `harness/`: read-only and build forms, a task set with known answers, the rules that measured well; what someone with a harness of their own reads and adapts |
@@ -133,12 +134,14 @@ boundaries.
 |---|---|---|
 | CLI & daemon | `tided add · fetch · daemon · status · read · grep · sync · mcp · upkeep · fetch-worker`; starts daemon if absent; runs scheduler and fetch supervisor | `cmd/tided/` |
 | manifest | parse and validate `tided.toml`; project from cwd; dedupe sources across projects | `internal/manifest/` |
-| store | atomic content-addressed versions on disk; locks; hashes; `fresh_as_of`, `changed_since`; retention | `internal/store/` |
-| envelope | bounded JSON read envelope (`sha256`, `source`, `content_type`, binary withholding, truncation, refusals) | `internal/envelope/` |
+| store | atomic content-addressed versions on disk; locks; hashes; `fresh_as_of`, `changed_since`, `source_as_of`; retention; diffs and removals between versions | `internal/store/` |
+| freshness | when a source is open, when it is asked, and how its content stands (`fresh`, `stale_held`, `missing`, `silent`) | `internal/freshness/` |
+| envelope | bounded JSON read envelope (`sha256`, `source`, `content_type`, binary withholding, truncation, refusals); the frame that parts it from the text of the source (DR-008) | `internal/envelope/` |
 | fetch | isolated `tided fetch-worker` subprocess: HTTP tier (`page`, `pages`, `raw`, `links`, `feed`, `json`), folder sync, fail-closed render tier, per-origin pacing, HTML5 boilerplate strip | `internal/fetch/` |
+| reader | files into text before they are stored: `csv`, `json-select`, and isolated external `tided-reader-<slug>` programs (DR-009) | `internal/reader/` |
 | robots | `robots.txt` parser with longest-match `Allow`/`Disallow` and `Crawl-delay` policy | `internal/robots/` |
 | budget | ceilings from the manifest; counters per harness per UTC day; refusal shape | `internal/budget/` |
-| mcp | MCP stdio server: `resources/list`, `resources/read`, `tided_list`, `tided_read`, `tided_grep` | `internal/mcpserver/` |
+| mcp | MCP stdio server: `resources/list`, `resources/read`, `tided_list`, `tided_read`, `tided_grep`, `tided_versions`, `tided_diff`, `tided_removals`, and the opt-in `tided_fetch` | `internal/mcpserver/` |
 | news | bounded news feed/article retention, revisions, and raw evidence | `internal/news/` |
 | upkeep | bounded local reference upkeep bridge (`tided upkeep`) | `internal/upkeep/` |
 | acceptance | one script per phase gate, dispatched via `hack/acceptance/phases.json` from `sh hack/ci.sh` | `hack/acceptance/` |
@@ -282,6 +285,22 @@ schedule = "30m"
 shape = "feed"
 
 [[module]]
+name = "rates"
+source = "https://example.org/rates.csv"
+schedule = "15m"
+shape = "raw"
+reader = "csv"                      # csv | json-select | an installed tided-reader-<slug>
+
+[module.reader_options]
+columns = ["date", "value"]
+
+[module.freshness]                  # when the source publishes; absent = always
+timezone = "Europe/Berlin"
+days = ["mon", "tue", "wed", "thu", "fri"]
+hours = ["07:00-19:00"]
+fresh_for = "4h"                    # in open hours
+
+[[module]]
 name = "notes"
 source = "./docs"                   # folder: relative to the manifest; refreshed on change
 shape = "folder"
@@ -294,17 +313,23 @@ tokens_per_day  = 400000            # per harness, UTC day
 ```
 
 Rules: `name` is unique within the project; `source` plus `shape` is the dedupe key across
-projects; a shared source is fetched once on the shortest schedule any project asks for.
+projects; a shared source is fetched once on the shortest schedule any project asks for. Every key
+of a source that publishes at set times, and of the readers, is in
+[user/kept-sources.md](user/kept-sources.md).
 
 ### 6.2 The MCP contract
 
-Resources are listed as `tided://<project>/<module>/<path>` with `mimeType` from the stored
-content and `annotations.lastModified` set to `fresh_as_of`. MCP also exposes `tided_list`,
-`tided_read`, and `tided_grep`. A read returns one content block whose `text` is a JSON envelope,
-so exact provenance and freshness travel with the content on every client:
+Resources are listed as `tided://<project>/<module>/<path>` with `mimeType` `application/json`, the
+type of the envelope a read returns. MCP also exposes `tided_list`, `tided_read`, `tided_grep`,
+`tided_versions`, `tided_diff` and `tided_removals`. A read returns two content blocks. The first is
+the JSON envelope, so exact provenance and freshness travel with the content on every client. The
+second is the text of the source between `<tided-data id="<nonce>">` tags, so that a page cannot pass
+its words off as the keeper's (DR-008). With `framing = "none"`, the default of the command line, a
+read is one JSON object with the text in `content`:
 
 ```json
 {
+  "schema": "tided.envelope/v1",
   "uri": "tided://k3sm/k3sm-docs/docs/user/install.md",
   "source": "https://k3sm.io/docs/",
   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -312,6 +337,7 @@ so exact provenance and freshness travel with the content on every client:
   "fresh_as_of": "2026-11-08T14:00:12Z",
   "changed_since": "2026-11-07T22:00:04Z",
   "stale": false,
+  "framing": "none",
   "bytes": 18231,
   "tokens_estimate": 4310,
   "truncated": false,
@@ -319,12 +345,15 @@ so exact provenance and freshness travel with the content on every client:
 }
 ```
 
+A single page, file or feed whose source dates it adds `source_as_of` and `source_as_of_basis`
+([design/time-fields.md](design/time-fields.md)).
+
 Binary payloads (PDFs, archives, raw bytes that are not UTF-8; excluding `image/svg+xml`) set `"binary": true`,
 `"content": ""`, and `"tokens_estimate": 0` while preserving `sha256`, `source`, `content_type`,
 and `bytes`. A read or `tided_grep` over budget returns the same envelope with `content` empty,
 `truncated: true` and a `refused` field naming the ceiling (`"refused": "tokens_per_day"`).
 Nothing else is ever returned: no ranking, no summary, no answer. When the client has declared
-`resources.subscribe`, a new version sends `notifications/resources/updated` for its URI (planned).
+`resources.subscribe`, a new version sends `notifications/resources/updated` for its URI.
 
 The server sends `instructions` in its `initialize` result and names a situation in every tool
 description, so an attached agent knows which tool to call when (R-64). The default server has no
@@ -356,14 +385,14 @@ refusal is a normal read result (§6.2), never an MCP error, so a harness keeps 
 
 ```
 $HOME/Library/Application Support/tided/
-  tided.sock
   daemon.log
+  blobs/<sha[:2]>/<sha256>    content-addressed; one copy for all versions and modules (DR-010)
   modules/<project>/<module>/
-    manifest.json             source, shape, schedule, render, budget snapshot
+    manifest.json             source, shape, schedule, render, reader, freshness
     versions/<rfc3339>/       one directory per stored version
-      index.json              paths → sha256, bytes, mimeType
-      blobs/<sha256>          content-addressed; unchanged files are shared between versions
-    state.json                last_attempt, last_success, errors, fresh_as_of, changed_since
+      index.json              paths → sha256, bytes, mimeType; content root; the source's date
+    removals.jsonl            what went between two versions (R-58)
+    state.json                last_attempt, last_success, errors, fresh_as_of, changed_since, source_as_of
   budget/<harness>/<utc-day>.json
 ```
 
