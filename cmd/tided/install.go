@@ -266,7 +266,12 @@ func installCommand(args []string, stdout io.Writer) error {
 		activate = [][]string{{"launchctl", "bootstrap", domain, unitPath}}
 	case "linux":
 		content = renderSystemdUnit(spec)
-		activate = [][]string{{"systemctl", "--user", "enable", "--now", systemdService}}
+		// A service that runs already goes on as it was started, so it is restarted. One that does
+		// not run is started by the same command.
+		activate = [][]string{
+			{"systemctl", "--user", "enable", systemdService},
+			{"systemctl", "--user", "restart", systemdService},
+		}
 	}
 
 	if *dryRun {
