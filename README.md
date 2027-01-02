@@ -238,7 +238,9 @@ agent whose plain request was refused somewhere to go that is not a second blind
 makes the HTTP fetch and, when the page is a script shell or empty, one fetch with a browser driver.
 
 See [docs/user/local-models-and-agents.md](docs/user/local-models-and-agents.md) for the full Claude
-Code, Codex, Antigravity, Ollama, `llama-server` and vLLM setup, and
+Code, Codex, Antigravity, Ollama, `llama-server` and vLLM setup,
+[docs/user/kept-sources.md](docs/user/kept-sources.md) for what a source can be told and asked later
+(opening hours, CSV and JSON, versions, removals, the source's own date), and
 [docs/user/extending.md](docs/user/extending.md) for the drivers, including the browser driver in
 [`tided-browser`](https://github.com/tided-io/tided-browser).
 
@@ -293,11 +295,11 @@ Code, Codex, Antigravity, Ollama, `llama-server` and vLLM setup, and
 
 <!-- markframe:block:status-kpis:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/stats-status-kpis.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/stats-status-kpis-light.svg"/><img src="./brand/readme/stats-status-kpis.svg" width="100%" alt="VERIFIED LOCAL GATE -- Phases Met: M0–M2.12, Race Tests: 20 / 20, Static Targets: 3 OS, 10k Warm 304: 5.14 s"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/stats-status-kpis.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/stats-status-kpis-light.svg"/><img src="./brand/readme/stats-status-kpis.svg" width="100%" alt="VERIFIED LOCAL GATE -- Phases Met: M0–M2.12, Race Tests: 22 / 22, Static Targets: 3 OS, 10k Warm 304: 5.14 s"/></picture>
 </p>
 <!-- markframe:block:status-kpis:end -->
 
-Verified 2026-12-26 via `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, exit `0`): the acceptance gates `M0`–`M2.12` pass, and so do the `-race` tests of all 20 Go packages that have tests (23 packages in all). Scale verified 2026-12-20 via `sh hack/bench/scale.sh 10000 50 128` (`20.25s` cold / `5.14s` warm `304` at `77 MiB` RSS). M3, install and notarized packaging, is in progress and tracked in [docs/PHASES.md](docs/PHASES.md).
+Verified 2027-01-01 via `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, exit `0`): the acceptance gates `M0`–`M2.12` pass, and so do the `-race` tests of all 22 Go packages that have tests (25 packages in all). Scale verified 2026-12-20 via `sh hack/bench/scale.sh 10000 50 128` (`20.25s` cold / `5.14s` warm `304` at `77 MiB` RSS). M3, install and notarized packaging, is in progress and tracked in [docs/PHASES.md](docs/PHASES.md).
 
 <!-- markframe:block:sec-layout:start -->
 <a id="layout"></a>
@@ -308,7 +310,7 @@ Verified 2026-12-26 via `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, exit `0`): the
 
 <!-- markframe:block:layout-table:start -->
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/table-layout-table.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/table-layout-table-light.svg"/><img src="./brand/readme/table-layout-table.svg" width="100%" alt="TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 23 GO PACKAGES + PORTABLE SKILLS &amp; GATES"/></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="./brand/readme/table-layout-table.svg"/><source media="(prefers-color-scheme: light)" srcset="./brand/readme/table-layout-table-light.svg"/><img src="./brand/readme/table-layout-table.svg" width="100%" alt="TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 25 GO PACKAGES + PORTABLE SKILLS &amp; GATES"/></picture>
 </p>
 
 <details>
@@ -321,11 +323,11 @@ Verified 2026-12-26 via `sh hack/ci.sh` (`darwin/arm64`, Go 1.27, exit `0`): the
 | `examples/policy-gate/` | Graphula 3-valued graphs | `discovery-escalation & capture` |
 | `examples/crawler-core-template/` | Runnable extension pack | `template-search & template-driver` |
 | `docs/design/` | Subsystem wire contracts | `discovery, drivers, pagecomp, gates` |
-| `docs/user/` | Operator & local-HF guides | `local-models, extending, grounding` |
+| `docs/user/` | Operator & local-HF guides | `kept-sources, local-models, extending` |
 | `harness/` | Zero-dep local proof loop | `toolcalls.py & 5-arm benchmark` |
 | `hack/ci.sh · acceptance/` | Single local commit gate | `brand, vet, 3-OS, -race, M0–M2.12` |
 
-<sub>TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 23 GO PACKAGES + PORTABLE SKILLS & GATES</sub>
+<sub>TABLE 3 — CLEAN-ROOM REPOSITORY STRUCTURE · 25 GO PACKAGES + PORTABLE SKILLS & GATES</sub>
 
 </details>
 <!-- markframe:block:layout-table:end -->
