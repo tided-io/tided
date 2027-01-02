@@ -11,6 +11,8 @@ import (
 	"unicode"
 
 	"golang.org/x/net/html"
+
+	"github.com/tided-io/tided/internal/weburl"
 )
 
 var allowlistedAttrs = map[string]bool{
@@ -432,7 +434,7 @@ func (e *extractor) walk(n *html.Node, st walkState) error {
 			e.idToFormCompIDs[id] = append(e.idToFormCompIDs[id], compID)
 		}
 		if rawAction := strings.TrimSpace(attrVal(n, "action")); rawAction != "" {
-			resolved, basis := resolveRef(rawAction, e.baseURL)
+			resolved, basis := e.resolve(rawAction)
 			e.addRelationship(Relationship{
 				Kind:      "resource_ref",
 				FromID:    compID,
@@ -451,7 +453,7 @@ func (e *extractor) walk(n *html.Node, st walkState) error {
 	case "a", "area":
 		if e.mods.Links {
 			if rawHref := strings.TrimSpace(attrVal(n, "href")); rawHref != "" {
-				resolved, basis := resolveRef(rawHref, e.baseURL)
+				resolved, basis := e.resolve(rawHref)
 				e.addRelationship(Relationship{
 					Kind:      "resource_ref",
 					FromID:    compID,
@@ -466,7 +468,7 @@ func (e *extractor) walk(n *html.Node, st walkState) error {
 	case "link":
 		if e.mods.Links {
 			if rawHref := strings.TrimSpace(attrVal(n, "href")); rawHref != "" {
-				resolved, basis := resolveRef(rawHref, e.baseURL)
+				resolved, basis := e.resolve(rawHref)
 				e.addRelationship(Relationship{
 					Kind:      "resource_ref",
 					FromID:    compID,
@@ -507,7 +509,7 @@ func (e *extractor) walk(n *html.Node, st walkState) error {
 			rawSrc := strings.TrimSpace(attrVal(n, "src"))
 			resolved, basis := "", ""
 			if rawSrc != "" {
-				resolved, basis = resolveRef(rawSrc, e.baseURL)
+				resolved, basis = e.resolve(rawSrc)
 				e.addRelationship(Relationship{
 					Kind:      "resource_ref",
 					FromID:    compID,
@@ -543,7 +545,7 @@ func (e *extractor) walk(n *html.Node, st walkState) error {
 			resolved := ""
 			if rawSrc != "" {
 				var basis string
-				resolved, basis = resolveRef(rawSrc, e.baseURL)
+				resolved, basis = e.resolve(rawSrc)
 				e.addRelationship(Relationship{
 					Kind:      "resource_ref",
 					FromID:    compID,
@@ -635,7 +637,7 @@ func (e *extractor) indexControl(n *html.Node, tag, compID string, st walkState,
 	formActionURL := ""
 	if formActionRaw != "" {
 		var basis string
-		formActionURL, basis = resolveRef(formActionRaw, e.baseURL)
+		formActionURL, basis = e.resolve(formActionRaw)
 		e.addRelationship(Relationship{
 			Kind:      "resource_ref",
 			FromID:    compID,
@@ -695,7 +697,7 @@ func (e *extractor) indexScript(n *html.Node, compID string, inert bool) error {
 	resolved := ""
 	if !inline {
 		var basis string
-		resolved, basis = resolveRef(rawSrc, e.baseURL)
+		resolved, basis = e.resolve(rawSrc)
 		e.addRelationship(Relationship{
 			Kind:      "resource_ref",
 			FromID:    compID,
@@ -1187,6 +1189,11 @@ func findBaseHref(n *html.Node) string {
 func isWebScheme(scheme string) bool {
 	s := strings.ToLower(scheme)
 	return s == "http" || s == "https"
+}
+
+// resolve returns the address a reference of the page leads to, and how it was found.
+func (e *extractor) resolve(ref string) (string, string) {
+	return resolveRef(weburl.LinkQuery(ref, e.doc.Input.Charset), e.baseURL)
 }
 
 func resolveRef(rawRef string, base *url.URL) (string, string) {

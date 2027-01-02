@@ -325,7 +325,7 @@ func checkHubOrFeed(ctx context.Context, c *fetch.Client, m store.Module, st sto
 		return res, err
 	}
 
-	text, _ := fetched.Text()
+	text, from := fetched.Text()
 	ct := strings.ToLower(fetched.ContentType)
 	isXML := strings.Contains(ct, "xml") || strings.Contains(ct, "rss") || strings.Contains(ct, "atom") ||
 		strings.HasPrefix(strings.TrimSpace(string(text)), "<?xml") ||
@@ -387,7 +387,7 @@ func checkHubOrFeed(ctx context.Context, c *fetch.Client, m store.Module, st sto
 
 	// Hub link-set digest diff (HTML index/hub page).
 	res.Detector = DetectorHub
-	links := fetch.Links(text, fetched.FinalURL)
+	links := fetch.Links(text, from, fetched.FinalURL)
 	sum := sha256.Sum256(links)
 	digest := hex.EncodeToString(sum[:])
 

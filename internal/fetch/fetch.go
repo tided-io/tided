@@ -865,11 +865,11 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 			}
 			return res, nil
 		}
-		text, _ := res.Text()
+		text, from := res.Text()
 		if followRefresh && IsHTMLDocument(normCT, text) {
 			// A page that sends its reader on at once is a redirect written in HTML. The target is
 			// one more hop: the same hop limit, loop check, robots.txt check and target rules.
-			if target, ok := instantRefreshTarget(text, u); ok {
+			if target, ok := instantRefreshTarget(text, from, u); ok {
 				next, err := c.redirectTarget(u, target, status)
 				if err != nil {
 					return FetchResult{}, err
@@ -993,7 +993,7 @@ func ShapeWithContext(ctx context.Context, shape string, body []byte, from, cont
 	}
 	if shape == "links" {
 		if contentType == "" || strings.Contains(strings.ToLower(contentType), "html") {
-			return Links(body, baseURL), "text/plain", nil
+			return Links(body, from, baseURL), "text/plain", nil
 		}
 		return body, contentType, nil
 	}

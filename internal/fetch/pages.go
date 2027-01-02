@@ -13,6 +13,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/tided-io/tided/internal/store"
+	"github.com/tided-io/tided/internal/weburl"
 )
 
 // DefaultMaxPages caps multi-page crawls (`shape = "pages"`) when not configured in tided.toml.
@@ -54,7 +55,9 @@ func storePathForURL(u *url.URL) string {
 	return p
 }
 
-func extractHrefs(body []byte, base *url.URL) []*url.URL {
+// extractHrefs returns the addresses the links of a page lead to. from is the encoding the page was
+// converted from, "" when it is as it came.
+func extractHrefs(body []byte, from string, base *url.URL) []*url.URL {
 	z := html.NewTokenizer(bytes.NewReader(body))
 	var out []*url.URL
 	skipDepth := 0
@@ -78,7 +81,7 @@ func extractHrefs(body []byte, base *url.URL) []*url.URL {
 				if strings.EqualFold(string(k), "href") {
 					raw := strings.TrimSpace(string(v))
 					if raw != "" && !strings.HasPrefix(raw, "#") {
-						if rel, err := base.Parse(raw); err == nil {
+						if rel, err := base.Parse(weburl.LinkQuery(raw, from)); err == nil {
 							rel.Fragment = ""
 							if norm, err := parseWebURL(rel.String()); err == nil {
 								out = append(out, norm)
@@ -215,13 +218,13 @@ func (c *Client) crawlPagesWithStats(ctx context.Context, startURL string, opts 
 		if len(res.Body) > maxRawBytes {
 			maxRawBytes = len(res.Body)
 		}
-		text, _ := res.Text()
+		text, from := res.Text()
 		content, mime := ShapeWithBase("page", text, res.ContentType, finalURL.String())
 		sp := storePathForURL(finalURL)
 		byPath[sp] = store.File{Path: sp, Content: content, MIMEType: mime}
 
 		if ct := res.ContentType; ct == "" || strings.Contains(strings.ToLower(ct), "html") {
-			for _, link := range extractHrefs(text, finalURL) {
+			for _, link := range extractHrefs(text, from, finalURL) {
 				if originOf(link) != seedOrigin {
 					continue
 				}

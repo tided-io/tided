@@ -100,10 +100,13 @@ func TestInstantRefreshTarget(t *testing.T) {
 		{"in a comment", `<!-- <meta http-equiv="refresh" content="0; url=/new"> --><p>Page</p>`, ""},
 		{"in script text", `<script>var s = '<meta http-equiv="refresh" content="0; url=/new">';</script><p>Page</p>`, ""},
 	} {
-		got, ok := instantRefreshTarget([]byte(tc.body), doc)
+		got, ok := instantRefreshTarget([]byte(tc.body), "", doc)
 		if got != tc.want || ok != (tc.want != "") {
 			t.Errorf("%s: target = %q %v, want %q", tc.name, got, ok, tc.want)
 		}
+	}
+	if got, _ := instantRefreshTarget([]byte(meta("0; url=/new?city=東京")), "shift_jis", doc); got != "https://docs.example/new?city=%93%8C%8B%9E" {
+		t.Errorf("a page in Shift_JIS sends its reader to %q", got)
 	}
 	for _, body := range []string{"", "-", "http-equi", "p-equiv", strings.Repeat("-", 64), "x http-EQUIV y"} {
 		want := strings.Contains(strings.ToLower(body), "http-equiv")

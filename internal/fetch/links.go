@@ -8,6 +8,8 @@ import (
 	"unicode"
 
 	"golang.org/x/net/html"
+
+	"github.com/tided-io/tided/internal/weburl"
 )
 
 type linkEntry struct {
@@ -18,8 +20,9 @@ type linkEntry struct {
 // Links extracts deduplicated, deterministically sorted hyperlink entries from HTML.
 // Relative hrefs are resolved against baseURL (respecting any HTML <base href>).
 // Cosmetic page chrome outside <a> elements is ignored so routine layout edits do not
-// change the output bytes. Each line has the form "<resolved_url>\t<normalized_text>\n".
-func Links(body []byte, baseURL string) []byte {
+// change the output bytes. Each line has the form "<resolved_url>\t<normalized_text>\n". from is
+// the encoding body was converted from, "" when it is as it came.
+func Links(body []byte, from, baseURL string) []byte {
 	doc, err := html.Parse(bytes.NewReader(body))
 	if err != nil {
 		return nil
@@ -54,7 +57,7 @@ func Links(body []byte, baseURL string) []byte {
 				return
 			case "a":
 				if href, ok := attrValue(n, "href"); ok {
-					if resolved, ok := normalizeLinkURL(href, base); ok {
+					if resolved, ok := normalizeLinkURL(weburl.LinkQuery(href, from), base); ok {
 						text := extractLinkText(n)
 						entry := linkEntry{URL: resolved, Text: text}
 						if _, exists := seen[entry]; !exists {

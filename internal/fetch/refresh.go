@@ -128,7 +128,7 @@ func mayDeclareRefresh(body []byte) bool {
 // browser acts on the first declaration it can read and ignores later ones, so only that one is
 // considered. A declaration inside <noscript> is for readers without scripts and is not one, and
 // neither is one inside <template>, whose content is not part of the document.
-func instantRefreshTarget(body []byte, docURL *url.URL) (string, bool) {
+func instantRefreshTarget(body []byte, from string, docURL *url.URL) (string, bool) {
 	if !mayDeclareRefresh(body) {
 		return "", false
 	}
@@ -155,7 +155,7 @@ func instantRefreshTarget(body []byte, docURL *url.URL) (string, bool) {
 				if equiv, _ := attrValue(n, "http-equiv"); strings.EqualFold(equiv, "refresh") {
 					content, _ := attrValue(n, "content")
 					if d, target, ok := refreshDirective(content); ok {
-						delay, next = d, refreshAddress(base, docURL, target)
+						delay, next = d, refreshAddress(base, docURL, weburl.LinkQuery(target, from))
 					}
 				}
 			}

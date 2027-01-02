@@ -155,3 +155,31 @@ func TestACrawlAndARedirectInHTMLReadTheEncoding(t *testing.T) {
 		t.Errorf("the redirect led to %q, %s", resp.FinalURL, resp.Error)
 	}
 }
+
+// A server of such a page reads the query of its links in the encoding of the page, and no other.
+func TestALinkIsAskedForInTheEncodingOfThePage(t *testing.T) {
+	const body = `<!doctype html><a href="/fares/to?city=` + sjisFares + `">` + sjisTimes + `</a>`
+	const want = "city=%89%5E%92%C0"
+	asked := ""
+	c, _, _ := newTestClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/robots.txt":
+			return textResponse(http.StatusNotFound, "text/plain", ""), nil
+		case "/fares/to":
+			asked = r.URL.RawQuery
+		}
+		return textResponse(http.StatusOK, "text/html; charset=Shift_JIS", body), nil
+	})
+	if _, err := c.CrawlPages(context.Background(), "https://example.invalid/fares/", PagesOptions{MaxPages: 2, MaxBytes: 64 << 10}); err != nil {
+		t.Fatal(err)
+	}
+	if asked != want {
+		t.Errorf("the crawl asked for %q, want %q", asked, want)
+	}
+	for _, shape := range []string{"links", "components"} {
+		resp := ExecuteWorkerWithClient(context.Background(), c, WorkerRequest{Source: "https://example.invalid/fares/", Shape: shape, MaxBytes: 64 << 10})
+		if got := fileNamed(t, resp, "index"); !strings.Contains(got, want) {
+			t.Errorf("shape %s holds %q, want %q in it", shape, got, want)
+		}
+	}
+}

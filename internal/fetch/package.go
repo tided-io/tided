@@ -167,7 +167,7 @@ func BuildCapturePackage(ctx context.Context, in PackageBuildInput) ([]WorkerFil
 	}
 
 	if strings.Contains(strings.ToLower(rawMIME), "html") {
-		if links := Links(text, in.FinalURL); len(links) > 0 {
+		if links := Links(text, in.Charset, in.FinalURL); len(links) > 0 {
 			siblings = append(siblings, WorkerFile{Path: "links.txt", Content: links, MIMEType: "text/plain"})
 		}
 	}

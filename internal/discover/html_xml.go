@@ -21,6 +21,7 @@ import (
 	"github.com/tided-io/tided/internal/charset"
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/pagecomp"
+	"github.com/tided-io/tided/internal/weburl"
 )
 
 type htmlAltLink struct {
@@ -47,7 +48,9 @@ type htmlDiscoveryMeta struct {
 	Anchors    []htmlAnchor
 }
 
-func extractHTMLDiscoveryMeta(body []byte, pageURL string) htmlDiscoveryMeta {
+// extractHTMLDiscoveryMeta reads what a page says about other pages. from is the encoding body was
+// converted from, "" when it is as it came.
+func extractHTMLDiscoveryMeta(body []byte, from, pageURL string) htmlDiscoveryMeta {
 	base, err := url.Parse(pageURL)
 	if err != nil {
 		return htmlDiscoveryMeta{}
@@ -104,7 +107,7 @@ func extractHTMLDiscoveryMeta(body []byte, pageURL string) htmlDiscoveryMeta {
 				href := strings.TrimSpace(attrVal(n, "href"))
 				typ := strings.ToLower(strings.TrimSpace(attrVal(n, "type")))
 				title := collapseSpaces(attrVal(n, "title"))
-				if resolved := resolveHTTP(base, href); resolved != "" {
+				if resolved := resolveHTTP(base, weburl.LinkQuery(href, from)); resolved != "" {
 					rels := strings.Fields(rel)
 					if hasToken(rels, "canonical") && meta.Canonical == "" {
 						meta.Canonical = resolved
@@ -144,7 +147,7 @@ func extractHTMLDiscoveryMeta(body []byte, pageURL string) htmlDiscoveryMeta {
 				return
 			case "a":
 				href := strings.TrimSpace(attrVal(n, "href"))
-				if resolved := resolveHTTP(base, href); resolved != "" {
+				if resolved := resolveHTTP(base, weburl.LinkQuery(href, from)); resolved != "" {
 					rel := strings.ToLower(attrVal(n, "rel"))
 					isNext := hasToken(strings.Fields(rel), "next")
 					label := collapseSpaces(nodeText(n))

@@ -233,7 +233,8 @@ func (s *session) addAPIHints(hints []APIHint) {
 // titles; a digest is that of the body as it came.
 type page struct {
 	fetch.FetchResult
-	text []byte
+	text []byte // the body in UTF-8
+	from string // the encoding it was converted from, "" when it is as it came
 }
 
 func (s *session) probePage(rawURL string, trace bool) (page, bool, error) {
@@ -264,7 +265,7 @@ func (s *session) probePage(rawURL string, trace bool) (page, bool, error) {
 			ContentType: ct,
 			FinalURL:    finalURL,
 			StatusCode:  200,
-		}, body}, true, nil
+		}, body, ""}, true, nil
 	}
 	res, err := s.client.Probe(s.ctx, rawURL, s.req.MaxBytes, trace)
 	if err != nil {
@@ -274,8 +275,8 @@ func (s *session) probePage(rawURL string, trace bool) (page, bool, error) {
 		}
 		return page{}, true, err
 	}
-	text, _ := res.Text()
-	return page{res, text}, true, nil
+	text, from := res.Text()
+	return page{res, text, from}, true, nil
 }
 
 func (s *session) inspectRobotsAndSitemaps(seedURL string) {
@@ -734,7 +735,7 @@ func (s *session) runProbe() {
 		return
 	}
 
-	doc, meta, visBytes, linkCount := s.analyzeHTML(res.text, res.FinalURL, res.ContentType)
+	doc, meta, visBytes, linkCount := s.analyzeHTML(res, res.FinalURL)
 	thinSPA := detectThinSPA(res.ContentType, res.text, visBytes, linkCount)
 	s.rep.Diagnosis.VisibleTextBytes = visBytes
 	s.rep.Diagnosis.StaticLinkCount = linkCount
@@ -857,7 +858,7 @@ func (s *session) runSurfaceSeed(seed string, primary bool) error {
 
 	// Automatic relocation recovery if seed returned 404/410.
 	if res.StatusCode == 404 || res.StatusCode == 410 {
-		s.recoverRelocations(seed, res.text)
+		s.recoverRelocations(seed, res)
 		if len(s.rep.RelocationCandidates) > 0 {
 			s.addEscalation("review_relocation")
 		}
@@ -899,7 +900,7 @@ func (s *session) runSurfaceSeed(seed string, primary bool) error {
 	}
 
 	// HTML structural analysis via M2.5 pagecomp + HTML link relations.
-	doc, meta, visBytes, linkCount := s.analyzeHTML(res.text, res.FinalURL, res.ContentType)
+	doc, meta, visBytes, linkCount := s.analyzeHTML(res, res.FinalURL)
 	thinSPA := detectThinSPA(res.ContentType, res.text, visBytes, linkCount)
 	if primary {
 		s.rep.Diagnosis.VisibleTextBytes = visBytes
@@ -1055,7 +1056,7 @@ func (s *session) runSurfaceSeed(seed string, primary bool) error {
 		s.addEscalation("inspect_frames")
 	}
 	if primary && s.req.BaselineLinks > 0 && linkCount == 0 {
-		s.recoverRelocations(seed, res.text)
+		s.recoverRelocations(seed, res)
 		s.addEscalation("link_collapse_detected")
 	}
 	return nil
@@ -1087,7 +1088,7 @@ func (s *session) runRelocate() {
 
 	needRecovery := res.StatusCode == 404 || res.StatusCode == 410
 	if res.StatusCode >= 200 && res.StatusCode < 300 && (res.ContentType == "" || strings.Contains(res.ContentType, "html")) {
-		doc, _, visBytes, linkCount := s.analyzeHTML(res.text, res.FinalURL, res.ContentType)
+		doc, _, visBytes, linkCount := s.analyzeHTML(res, res.FinalURL)
 		s.rep.Diagnosis.VisibleTextBytes = visBytes
 		s.rep.Diagnosis.StaticLinkCount = linkCount
 		s.rep.Diagnosis.FrameGapCount = len(doc.Frames)
@@ -1098,7 +1099,7 @@ func (s *session) runRelocate() {
 		}
 	}
 	if needRecovery || len(s.rep.RelocationCandidates) == 0 {
-		s.recoverRelocations(seed, res.text)
+		s.recoverRelocations(seed, res)
 	}
 	if len(s.rep.RelocationCandidates) > 0 {
 		s.addEscalation("review_relocation")
@@ -1130,7 +1131,7 @@ func (s *session) recordPermanentRedirectCandidate(seed string, res fetch.FetchR
 	})
 }
 
-func (s *session) recoverRelocations(oldURL string, seedBody []byte) {
+func (s *session) recoverRelocations(oldURL string, seed page) {
 	ou, err := url.Parse(oldURL)
 	if err != nil {
 		return
@@ -1163,8 +1164,8 @@ func (s *session) recoverRelocations(oldURL string, seedBody []byte) {
 	}
 
 	// 2. Inspect links inside the 404/410 HTML body itself (many real portals render live site navigation there).
-	if len(seedBody) > 0 {
-		meta404 := extractHTMLDiscoveryMeta(seedBody, oldURL)
+	if len(seed.text) > 0 {
+		meta404 := extractHTMLDiscoveryMeta(seed.text, seed.from, oldURL)
 		for _, a := range meta404.Anchors {
 			consider(a.URL, a.Label, "error_page_link")
 		}
@@ -1181,8 +1182,8 @@ func (s *session) recoverRelocations(oldURL string, seedBody []byte) {
 	// 4. Walk parent path segments on the same origin (/a/b/old.shtml -> /a/b/ -> /a/ -> /),
 	// following a 1-hop <meta http-equiv="refresh"> shim if present on the parent page.
 	parents := parentPaths(ou)
-	inspectParent := func(body []byte, finalURL string) {
-		meta := extractHTMLDiscoveryMeta(body, finalURL)
+	inspectParent := func(res page) {
+		meta := extractHTMLDiscoveryMeta(res.text, res.from, res.FinalURL)
 		for _, a := range meta.Anchors {
 			consider(a.URL, a.Label, "parent_index")
 		}
@@ -1196,12 +1197,12 @@ func (s *session) recoverRelocations(oldURL string, seedBody []byte) {
 			continue
 		}
 		if pRes.ContentType == "" || strings.Contains(pRes.ContentType, "html") {
-			inspectParent(pRes.text, pRes.FinalURL)
+			inspectParent(pRes)
 			if pRes.RedirectTrace != nil && len(pRes.RedirectTrace.MetaRefreshTargets) > 0 {
 				target := pRes.RedirectTrace.MetaRefreshTargets[0].ResolvedTarget
 				if target != "" && target != pRes.FinalURL && s.urlAllowed(target) {
 					if mRes, mok, merr := s.probePage(target, false); merr == nil && mok && mRes.StatusCode >= 200 && mRes.StatusCode < 300 {
-						inspectParent(mRes.text, mRes.FinalURL)
+						inspectParent(mRes)
 					}
 				}
 			}
@@ -1409,7 +1410,7 @@ func (s *session) runDig() {
 			continue
 		}
 
-		doc, meta, visBytes, linkCount := s.analyzeHTML(res.text, node.URL, res.ContentType)
+		doc, meta, visBytes, linkCount := s.analyzeHTML(res, node.URL)
 		node.Title = meta.Title
 		node.VisibleTextBytes = visBytes
 		node.LinkCount = linkCount
@@ -1543,15 +1544,16 @@ func (s *session) runDig() {
 	}
 }
 
-func (s *session) analyzeHTML(body []byte, pageURL, ct string) (pagecomp.Document, htmlDiscoveryMeta, int, int) {
+func (s *session) analyzeHTML(res page, pageURL string) (pagecomp.Document, htmlDiscoveryMeta, int, int) {
 	doc, _ := pagecomp.Extract(s.ctx, pagecomp.Input{
-		Body:           body,
+		Body:           res.text,
 		DocumentURL:    pageURL,
-		ContentType:    ct,
+		ContentType:    res.ContentType,
+		Charset:        res.from,
 		Representation: pagecomp.RepHTTPHTML,
 	}, pagecomp.DefaultOptions())
-	meta := extractHTMLDiscoveryMeta(body, pageURL)
-	vis := len(strings.TrimSpace(fetch.HTMLToText(string(body))))
+	meta := extractHTMLDiscoveryMeta(res.text, res.from, pageURL)
+	vis := len(strings.TrimSpace(fetch.HTMLToText(string(res.text))))
 	return doc, meta, vis, len(meta.Anchors)
 }
 

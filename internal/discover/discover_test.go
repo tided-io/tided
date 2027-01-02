@@ -1515,10 +1515,11 @@ func TestDiscoverSurfaceNeedsAScriptThatRunsForAScriptShell(t *testing.T) {
 func TestDiscoverReadsASiteThatIsNotUTF8(t *testing.T) {
 	const (
 		fares   = "\xf2\xe0\xf0\xe8\xf4\xfb" // "тарифы" in windows-1251
-		page    = "<!doctype html><html><head><title>" + fares + "</title></head><body><p>" + fares + "</p></body></html>"
+		page    = "<!doctype html><html><head><title>" + fares + `</title><link rel="alternate" type="application/rss+xml" href="/calls?for=` + fares + `"></head><body><p>` + fares + "</p></body></html>"
 		sitemap = `<?xml version="1.0" encoding="windows-1251"?><urlset><!-- ` + fares + ` --><url><loc>https://transit.invalid/fares</loc></url></urlset>`
 		feed    = `<?xml version="1.0" encoding="windows-1251"?><rss version="2.0"><channel><title>` + fares + `</title><item><title>` + fares + `</title><link>https://transit.invalid/news</link></item></channel></rss>`
 	)
+	asked := ""
 	c := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {
 		case "/robots.txt":
@@ -1526,6 +1527,9 @@ func TestDiscoverReadsASiteThatIsNotUTF8(t *testing.T) {
 		case "/sitemap.xml":
 			return mkResp(200, "application/xml", sitemap, nil), nil
 		case "/feed.xml":
+			return mkResp(200, "application/rss+xml", feed, nil), nil
+		case "/calls":
+			asked = r.URL.RawQuery
 			return mkResp(200, "application/rss+xml", feed, nil), nil
 		case "/":
 			return mkResp(200, "text/html; charset=windows-1251", page, nil), nil
@@ -1557,6 +1561,10 @@ func TestDiscoverReadsASiteThatIsNotUTF8(t *testing.T) {
 		if cand, ok := found[url]; !ok || cand.SHA256 != digestHex([]byte(body)) {
 			t.Errorf("%s: found %v with digest %q, want that of the bytes sent", url, ok, cand.SHA256)
 		}
+	}
+	// A browser sends the query of a link in the encoding of its page.
+	if want := "for=%F2%E0%F0%E8%F4%FB"; asked != want {
+		t.Errorf("the feed of the page was asked for with the query %q, want %q", asked, want)
 	}
 	if urls, titles := parseFeedSitemapEntries([]byte(`<?xml version="1.0" encoding="windows-1251"?><rss><channel><item><title>тарифы</title><link>https://transit.invalid/news</link></item></channel></rss>`), "rss", 10); len(urls) != 1 || titles[urls[0]] != "тарифы" {
 		t.Errorf("the entries of a converted feed are %v with titles %v", urls, titles)
