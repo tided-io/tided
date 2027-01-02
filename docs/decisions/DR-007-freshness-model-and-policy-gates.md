@@ -180,8 +180,9 @@ The code followed this draft before its review. What the review changes here is 
   a module, and `verified_for_event`.
 - **Part 5:** the window, the ages, the tier and the trigger of a module in `tided features`, for
   `tided gate`. `policy_graph` is accepted in a manifest and does nothing. Not exported:
-  `source_age_oldest_s`, `paths_undated`, `knowable_age_s`, `robots_outcome`, `fetch_outcome` and the
-  counts of a diff.
+  `source_age_oldest_s`, `paths_undated`, `knowable_age_s`, `event_seq`, `robots_outcome`,
+  `fetch_outcome` and the counts of a diff. Of the triggers, a forced fetch and a material change
+  have none.
 
 [Kept Sources](../user/kept-sources.md) is the user's side of parts 1 to 3.
 
