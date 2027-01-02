@@ -210,26 +210,15 @@ func fetchOne(m store.Module) (changed bool, err error) {
 		return false, err
 	}
 	if resp.NotModified {
-		if err := store.TouchNotModifiedWithPolicy(m.Project, m.Name, resp.ETag, resp.LastModified, resp.RobotsPolicy); err != nil {
+		if err := store.TouchNotModifiedWithMeta(m.Project, m.Name, resp.StoreMeta()); err != nil {
 			store.RecordAttempt(m.Project, m.Name, err)
 			return false, err
 		}
 		return false, nil
 	}
-	var srcAsOf time.Time
-	if resp.SourceAsOf != "" {
-		if parsed, perr := time.Parse(time.RFC3339, resp.SourceAsOf); perr == nil {
-			srcAsOf = parsed.UTC()
-		}
-	}
-	return store.PutFilesWithMeta(m.Project, m.Name, resp.ToStoreFiles(), store.PutMeta{
-		ETag:            resp.ETag,
-		LastModified:    resp.LastModified,
-		SourceAsOf:      srcAsOf,
-		SourceAsOfBasis: resp.SourceAsOfBasis,
-		Recipe:          recipe,
-		RobotsPolicy:    resp.RobotsPolicy,
-	})
+	meta := resp.StoreMeta()
+	meta.Recipe = recipe
+	return store.PutFilesWithMeta(m.Project, m.Name, resp.ToStoreFiles(), meta)
 }
 
 func main() {

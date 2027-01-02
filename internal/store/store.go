@@ -701,13 +701,13 @@ func PutFilesWithMeta(project, name string, files []File, meta PutMeta) (changed
 // and leaves versions, changed_since, and stored blobs untouched. Fails closed when no baseline
 // snapshot is stored yet.
 func TouchNotModified(project, name, etag, lastModified string) error {
-	return TouchNotModifiedWithPolicy(project, name, etag, lastModified, "")
+	return TouchNotModifiedWithMeta(project, name, PutMeta{ETag: etag, LastModified: lastModified})
 }
 
-// TouchNotModifiedWithPolicy is TouchNotModified that also records the robots policy in force
+// TouchNotModifiedWithMeta is TouchNotModified that also records the robots policy in force
 // for the 304 poll ("" when robots.txt was enforced, "operator_opt_out" when skipped; DR-011),
 // on the module state and on the newest version, which the poll confirmed.
-func TouchNotModifiedWithPolicy(project, name, etag, lastModified, robotsPolicy string) error {
+func TouchNotModifiedWithMeta(project, name string, meta PutMeta) error {
 	unlock, err := lockState(project, name)
 	if err != nil {
 		return err
@@ -732,17 +732,17 @@ func TouchNotModifiedWithPolicy(project, name, etag, lastModified, robotsPolicy 
 	s.ConsecutiveFailures = 0
 	s.Errors = nil
 	s.RelocationHint = nil
-	if v := strings.TrimSpace(etag); v != "" {
+	if v := strings.TrimSpace(meta.ETag); v != "" {
 		s.ETag = v
 	}
-	if v := strings.TrimSpace(lastModified); v != "" {
+	if v := strings.TrimSpace(meta.LastModified); v != "" {
 		s.LastModified = v
 	}
 	if s.Recipe != nil {
 		s.Recipe.Criteria.ConsecutiveOK++
 		s.Recipe.Criteria.VerifiedAt = now
 	}
-	s.RobotsPolicy = cleanRobotsPolicy(robotsPolicy)
+	s.RobotsPolicy = cleanRobotsPolicy(meta.RobotsPolicy)
 	// A 304 confirms the newest version, so that version carries this poll's policy.
 	if err := setIndexPolicy(prevDir, prev, s.RobotsPolicy); err != nil {
 		return err

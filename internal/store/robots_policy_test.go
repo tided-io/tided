@@ -82,13 +82,13 @@ func TestRobotsPolicyIsRecordedPerVersion(t *testing.T) {
 	}
 
 	// A 304 with robots.txt enforced confirms version 2 again.
-	if err := TouchNotModifiedWithPolicy("demo", "watch", `"v2"`, "", ""); err != nil {
+	if err := TouchNotModified("demo", "watch", `"v2"`, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := versionPolicies(t, "demo", "watch"); got[1] != optOut || got[2] != "" {
 		t.Fatalf("policies after an enforced 304: %v", got)
 	}
-	if err := TouchNotModifiedWithPolicy("demo", "watch", `"v2"`, "", optOut); err != nil {
+	if err := TouchNotModifiedWithMeta("demo", "watch", PutMeta{ETag: `"v2"`, RobotsPolicy: optOut}); err != nil {
 		t.Fatal(err)
 	}
 	if got := versionPolicies(t, "demo", "watch"); got[2] != optOut || GetState("demo", "watch").RobotsPolicy != optOut {
@@ -113,7 +113,7 @@ func TestStoreKeepsOnlyTheKeeperRobotsMark(t *testing.T) {
 		if got := GetState("demo", "page").RobotsPolicy; got != "" {
 			t.Errorf("state kept the foreign policy %q as %q", bogus, got)
 		}
-		if err := TouchNotModifiedWithPolicy("demo", "page", "", "", bogus); err != nil {
+		if err := TouchNotModifiedWithMeta("demo", "page", PutMeta{RobotsPolicy: bogus}); err != nil {
 			t.Fatal(err)
 		}
 		if got := GetState("demo", "page").RobotsPolicy; got != "" {

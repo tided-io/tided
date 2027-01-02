@@ -321,7 +321,7 @@ func (f *mcpFetcher) fetch(ctx context.Context, req mcpserver.FetchRequest) mcps
 		}
 		ans.Project, ans.Module = store.ScratchProject, name
 	case res.Outcome == fetch.OutcomeUnchanged && haveStored:
-		if err := store.TouchNotModifiedWithPolicy(store.ScratchProject, name, res.ETag, res.LastModified, res.RobotsPolicy); err != nil {
+		if err := store.TouchNotModifiedWithMeta(store.ScratchProject, name, res.StoreMeta()); err != nil {
 			facts.Stored = "failed"
 			break
 		}
@@ -368,19 +368,7 @@ func (f *mcpFetcher) storePage(name, norm string, resp fetch.WorkerResponse) err
 			return err
 		}
 	}
-	var srcAsOf time.Time
-	if resp.SourceAsOf != "" {
-		if parsed, perr := time.Parse(time.RFC3339, resp.SourceAsOf); perr == nil {
-			srcAsOf = parsed.UTC()
-		}
-	}
-	if _, err := store.PutFilesWithMeta(store.ScratchProject, name, titled(resp.ToStoreFiles(), resp.Title), store.PutMeta{
-		ETag:            resp.ETag,
-		LastModified:    resp.LastModified,
-		SourceAsOf:      srcAsOf,
-		SourceAsOfBasis: resp.SourceAsOfBasis,
-		RobotsPolicy:    resp.RobotsPolicy,
-	}); err != nil {
+	if _, err := store.PutFilesWithMeta(store.ScratchProject, name, titled(resp.ToStoreFiles(), resp.Title), resp.StoreMeta()); err != nil {
 		return err
 	}
 	f.prune(name)

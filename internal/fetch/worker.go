@@ -118,6 +118,16 @@ func (r WorkerResponse) ToStoreFiles() []store.File {
 	return out
 }
 
+// StoreMeta returns what the keeper stores beside the files of a response, and after a 304 beside
+// those it has: the validators, the robots policy and the date the source gives.
+func (r WorkerResponse) StoreMeta() store.PutMeta {
+	meta := store.PutMeta{ETag: r.ETag, LastModified: r.LastModified, RobotsPolicy: r.RobotsPolicy}
+	if t, err := time.Parse(time.RFC3339, r.SourceAsOf); err == nil {
+		meta.SourceAsOf, meta.SourceAsOfBasis = t.UTC(), r.SourceAsOfBasis
+	}
+	return meta
+}
+
 // ExecuteWorker performs a single fetch task inside the isolated worker process using a fresh
 // polite Client that applies the operator opt-out. An invalid opt-out value fails the request
 // before anything is fetched.

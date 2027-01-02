@@ -275,25 +275,14 @@ func fetchDueWithOptions(opts FetchOptions) error {
 						store.RecordAttempt(m.Project, m.Name, err)
 						maybeRecordRelocationHint(m, err)
 					} else if resp.NotModified {
-						if touchErr := store.TouchNotModifiedWithPolicy(m.Project, m.Name, resp.ETag, resp.LastModified, resp.RobotsPolicy); touchErr != nil {
+						if touchErr := store.TouchNotModifiedWithMeta(m.Project, m.Name, resp.StoreMeta()); touchErr != nil {
 							err = touchErr
 							store.RecordAttempt(m.Project, m.Name, err)
 						}
 					} else {
-						var srcAsOf time.Time
-						if resp.SourceAsOf != "" {
-							if parsed, perr := time.Parse(time.RFC3339, resp.SourceAsOf); perr == nil {
-								srcAsOf = parsed.UTC()
-							}
-						}
-						changed, err = store.PutFilesWithMeta(m.Project, m.Name, resp.ToStoreFiles(), store.PutMeta{
-							ETag:            resp.ETag,
-							LastModified:    resp.LastModified,
-							SourceAsOf:      srcAsOf,
-							SourceAsOfBasis: resp.SourceAsOfBasis,
-							Recipe:          recipe,
-							RobotsPolicy:    resp.RobotsPolicy,
-						})
+						meta := resp.StoreMeta()
+						meta.Recipe = recipe
+						changed, err = store.PutFilesWithMeta(m.Project, m.Name, resp.ToStoreFiles(), meta)
 					}
 				}
 				switch {
