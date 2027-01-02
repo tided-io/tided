@@ -37,17 +37,24 @@ var layouts = []string{
 	"2 Jan 06 15:04 -0700",
 }
 
-// zones are the zone names the mail standards give an offset to.
+// zones are the zone names the mail standards give an offset to, and those feeds write in Europe,
+// East Asia and the Pacific. CST is the American zone, as in mail, and BST the British summer time.
+// IST stands for an Indian, an Irish and an Israeli zone and is left out.
 var zones = map[string]string{
 	"EST": "-0500", "EDT": "-0400",
 	"CST": "-0600", "CDT": "-0500",
 	"MST": "-0700", "MDT": "-0600",
 	"PST": "-0800", "PDT": "-0700",
+
+	"WET": "+0000", "WEST": "+0100", "BST": "+0100",
+	"CET": "+0100", "CEST": "+0200", "MEZ": "+0100", "MESZ": "+0200",
+	"EET": "+0200", "EEST": "+0300", "MSK": "+0300",
+	"HKT": "+0800", "SGT": "+0800", "JST": "+0900", "KST": "+0900",
+	"AEST": "+1000", "AEDT": "+1100", "NZST": "+1200", "NZDT": "+1300",
 }
 
-// Parse returns the instant a date in a feed or a site map names, in UTC. A zone name without an
-// offset in the mail standards is read as UTC, as RFC 5322 has it. A time without a zone names no
-// instant.
+// Parse returns the instant a date in a feed or a site map names, in UTC. A zone name that is not
+// known is read as UTC, as RFC 5322 has it. A time without a zone names no instant.
 func Parse(raw string) (time.Time, bool) {
 	s := strings.TrimSpace(raw)
 	if _, rest, ok := strings.Cut(s, ","); ok {
