@@ -20,6 +20,7 @@ import (
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/netguard"
 	"github.com/tided-io/tided/internal/store"
+	"github.com/tided-io/tided/internal/webdate"
 )
 
 const (
@@ -219,29 +220,6 @@ type xmlURLSet struct {
 	} `xml:"url"`
 }
 
-func parseFlexibleTime(raw string) (time.Time, bool) {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return time.Time{}, false
-	}
-	for _, layout := range []string{
-		time.RFC3339Nano,
-		time.RFC3339,
-		"2006-01-02T15:04:05-07:00",
-		"2006-01-02T15:04:05Z",
-		"2006-01-02",
-		time.RFC1123Z,
-		time.RFC1123,
-		time.RFC822Z,
-		time.RFC822,
-	} {
-		if t, err := time.Parse(layout, s); err == nil {
-			return t.UTC(), true
-		}
-	}
-	return time.Time{}, false
-}
-
 func checkSitemap(ctx context.Context, c *fetch.Client, m store.Module, st store.State, explicitSitemap string, now time.Time) (Result, bool, error) {
 	u, err := url.Parse(strings.TrimSpace(m.Source))
 	if err != nil || u.Host == "" {
@@ -286,7 +264,7 @@ func checkSitemap(ctx context.Context, c *fetch.Client, m store.Module, st store
 			if strings.TrimRight(strings.TrimSpace(entry.Loc), "/") != normTarget {
 				continue
 			}
-			lm, ok := parseFlexibleTime(entry.LastMod)
+			lm, ok := webdate.Parse(entry.LastMod)
 			if !ok {
 				res.Reason = "matched in sitemap without parseable <lastmod>"
 				return res, true, nil
@@ -363,7 +341,7 @@ func checkHubOrFeed(ctx context.Context, c *fetch.Client, m store.Module, st sto
 		var rf rssFeed
 		if charset.NewXMLDecoder(text).Decode(&rf) == nil && len(rf.Channel.Items) > 0 {
 			for _, it := range rf.Channel.Items {
-				t, ok := parseFlexibleTime(it.PubDate)
+				t, ok := webdate.Parse(it.PubDate)
 				if strings.TrimRight(strings.TrimSpace(it.Link), "/") == normTarget {
 					matchedLink = true
 					if ok && t.After(newest) {
@@ -376,11 +354,11 @@ func checkHubOrFeed(ctx context.Context, c *fetch.Client, m store.Module, st sto
 		} else {
 			var af atomFeed
 			if charset.NewXMLDecoder(text).Decode(&af) == nil {
-				if t, ok := parseFlexibleTime(af.Updated); ok && t.After(newest) {
+				if t, ok := webdate.Parse(af.Updated); ok && t.After(newest) {
 					newest = t
 				}
 				for _, e := range af.Entries {
-					t, ok := parseFlexibleTime(e.Updated)
+					t, ok := webdate.Parse(e.Updated)
 					for _, l := range e.Links {
 						if strings.TrimRight(strings.TrimSpace(l.Href), "/") == normTarget {
 							matchedLink = true

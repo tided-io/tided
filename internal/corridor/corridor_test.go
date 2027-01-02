@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -169,6 +170,45 @@ func TestCorridorReadsDocumentsThatAreNotUTF8(t *testing.T) {
 		res, err := CheckModule(context.Background(), m, store.GetState("cor", m.Name), opts)
 		if err != nil || !res.Changed {
 			t.Errorf("%s %s: changed %v (%s), error %v", opts.Detector, opts.HubURL, res.Changed, res.Reason, err)
+		}
+	}
+}
+
+// Feeds write the day without a zero in front and name their time zone.
+func TestCorridorReadsTheDatesFeedsWrite(t *testing.T) {
+	if os.Getenv("TIDED_CI_SKIP_LOOPBACK") == "1" {
+		t.Skip("requires loopback HTTP")
+	}
+	t.Setenv("TIDED_HOME", t.TempDir())
+	t.Setenv("TIDED_ALLOW_LOOPBACK", "1")
+	east := time.FixedZone("EST", -5*3600)
+	dates := map[string]string{
+		"/zone.xml": time.Now().Add(time.Hour).In(east).Format(time.RFC1123), // five hours behind when EST is read as UTC
+		"/day.xml":  time.Date(time.Now().Year()+1, 3, 1, 10, 0, 0, 0, time.UTC).Format("Mon, 2 Jan 2006 15:04:05") + " GMT",
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		date, ok := dates[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = w.Write([]byte(`<rss><channel><item><title>New</title><pubDate>` + date + `</pubDate></item></channel></rss>`))
+	}))
+	defer srv.Close()
+	c := fetch.NewClient()
+	c.MinInterval = 0
+	for path, date := range dates {
+		m := store.Module{Project: "cor", Name: strings.Trim(path, "/.xml"), Source: srv.URL + "/doc", Schedule: "24h", Shape: "page"}
+		if err := store.Add(m); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Put("cor", m.Name, []byte("text"), "text/plain"); err != nil {
+			t.Fatal(err)
+		}
+		res, err := CheckModule(context.Background(), m, store.GetState("cor", m.Name), Options{Detector: DetectorFeed, HubURL: srv.URL + path, Client: c})
+		if err != nil || !res.Changed {
+			t.Errorf("%q: changed %v (%s), error %v", date, res.Changed, res.Reason, err)
 		}
 	}
 }
