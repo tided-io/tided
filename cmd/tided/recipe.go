@@ -12,6 +12,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/store"
@@ -115,7 +116,9 @@ func overCeiling(resp fetch.WorkerResponse, maxBytes int) bool {
 		return true
 	}
 	for _, f := range resp.Files {
-		if len(f.Content) > maxBytes {
+		// A text that came in an older encoding has more bytes in UTF-8 than were received, and never
+		// more letters.
+		if len(f.Content) > maxBytes && utf8.RuneCount(f.Content) > maxBytes {
 			return true
 		}
 	}

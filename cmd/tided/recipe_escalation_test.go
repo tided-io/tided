@@ -163,6 +163,21 @@ func TestRecipeEscalationLeavesALocalLimitAlone(t *testing.T) {
 	if !errors.As(err, &fe) || !strings.Contains(err.Error(), "exceeds bytes_per_fetch limit (1024 bytes)") {
 		t.Fatalf("over the ceiling: err = %v", err)
 	}
+
+	// Text that came in an older encoding takes more bytes in UTF-8. The ceiling is for what came.
+	for _, tc := range []struct {
+		letters, received int
+		over              bool
+	}{{500, 1000, false}, {500, 1100, true}, {1100, 0, true}} {
+		_, _, err, _ := runEscalation(t, keptPage("cdp"), store.State{}, 1024, func() (fetch.WorkerResponse, error) {
+			r := page(strings.Repeat("運", tc.letters))
+			r.RawBytes = tc.received
+			return r, nil
+		}, fallback)
+		if (err != nil) != tc.over {
+			t.Errorf("%d letters in %d bytes received: err = %v, want one: %v", tc.letters, tc.received, err, tc.over)
+		}
+	}
 }
 
 // A source that asked for a wait is left to the schedule: a second driver now is no wait.
