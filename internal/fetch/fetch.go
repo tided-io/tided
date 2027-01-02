@@ -23,6 +23,7 @@ import (
 	"github.com/tided-io/tided/internal/netguard"
 	"github.com/tided-io/tided/internal/pagecomp"
 	"github.com/tided-io/tided/internal/robots"
+	"github.com/tided-io/tided/internal/webdate"
 	"github.com/tided-io/tided/internal/weburl"
 )
 
@@ -333,13 +334,37 @@ type FetchResult struct {
 	NotModified   bool
 	RedirectTrace *RedirectTrace
 
-	contentType string // the Content-Type with its parameters, as the response sent it
+	contentType string    // the Content-Type with its parameters, as the response sent it
+	modified    string    // the Last-Modified of the response, also of one a redirect led to
+	answered    time.Time // when the server says it answered, else when the answer came
 }
 
 // Text returns the body of a text document in UTF-8, and the name of the encoding it was read in,
 // "" when that is the body byte for byte. A body that is no text is returned as it came.
 func (r FetchResult) Text() (text []byte, from string) {
 	return charset.ToUTF8(r.Body, cmp.Or(r.contentType, r.ContentType))
+}
+
+// sourceDate returns the date the source gives the document and the basis of that date (DR-007). It
+// is the zero time when the source gives none, or only the time of its answer. text is the document
+// in UTF-8, nil after a 304. A feed is dated by what it says: the file of one is often written anew
+// with no new entry in it.
+func (r FetchResult) sourceDate(shape string, text []byte) (asOf time.Time, basis string) {
+	if shape == "feed" {
+		return feedDate(text, r.answered)
+	}
+	if t, err := http.ParseTime(r.modified); err == nil && webdate.Plausible(t, r.answered) {
+		return t.UTC(), webdate.LastModified
+	}
+	return time.Time{}, ""
+}
+
+// answeredAt returns the time the server gives its answer, and now when it gives none.
+func answeredAt(h http.Header, now time.Time) time.Time {
+	if t, err := http.ParseTime(h.Get("Date")); err == nil {
+		return t
+	}
+	return now
 }
 
 func (c *Client) doOnce(ctx context.Context, u *url.URL, maxBytes int, etag, lastModified string, extraHeaders map[string]string) ([]byte, int, http.Header, error) {
@@ -783,6 +808,8 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 				LastModified:  strings.TrimSpace(hdr.Get("Last-Modified")),
 				NotModified:   true,
 				RedirectTrace: trace,
+				modified:      cmp.Or(hdr.Get("Last-Modified"), reqLM),
+				answered:      answeredAt(hdr, c.now()),
 			}, nil
 		}
 		if status >= 300 && status < 400 {
@@ -816,6 +843,8 @@ func (c *Client) fetchInternal(ctx context.Context, rawURL string, maxBytes int,
 			StatusCode:    status,
 			RedirectTrace: trace,
 			contentType:   hdr.Get("Content-Type"),
+			modified:      hdr.Get("Last-Modified"),
+			answered:      answeredAt(hdr, c.now()),
 		}
 		if status < 200 || status > 299 {
 			if !allowNon2xx {

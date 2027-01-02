@@ -3,9 +3,12 @@ package fetch
 import (
 	"encoding/xml"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/tided-io/tided/internal/charset"
+	"github.com/tided-io/tided/internal/webdate"
 )
 
 // Feed turns an RSS 2.0 or Atom body in UTF-8 into text: one block per entry, newest first as the
@@ -95,4 +98,38 @@ func Feed(body []byte) ([]byte, error) {
 		return []byte(b.String()), nil
 	}
 	return nil, fmt.Errorf("not an RSS or Atom document")
+}
+
+// feedDate returns the date of the newest entry of a feed in UTF-8. When no entry has one it is the
+// date the feed gives itself, which is often no more than the time the file was written. A date that
+// cannot be true, such as that of an entry announced for next week, is passed over.
+func feedDate(body []byte, answered time.Time) (asOf time.Time, basis string) {
+	var f struct {
+		Updated string   `xml:"updated"` // Atom
+		Entries []string `xml:"entry>updated"`
+		Channel struct {
+			Built  string   `xml:"lastBuildDate"` // RSS 2.0
+			Posted []string `xml:"item>pubDate"`
+			Dated  []string `xml:"item>date"`
+		} `xml:"channel"`
+		Items []string `xml:"item>date"` // RSS 1.0
+	}
+	if err := charset.NewXMLDecoder(body).Decode(&f); err != nil {
+		return time.Time{}, ""
+	}
+	newest := func(dates ...string) (at time.Time) {
+		for _, raw := range dates {
+			if t, ok := webdate.Parse(raw); ok && t.After(at) && webdate.Plausible(t, answered) {
+				at = t
+			}
+		}
+		return at
+	}
+	if t := newest(slices.Concat(f.Entries, f.Channel.Posted, f.Channel.Dated, f.Items)...); !t.IsZero() {
+		return t, webdate.ItemMax
+	}
+	if t := newest(f.Updated, f.Channel.Built); !t.IsZero() {
+		return t, webdate.FeedUpdated
+	}
+	return time.Time{}, ""
 }

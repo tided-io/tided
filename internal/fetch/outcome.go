@@ -15,6 +15,7 @@ import (
 
 	"github.com/tided-io/tided/internal/netguard"
 	"github.com/tided-io/tided/internal/pagecomp"
+	"github.com/tided-io/tided/internal/webdate"
 )
 
 // Outcomes a worker response can carry (docs/design/typed-fetch-results.md §3.2).
@@ -104,7 +105,8 @@ func knownReason(reason string) bool {
 
 // normalizeResponse holds a decoded worker response to the closed vocabulary before the keeper
 // acts on it: a failure outcome always carries error text, and an outcome or reason outside the
-// set is dropped so the keeper classifies the response from what it can see.
+// set is dropped so the keeper classifies the response from what it can see. A date of the source
+// stays only with its basis, and only when it can be true (DR-007).
 func normalizeResponse(resp WorkerResponse) WorkerResponse {
 	if resp.Error == "" && IsFailure(resp.Outcome) {
 		resp.Error = "fetcher reported " + resp.Outcome + " without an error message"
@@ -117,6 +119,9 @@ func normalizeResponse(resp WorkerResponse) WorkerResponse {
 	}
 	if resp.Error == "" && resp.Outcome != OutcomeIncomplete {
 		resp.Reason = ""
+	}
+	if t, err := time.Parse(time.RFC3339, resp.SourceAsOf); err != nil || !webdate.KnownBasis(resp.SourceAsOfBasis) || !webdate.Plausible(t, time.Now()) {
+		resp.SourceAsOf, resp.SourceAsOfBasis = "", ""
 	}
 	return resp
 }

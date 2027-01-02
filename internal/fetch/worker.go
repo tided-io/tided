@@ -18,6 +18,7 @@ import (
 	"github.com/tided-io/tided/internal/pagecomp"
 	"github.com/tided-io/tided/internal/reader"
 	"github.com/tided-io/tided/internal/store"
+	"github.com/tided-io/tided/internal/webdate"
 )
 
 type limitedBuffer struct {
@@ -326,6 +327,8 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 	var ct, from, finalURL, etag, lastModified string
 	var httpStatus int
 	var trace *RedirectTrace
+	var asOf time.Time // the date the source gives the document, and the basis of it
+	var basis string
 	if useRender {
 		targetURL := req.Source
 		if needTrace {
@@ -364,18 +367,21 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		if err != nil {
 			return failResponse(err)
 		}
+		text, from = res.Text()
+		asOf, basis = res.sourceDate(req.Shape, text)
 		if res.NotModified {
 			return WorkerResponse{
-				FinalURL:     res.FinalURL,
-				NotModified:  true,
-				ETag:         res.ETag,
-				LastModified: res.LastModified,
-				Outcome:      OutcomeUnchanged,
-				Status:       http.StatusNotModified,
+				FinalURL:        res.FinalURL,
+				NotModified:     true,
+				ETag:            res.ETag,
+				LastModified:    res.LastModified,
+				SourceAsOf:      dateText(asOf),
+				SourceAsOfBasis: basis,
+				Outcome:         OutcomeUnchanged,
+				Status:          http.StatusNotModified,
 			}
 		}
 		body, ct, finalURL, etag, lastModified = res.Body, res.ContentType, res.FinalURL, res.ETag, res.LastModified
-		text, from = res.Text()
 		httpStatus = res.StatusCode
 		trace = res.RedirectTrace
 	}
@@ -407,16 +413,18 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 			return failResponse(err)
 		}
 		return WorkerResponse{
-			Files:        files,
-			FinalURL:     finalURL,
-			ContentType:  "application/json",
-			RawBytes:     len(body),
-			ETag:         etag,
-			LastModified: lastModified,
-			Outcome:      OutcomeFetched,
-			Status:       httpStatus,
-			Title:        pageTitle(ct, text),
-			Signals:      observe(text, ct),
+			Files:           files,
+			FinalURL:        finalURL,
+			ContentType:     "application/json",
+			RawBytes:        len(body),
+			ETag:            etag,
+			LastModified:    lastModified,
+			SourceAsOf:      dateText(asOf),
+			SourceAsOfBasis: basis,
+			Outcome:         OutcomeFetched,
+			Status:          httpStatus,
+			Title:           pageTitle(ct, text),
+			Signals:         observe(text, ct),
 		}
 	}
 
@@ -455,6 +463,10 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		if len(shotBytes) > 0 {
 			files = append(files, WorkerFile{Path: "screenshot.png", Content: shotBytes, MIMEType: "image/png"})
 		}
+		// What a file says about itself comes before the header it was sent with.
+		if t, err := time.Parse(time.RFC3339, rOut.SourceAsOf); err == nil && webdate.Plausible(t, c.now()) {
+			asOf, basis = t, webdate.ReaderMeta
+		}
 		resp := WorkerResponse{
 			Files:           files,
 			FinalURL:        finalURL,
@@ -462,8 +474,8 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 			RawBytes:        len(body),
 			ETag:            etag,
 			LastModified:    lastModified,
-			SourceAsOf:      rOut.SourceAsOf,
-			SourceAsOfBasis: rOut.SourceAsOfBasis,
+			SourceAsOf:      dateText(asOf),
+			SourceAsOfBasis: basis,
 			ReaderTruncated: rOut.Truncated,
 			Status:          httpStatus,
 			Signals:         &Signals{SourceContentType: normalizeMediaType(ct)},
@@ -491,18 +503,28 @@ func executeWorkerRequest(ctx context.Context, c *Client, req WorkerRequest) Wor
 		files = append(files, WorkerFile{Path: "screenshot.png", Content: shotBytes, MIMEType: "image/png"})
 	}
 	resp := WorkerResponse{
-		Files:        files,
-		FinalURL:     finalURL,
-		ContentType:  mime,
-		RawBytes:     len(body),
-		ETag:         etag,
-		LastModified: lastModified,
-		Status:       httpStatus,
-		Title:        pageTitle(ct, text),
-		Signals:      observe(text, ct),
+		Files:           files,
+		FinalURL:        finalURL,
+		ContentType:     mime,
+		RawBytes:        len(body),
+		ETag:            etag,
+		LastModified:    lastModified,
+		SourceAsOf:      dateText(asOf),
+		SourceAsOfBasis: basis,
+		Status:          httpStatus,
+		Title:           pageTitle(ct, text),
+		Signals:         observe(text, ct),
 	}
 	assess(&resp, req.Shape, useRender, len(bytes.TrimSpace(content)))
 	return resp
+}
+
+// dateText writes a source date for the wire, "" when there is none.
+func dateText(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 // sanitizedWorkerEnv builds a minimal child environment that omits $TIDED_HOME, $HOME, and any
