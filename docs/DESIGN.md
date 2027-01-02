@@ -252,6 +252,11 @@ launchctl`, macOS 26, 2026-11-08. No LaunchDaemon, no root, no privileged helper
 never worth a privilege. `tided uninstall` removes the agent and stops the running daemon while
 leaving the store intact unless `--purge` is passed.
 
+The service file carries the `PATH` of the shell that ran `tided install`, and what that shell has set
+of `TIDED_BROWSER`, `TIDED_DRIVER_*`, `TIDED_READER_*`, `NODE_PATH` and `PLAYWRIGHT_BROWSERS_PATH`.
+launchd starts a service with `/usr/bin:/bin:/usr/sbin:/sbin`, where no driver and no reader is. A
+variable that changes the rules of a fetch (`TIDED_ROBOTS_OPT_OUT`, `TIDED_ALLOW_LOOPBACK`) is left out.
+
 The service file sets `MaterializeDatalessFiles`, because a folder the daemon reads can be a cloud
 folder. macOS refuses a background service a file whose content is only in the cloud
 (`resource deadlock avoided`); with the key it brings the content back before the read. ✅
