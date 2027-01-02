@@ -5,6 +5,10 @@ This repository follows Conventional Commits and authoritative milestone trackin
 
 ## [Unreleased]
 
+## [0.1.0-rc.3] — 2027-01-01
+
+Third pre-release candidate of the Apache-2.0 TIDED open-source core (`M0`–`M2.12` done; `M3` packaging as in `0.1.0-rc.1`: the source-build Homebrew formula is the install path, and the signed macOS Developer ID cask still awaits the lab gate). It carries the source's own date, pages that are not in UTF-8, a built-in browser that asks a site for less, and a background service that finds the programs the shell finds.
+
 ### Contributors
 - `@kitsumiko` is the first contributor beside the maintainer, and the entries of 0.1.0-rc.1 did not say so. That release has five of the pull requests in it: a pause that grows while a source fails (#3), `keep_versions` (#4), locks and whole writes for the files of a module's state (#5), an MCP resource list that follows the store (#6) and corrected status notes (#7). The six design proposals in #8 are behind much of the rest. In 0.1.0-rc.1: the frame around the text of a source, versions with their diffs and removals, the readers for CSV, JSON and documents, and sources with opening hours. In 0.1.0-rc.2: the typed outcomes. In this release: the source's own date. Each proposal says now what is built of it and what is not (`docs/design/`).
 
