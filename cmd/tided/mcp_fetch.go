@@ -342,7 +342,7 @@ func (f *mcpFetcher) storedCopy(name, norm string) (store.State, bool) {
 	if st.Versions == 0 || st.LastSuccess.IsZero() {
 		return store.State{}, false
 	}
-	return st, true
+	return withoutStaleText(m, st), true
 }
 
 func (f *mcpFetcher) finalHostListed(final string) bool {

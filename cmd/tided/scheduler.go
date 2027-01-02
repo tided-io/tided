@@ -174,6 +174,7 @@ func fetchDueWithOptions(opts FetchOptions) error {
 		if !opts.Force && !store.IsDueWithLead(m, stForDue, now, opts.DueLeadTime) {
 			continue
 		}
+		st = withoutStaleText(m, st)
 		due = append(due, dueItem{mod: m, st: st})
 		if m.Shape != "folder" && m.Shape != "news" {
 			k := workerDedupeKeyWithState(m, st)

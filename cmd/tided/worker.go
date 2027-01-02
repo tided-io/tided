@@ -10,7 +10,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/tided-io/tided/internal/charset"
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/store"
 )
@@ -81,6 +83,25 @@ func workerReqForModuleWithState(m store.Module, maxBytes int, st store.State) f
 		}
 	}
 	return req
+}
+
+// withoutStaleText returns st without its validators when the stored text of m is in an encoding
+// no read can show. A TIDED up to 0.1.0-rc.2 stored a page in one as it came. Asked with a
+// validator, its source answers 304 as long as the page stays the same, and that would confirm the
+// stored text for good. Without one it sends the page once more.
+func withoutStaleText(m store.Module, st store.State) store.State {
+	if st.ETag == "" && st.LastModified == "" || m.Shape == "raw" && m.Reader == "" {
+		return st
+	}
+	text, _, err := store.LatestPath(m.Project, m.Name, store.Path)
+	if err != nil || utf8.Valid(text) {
+		return st
+	}
+	// What is no text at all, such as a picture, is stored as it came by this TIDED too.
+	if _, from := charset.ToUTF8(text, ""); from != "" {
+		st.ETag, st.LastModified = "", ""
+	}
+	return st
 }
 
 func workerDedupeKey(m store.Module) string {

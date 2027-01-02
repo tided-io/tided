@@ -194,7 +194,7 @@ func fetchOne(m store.Module) (changed bool, err error) {
 		}
 		return store.PutFiles(m.Project, m.Name, files)
 	}
-	st := store.GetState(m.Project, m.Name)
+	st := withoutStaleText(m, store.GetState(m.Project, m.Name))
 	maxBytes := envelope.Ceilings(m.Project).BytesPerFetch
 	resp, recipe, err := runFetchWithRecipeEscalation(
 		context.Background(),
