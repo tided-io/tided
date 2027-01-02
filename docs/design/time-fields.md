@@ -1,6 +1,21 @@
 # Separate Time Fields (`fresh_as_of`, `source_as_of`, `knowable_at`)
 
-> Status: proposed (draft for maintainer discussion; nothing in this document is implemented).
+> Status: built for sources of one page, file or feed. Proposed by `@kitsumiko` in #8 on 2026-12-19;
+> the sections below are the proposal as it was written, and their "today" is that day.
+>
+> - **Built:** `source_as_of` with `source_as_of_basis`, read by the fetch worker or by an external
+>   reader, kept with the module and with each version, and shown by `tided read`,
+>   `tided status -json`, `tided versions -json`, `tided_list`, `tided_read`, `tided_grep`,
+>   `tided_versions` and `tided_fetch` (`internal/webdate`, `internal/fetch`, `internal/store`).
+>   [Kept Sources](../user/kept-sources.md#three-times) explains it to a user.
+> - **Built differently:** without a date both fields are left out, and there is no basis `none`. Any
+>   date an external reader finds in a file has the basis `reader-meta`. A date from before 1990, or
+>   less than ten seconds older than the answer, counts as none. The worker reads the date and the
+>   keeper checks it again. The time a version was captured stays in the name of its directory and is
+>   shown as `captured_at`; no `observed_at` is written.
+> - **Not built:** `sitemap-lastmod`, a date for a module of several pages, a date for a page read in
+>   a browser, the name `knowable_at`, and `annotations.lastModified`, which no resource carries.
+>
 > Extends the read contract of [DESIGN.md](../DESIGN.md) §6.2 and the store layout of §6.5.
 > Pairs with [fetch-outcomes-source-health.md](fetch-outcomes-source-health.md) and
 > [version-history-and-removals.md](version-history-and-removals.md). Follows

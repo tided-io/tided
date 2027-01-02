@@ -1,6 +1,24 @@
 # Untrusted-Content Envelope for MCP Reads
 
-> Status: proposed (draft for maintainer discussion; nothing in this document is implemented).
+> Status: built, in the form of [DR-008](../decisions/DR-008-untrusted-content-mcp-envelope.md).
+> Proposed by `@kitsumiko` in #8 on 2026-12-19; the sections below are the proposal as it was written,
+> and their "today" is that day.
+>
+> - **Built:** two blocks (layout B) for every MCP answer with text of a source: `tided_read`,
+>   `tided_grep`, `tided_diff`, `tided_removals`, resource reads and the opt-in `tided_fetch`
+>   (`internal/envelope/framing.go`). The id is drawn for each answer and drawn again when the text
+>   contains it. Lookalikes are escaped with `&lt;` and counted in `neutralized`; `sha256` stays that
+>   of the stored text. [Kept Sources](../user/kept-sources.md#what-an-agent-gets) explains it to a
+>   user.
+> - **Built differently:** the frame has been the default of `tided mcp` from the start. `-framing
+>   none`, or `framing` in a call, switches it off; the command line has it off. The schema is
+>   `tided.envelope/v1`, the id is named `delimiter_id`, and the tags carry nothing else. Only
+>   `<tided-data` and `</tided-data` are escaped, in any letter case: entity and full-width forms are
+>   left as they are.
+> - **Added by DR-008:** `exposure = "structured"`, which keeps the raw paths of a module out of MCP.
+> - **Not built:** a frame for each page of a site. The pages are joined under `## <path>` lines inside
+>   one frame, where a page can imitate such a line (open question 6).
+>
 > Extends the read contract of DESIGN.md §6.2 and the tool surface in `internal/mcpserver/server.go`.
 > Related: [version-history-and-removals.md](version-history-and-removals.md) (diff output must use the
 > same framing). Follows [DR-001](../decisions/DR-001-independent-and-clean-room.md) and

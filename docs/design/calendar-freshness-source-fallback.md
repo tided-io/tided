@@ -1,7 +1,24 @@
 # Calendar-Aware Freshness and Ordered Source Fallback
 
-> Status: proposed, lower priority (draft for maintainer discussion; nothing in this document is
-> implemented). Extends `store.Stale` and the freshness fields of DESIGN.md §6.2. Depends on
+> Status: the calendar and the tiers are built, in the form of
+> [DR-007](../decisions/DR-007-freshness-model-and-policy-gates.md); the chain of sources is not.
+> Proposed by `@kitsumiko` in #8 on 2026-12-19; the sections below are the proposal as it was written,
+> and their "today" is that day.
+>
+> - **Built:** days, hours, closed dates and time zone of a source, `fresh_for`, `hold_for`, ages
+>   counted in open hours, and the tiers `fresh`, `stale_held` and `missing`, as `freshness_tier` in
+>   reads and in `tided features` (`internal/freshness`).
+>   [Kept Sources](../user/kept-sources.md#a-source-that-publishes-at-set-times) explains it to a user.
+> - **Built differently:** the table is `[module.freshness]`, `hours` is a list, the dates are in
+>   `closed`, and there are two presets. A closed source is not asked at all unless
+>   `background_refresh` is set. A failed check makes the tier `missing` unless
+>   `hold_on_transient_error` is set (open question 2). `hold_for` is `fresh_for` unless it is set
+>   (open question 4).
+> - **Not built:** § 3.3. A module has one source, and `allow_fallback_mirror` is accepted and does
+>   nothing. Also `closed_file`, `fresh_until`, `hold_until` and `active_age` in the envelope, and the
+>   tier in `tided_list` and `tided status`.
+>
+> Extends `store.Stale` and the freshness fields of DESIGN.md §6.2. Depends on
 > [fetch-outcomes-source-health.md](fetch-outcomes-source-health.md) (outcome classes) and
 > [time-fields.md](time-fields.md) (`source_as_of`). Related: [discovery.md](discovery.md). Follows
 > [DR-001](../decisions/DR-001-independent-and-clean-room.md) and

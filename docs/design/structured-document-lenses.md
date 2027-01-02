@@ -1,6 +1,22 @@
 # Structured and Document Sources as Lenses (PDF, CSV, JSON Selection)
 
-> Status: proposed (draft for maintainer discussion; nothing in this document is implemented).
+> Status: built, as readers ([DR-009](../decisions/DR-009-file-agnostic-readers-and-open-ecosystem.md)).
+> Proposed by `@kitsumiko` in #8 on 2026-12-19; the sections below are the proposal as it was written,
+> and their "today" is that day.
+>
+> - **Built:** `csv` and `json-select` in the keeper (`internal/reader`), and every other format by an
+>   external program, as in option C: `pdf`, `docx` and `xlsx` are in
+>   [`tided-plugins`](https://github.com/tided-io/tided-plugins). The text is stored as `index`, the
+>   file as `raw` with `keep_raw`, and a reader that fails leaves the version before in place.
+>   [Kept Sources](../user/kept-sources.md#csv-json-and-documents) explains it to a user.
+> - **Built differently:** the key is `reader`, with its settings under `[module.reader_options]`. A
+>   table stays CSV, sorted by one column. `json-select` takes dotted names with `[]` for a list and
+>   gives one indented JSON object, with `null` for what is missing. `keep_raw` is off unless it is
+>   set, and with it every change of the file makes a version. A table over `max_rows`, 10,000 unless
+>   it is set, is cut, and a read does not say so; § 3.3 asks for a refusal.
+> - **Not built:** a guess at the delimiter, the `meta` path, and `lens_status`, `raw_available` and
+>   `raw_sha256` in the envelope.
+>
 > Extends the shaping stage of the fetch worker (`ShapeWithContext`, `internal/fetch/fetch.go`) and the
 > manifest in DESIGN.md §6.1. Builds on [pluggable-drivers.md](pluggable-drivers.md) (the external
 > driver seam), [crawler-core-modes.md](crawler-core-modes.md) (`capture = "package"`) and

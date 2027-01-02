@@ -1,6 +1,23 @@
 # Version History Access and Item Removal Records
 
-> Status: proposed (draft for maintainer discussion; nothing in this document is implemented).
+> Status: built, without the reasons for a removal. Proposed by `@kitsumiko` in #8 on 2026-12-19; the
+> sections below are the proposal as it was written, and their "today" is that day.
+>
+> - **Built:** `tided versions`, `tided diff`, `tided removals`, `tided read -version` and `-as-of`,
+>   with the same in `tided_versions`, `tided_diff`, `tided_removals` and `tided_read`
+>   (`internal/store/history.go`, `diff.go`, `removals.go`). Diffs are framed, and charged like reads.
+>   `keep_versions` sets how far back they reach.
+>   [Kept Sources](../user/kept-sources.md#what-changed-what-went-what-it-said-before) explains it to
+>   a user.
+> - **Built differently:** a version is asked for by its number, which stays the same when older ones
+>   are pruned. The keeper finds removals by comparing two stored versions, at the first check that
+>   misses an item, and notes what went (`path`, `link`, `feed_item`, `json_key`, `csv_row`), in which
+>   version and when it noticed.
+> - **Not built:** reasons with their evidence, `confirm_passes`, `last_seen_at`, `reappeared`, and
+>   the safety rule of § 3.4: a page of a site that fails once is missing from that version and noted
+>   as removed. Also `version` and `as_of` for `tided_grep`, `removals=` in `tided_list`, `version` and
+>   `historical` in the envelope, and a backfill.
+>
 > Extends DESIGN.md §6.2 (MCP contract) and §6.5 (store). Depends on
 > [time-fields.md](time-fields.md) (`knowable_at`) for as-of reads and on
 > [untrusted-content-envelope.md](untrusted-content-envelope.md) for framing diff output. Related:

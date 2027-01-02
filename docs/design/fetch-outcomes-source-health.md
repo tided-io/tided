@@ -1,9 +1,20 @@
 # Fetch Outcome States and Source Health
 
-> Status: partly implemented. The wire vocabulary of §3.1 (`outcome`, `status`, `reason`,
-> `retry_after_s`) shipped in M2.10 as specified in
-> [typed-fetch-results.md](typed-fetch-results.md); the health record, the silence signal, the
-> manifest keys and the store changes in this document stay proposed.
+> Status: the outcomes and the silence signal are built; the health record is not. Proposed by
+> `@kitsumiko` in #8 on 2026-12-19; the sections below are the proposal as it was written, and their
+> "today" is that day.
+>
+> - **Built:** the vocabulary of § 3.1 (`outcome`, `status`, `reason`, and `retry_after_s`), in M2.10
+>   as specified in [typed-fetch-results.md](typed-fetch-results.md). `silent` in reads and in
+>   `tided features`. After a 404 or 410 of a module, `relocation_hint` in `tided status -json`: the
+>   likeliest new address, as a proposal.
+> - **Built differently:** `expected_cadence` and `silence_factor` belong to `[module.freshness]`, and
+>   the factor is 2 unless it is set
+>   ([Kept Sources](../user/kept-sources.md#a-source-that-publishes-at-set-times)).
+> - **Not built:** the health record of § 3.2, so what a source did before its last good check is not
+>   kept. A cadence learned from history, the derived `health.state`, `silent` in `tided_list` and
+>   `tided status`, and the `terms` keys.
+>
 > Extends DESIGN.md §6.2 (read envelope), §6.3 (`tided status`) and §6.5 (store). Builds on the
 > worker wire contract in [pluggable-drivers.md](pluggable-drivers.md) and the discovery relocation
 > flow in [discovery.md](discovery.md). Request backoff and `Retry-After` handling are being proposed
