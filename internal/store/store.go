@@ -716,6 +716,10 @@ func TouchNotModified(project, name, etag, lastModified string) error {
 	return TouchNotModifiedWithMeta(project, name, PutMeta{ETag: etag, LastModified: lastModified})
 }
 
+// storedWithin is more than the time from an answer to its version: the rest of the transfer, a
+// reader that takes a while, and the difference between the clock of the source and this one.
+const storedWithin = 5 * time.Minute
+
 // TouchNotModifiedWithMeta is TouchNotModified that also records the robots policy in force
 // for the 304 poll ("" when robots.txt was enforced, "operator_opt_out" when skipped; DR-011),
 // on the module state and on the newest version, which the poll confirmed.
@@ -755,8 +759,13 @@ func TouchNotModifiedWithMeta(project, name string, meta PutMeta) error {
 		s.Recipe.Criteria.VerifiedAt = now
 	}
 	// The content is the same, and so is the date it has, unless the source gives it a new one. A
-	// header is no newer word than what was read from the content itself.
-	if asOf, basis := meta.sourceDate(); basis != "" && (s.SourceAsOfBasis == "" || s.SourceAsOfBasis == basis) {
+	// header is no newer word than what was read from the content itself. Content without a date
+	// was stored by a TIDED that kept none, or it came with the time of its answer, which is no date
+	// of the content. That time is behind this 304 too, and it is not behind the capture.
+	captured, known := versionTime(prevDir)
+	switch asOf, basis := meta.sourceDate(); {
+	case basis == "":
+	case s.SourceAsOfBasis == basis, s.SourceAsOfBasis == "" && known && asOf.Before(captured.Add(-storedWithin)):
 		s.SourceAsOf, s.SourceAsOfBasis = asOf, basis
 	}
 	s.RobotsPolicy = cleanRobotsPolicy(meta.RobotsPolicy)
@@ -807,6 +816,11 @@ func LatestVersionTime(project, name string) (time.Time, bool) {
 	if idx == nil || dir == "" {
 		return time.Time{}, false
 	}
+	return versionTime(dir)
+}
+
+// versionTime returns when the version in dir was captured, which is the name of dir.
+func versionTime(dir string) (time.Time, bool) {
 	ts, err := time.Parse("2006-01-02T15-04-05.000000000Z", filepath.Base(dir))
 	if err != nil {
 		return time.Time{}, false
