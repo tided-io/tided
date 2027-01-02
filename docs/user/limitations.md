@@ -6,7 +6,7 @@ unfinished phase item so readers can judge what works today versus what remains 
 
 ## Pre-launch and packaging
 
-- **Pre-release distribution (`v0.1.0-rc.2`); signed macOS Developer ID cask pending lab.** Install
+- **Pre-release distribution (`v0.1.0-rc.3`); signed macOS Developer ID cask pending lab.** Install
   today from source via `brew install tided-io/tided/tided` (source-build Formula, zero Gatekeeper
   prompt), build from source with Go 1.27+ (`CGO_ENABLED=0 go build -o ./tided ./cmd/tided`), or
   build local release archives with `sh hack/release.sh 0.1.0`. `tided install` / `tided uninstall`
