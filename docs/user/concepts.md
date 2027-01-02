@@ -6,9 +6,10 @@ A **module** pairs one external or local `source` with a `schedule` and a `shape
 
 ## Read envelopes and provenance
 
-Every read over CLI (`tided read`) or MCP (`resources/read`, `tided_read`) returns a JSON envelope containing:
+Every read over CLI (`tided read`) or MCP (`resources/read`, `tided_read`) returns a JSON envelope. Over MCP the text of the source follows in a block of its own ([Kept Sources](kept-sources.md#what-an-agent-gets)). The envelope contains:
 - `uri`, `source`, `sha256`, and `content_type` — exact publisher identity and SHA-256 digest of stored bytes
 - `fresh_as_of`, `changed_since`, and `stale` — when the source was last verified and when its content last changed
+- `source_as_of` with `source_as_of_basis` — the date the source itself gives its content, when it gives one ([Kept Sources](kept-sources.md#three-times))
 - `bytes`, `tokens_estimate`, `truncated`, and `refused` — size accounting and budget enforcement
 
 Binary payloads (such as PDFs, archives, or images) set `"binary": true`, return an empty `"content"`, set `"tokens_estimate": 0`, and preserve the exact `sha256`, `bytes`, `source`, and `content_type`.

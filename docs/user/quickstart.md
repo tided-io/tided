@@ -52,6 +52,9 @@ See [examples/crawler-core-template/](../../examples/crawler-core-template/), [d
 
 Run `tided mcp` inside any directory containing a `tided.toml` (or pass `-project <name>`). MCP exposes:
 - `resources/list` and `resources/read` for `tided://<project>/<module>/<path>`
-- `tided_list` — modules with `source`, `fresh_as_of`, `changed_since`, `stale`, and `versions`
-- `tided_read` — bounded read envelope carrying `sha256`, `source`, `content_type`, `binary`, `fresh_as_of`, `changed_since`, `stale`, `bytes`, `tokens_estimate`, `truncated`, and `content`
+- `tided_list` — modules with `source`, `fresh_as_of`, `changed_since`, `source_as_of`, `stale`, and `versions`
+- `tided_read` — a bounded read in two blocks: an envelope carrying `sha256`, `source`, `content_type`, `binary`, `fresh_as_of`, `changed_since`, `source_as_of`, `stale`, `bytes`, `tokens_estimate`, and `truncated`, then the text between `<tided-data>` tags
 - `tided_grep` — regex search enforcing the same per-harness daily token budget (R-15)
+- `tided_versions`, `tided_diff` and `tided_removals` — the stored versions of a module, what changed between two of them, and what its source no longer holds
+
+[Kept Sources](kept-sources.md) shows what else a module can be told and asked.

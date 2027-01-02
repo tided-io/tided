@@ -73,13 +73,25 @@ unfinished phase item so readers can judge what works today versus what remains 
   link on the page can show it, and is left out otherwise. What a script writes needs a browser.
 - **A kept source has no title.** `tided fetch` and `tided_fetch` report the title of the page they
   read. A version in the store holds the files and their source without it.
+- **Not every source has a date of its own.** `source_as_of` is missing for `shape = "pages"`,
+  `"folder"` and `"news"`, for a page read in a browser, and for a source that gives none. It is the
+  word of the source, and TIDED does not check it ([kept-sources.md](kept-sources.md#three-times)).
+- **The `csv` reader cuts a long table.** It keeps the first `max_rows` rows, 10,000 unless it is set,
+  and a read does not say that rows are missing.
+- **A failed check leaves its error, not a record.** `tided status -json` lists the last five errors of
+  a module until its next check succeeds. How often a source failed before that is not kept.
 - **Unimplemented manifest features:**
   - `shape = "repo"` (git repository shape named in R-06) is not yet implemented.
+  - `allow_fallback_mirror` and `policy_graph` under `[module.freshness]` are accepted and do nothing:
+    a module has one source, and no other is tried when it fails.
 
 ## Read path and MCP boundaries
 
 - **MCP `resources.subscribe` (`notifications/resources/updated`)** is wired in `internal/mcpserver`
   and polls subscribed modules for new versions while honoring `exposure = "structured"`.
+- **`truncated` says that an answer is a part, not that more follows.** The last part of a long text
+  read with `start` has `"truncated": true` too. The end is reached when `start` and the length of the
+  part together make `bytes`.
 - **`tokens_estimate` is an estimate**, never a tokenizer count ([docs/DESIGN.md](../DESIGN.md) §6.4; currently uncalibrated `bytes/4`).
 - **Retained versions share deduplicated blobs (DR-010).** `keep_versions` (default `50`) bounds
   how many version manifests a module keeps, while identical file payloads are stored once under
