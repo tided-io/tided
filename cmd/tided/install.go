@@ -2,15 +2,18 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,6 +31,7 @@ type serviceSpec struct {
 	BinPath     string
 	StoreRoot   string
 	Env         []string // NAME=value, in the order it is written
+	Kept        string   // what else the file had in its environment, as it had it
 	Tick        time.Duration
 	Concurrency int
 	Shard       string
@@ -86,6 +90,61 @@ func namesPrograms(name string) bool {
 	return namesOneProgram(name)
 }
 
+// keptEnv returns what the service file at path has in its environment beside the variables env
+// gives it. Somebody added it by hand, or an install from another shell did, and it stays.
+func keptEnv(goos, path string, env []string) string {
+	written := func(name string) bool {
+		return slices.ContainsFunc(env, func(entry string) bool { return strings.HasPrefix(entry, name+"=") })
+	}
+	var b strings.Builder
+	switch goos {
+	case "darwin":
+		// plutil comes with macOS and reads every form of property list, also the binary one.
+		out, err := exec.Command("/usr/bin/plutil", "-extract", "EnvironmentVariables", "json", "-o", "-", path).Output()
+		if err != nil {
+			return "" // no file yet, or one without an environment
+		}
+		var old map[string]string
+		_ = json.Unmarshal(out, &old) // launchd takes strings alone
+		for _, name := range slices.Sorted(maps.Keys(old)) {
+			if !written(name) {
+				b.WriteString(plistEntry(name, old[name]))
+			}
+		}
+	case "linux":
+		unit, err := os.ReadFile(path)
+		if err != nil {
+			return ""
+		}
+		continued := false
+		for line := range strings.Lines(string(unit)) {
+			line = strings.TrimSpace(line)
+			setting, value, _ := strings.Cut(line, "=")
+			if continued || strings.HasPrefix(setting, "Environment") && !written(soleVariable(value)) {
+				b.WriteString(line + "\n")
+				continued = strings.HasSuffix(line, `\`)
+			}
+		}
+	}
+	return b.String()
+}
+
+// soleVariable returns the name of the variable a line of a systemd unit sets, as an install writes
+// it, and "" for a line that sets several. Such a line is kept as it is. The lines of an install
+// stand behind it, and of two values for one name systemd takes the later.
+func soleVariable(value string) string {
+	entry, err := strconv.Unquote(value)
+	if err != nil {
+		name, quoted, _ := strings.Cut(value, "=")
+		if _, err := strconv.Unquote(quoted); err != nil {
+			return ""
+		}
+		entry = name // up to 0.1.0-rc.2 it was TIDED_HOME="/store"
+	}
+	name, _, _ := strings.Cut(entry, "=")
+	return name
+}
+
 func plistEntry(name, value string) string {
 	return "    <key>" + xmlEscapeString(name) + "</key>\n    <string>" + xmlEscapeString(value) + "</string>\n"
 }
@@ -112,6 +171,7 @@ func renderLaunchdPlist(spec serviceSpec) string {
 		name, value, _ := strings.Cut(entry, "=")
 		b.WriteString(plistEntry(name, value))
 	}
+	b.WriteString(spec.Kept)
 	b.WriteString("  </dict>\n")
 	logPath := filepath.Join(spec.StoreRoot, "daemon.log")
 	b.WriteString("  <key>RunAtLoad</key>\n  <true/>\n")
@@ -138,6 +198,7 @@ func renderSystemdUnit(spec serviceSpec) string {
 	var b strings.Builder
 	b.WriteString("[Unit]\nDescription=TIDED local context keeper daemon\nAfter=network-online.target\n\n")
 	b.WriteString("[Service]\nType=simple\n")
+	b.WriteString(spec.Kept)
 	for _, entry := range spec.Env {
 		// systemd reads a percent sign as the start of a specifier, such as %h for the home directory.
 		b.WriteString("Environment=" + strconv.Quote(strings.ReplaceAll(entry, "%", "%%")) + "\n")
@@ -184,10 +245,12 @@ func installCommand(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	env := serviceEnv(store.Root(), os.Environ())
 	spec := serviceSpec{
 		BinPath:     bin,
 		StoreRoot:   store.Root(),
-		Env:         serviceEnv(store.Root(), os.Environ()),
+		Env:         env,
+		Kept:        keptEnv(runtime.GOOS, unitPath, env),
 		Tick:        *tick,
 		Concurrency: *conc,
 		Shard:       *shardSpec,

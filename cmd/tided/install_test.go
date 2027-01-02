@@ -102,6 +102,71 @@ func TestServiceEnvNamesWhereProgramsAre(t *testing.T) {
 	}
 }
 
+// Another install replaces the variables it writes, and keeps every other one of the file.
+func TestAnotherInstallKeepsWhatItDoesNotWrite(t *testing.T) {
+	spec := serviceSpec{BinPath: "/opt/bin/tided", StoreRoot: "/store", Tick: time.Second, Env: []string{"TIDED_HOME=/store", "PATH=/new"}}
+	path := filepath.Join(t.TempDir(), "service")
+	for _, tc := range []struct {
+		goos       string
+		render     func(serviceSpec) string
+		old        string
+		want, gone []string
+	}{
+		{"linux", renderSystemdUnit, `[Service]
+Environment=TIDED_HOME="/old"
+Environment="PATH=/old"
+Environment="TIDED_READER_PDF=/opt/pdf"
+  Environment=TIDED_ROBOTS_OPT_OUT=docs.example.org
+Environment="TIDED_HOME=/first" "SECOND=2" \
+  THIRD=3
+EnvironmentFile=-%h/keys
+ExecStart=/old/tided daemon
+`, []string{
+			"Environment=\"TIDED_READER_PDF=/opt/pdf\"\nEnvironment=TIDED_ROBOTS_OPT_OUT=docs.example.org\n",
+			"Environment=\"TIDED_HOME=/first\" \"SECOND=2\" \\\nTHIRD=3\nEnvironmentFile=-%h/keys\nEnvironment=\"TIDED_HOME=/store\"\nEnvironment=\"PATH=/new\"\nExecStart=",
+		}, []string{"/old"}},
+		{"darwin", renderLaunchdPlist, renderLaunchdPlist(serviceSpec{BinPath: "/old/tided", StoreRoot: "/old", Env: []string{
+			"TIDED_HOME=/old", "PATH=/old", "TIDED_BROWSER=none", "TIDED_READER_PDF=/opt/pdf", "TIDED_ROBOTS_OPT_OUT=docs.example.org", "KEY=a & b <c>",
+		}}), []string{
+			"<key>PATH</key>\n    <string>/new</string>\n",
+			"<key>KEY</key>\n    <string>a &amp; b &lt;c&gt;</string>\n    <key>TIDED_BROWSER</key>\n    <string>none</string>\n    <key>TIDED_READER_PDF</key>\n    <string>/opt/pdf</string>\n    <key>TIDED_ROBOTS_OPT_OUT</key>\n    <string>docs.example.org</string>\n  </dict>",
+		}, []string{"/old"}},
+	} {
+		t.Run(tc.goos, func(t *testing.T) {
+			if tc.goos == "darwin" && runtime.GOOS != "darwin" {
+				t.Skip("plutil comes with macOS")
+			}
+			_ = os.Remove(path)
+			if got := keptEnv(tc.goos, path, spec.Env); got != "" {
+				t.Errorf("no file yet, and it kept %q", got)
+			}
+			if err := os.WriteFile(path, []byte(tc.old), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 { // what is kept once is kept again
+				spec.Kept = keptEnv(tc.goos, path, spec.Env)
+				if err := os.WriteFile(path, []byte(tc.render(spec)), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tc.want {
+				if strings.Count(string(got), want) != 1 {
+					t.Errorf("the new file lacks %q:\n%s", want, got)
+				}
+			}
+			for _, gone := range tc.gone {
+				if strings.Contains(string(got), gone) {
+					t.Errorf("the new file still has %q:\n%s", gone, got)
+				}
+			}
+		})
+	}
+}
+
 func TestInstallAndUninstallDryRun(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("launchd/systemd per-user service is Unix-only")
