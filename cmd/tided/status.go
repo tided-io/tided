@@ -10,27 +10,29 @@ import (
 
 // StatusEntry is the deterministic per-module JSON record emitted by `tided status -json`.
 type StatusEntry struct {
-	Project        string                `json:"project"`
-	Name           string                `json:"name"`
-	Source         string                `json:"source"`
-	URI            string                `json:"uri"`
-	Shape          string                `json:"shape"`
-	Schedule       string                `json:"schedule"`
-	Versions       int                   `json:"versions"`
-	FreshAsOf      string                `json:"fresh_as_of"`
-	ChangedSince   string                `json:"changed_since"`
-	Stale          bool                  `json:"stale"`
-	LastAttempt    string                `json:"last_attempt"`
-	NextAttempt    string                `json:"next_attempt"`
-	ContentSHA256  string                `json:"content_sha256"`
-	Bytes          int                   `json:"bytes"`
-	InvalidatedAt  string                `json:"invalidated_at,omitempty"`
-	InvalidatedBy  string                `json:"invalidated_by,omitempty"`
-	EventSeq       uint64                `json:"event_seq,omitempty"`
-	RelocationHint *store.RelocationHint `json:"relocation_hint,omitempty"`
-	Recipe         *store.FetchRecipe    `json:"recipe,omitempty"`
-	RobotsPolicy   string                `json:"robots_policy,omitempty"`
-	Errors         []string              `json:"errors"`
+	Project         string                `json:"project"`
+	Name            string                `json:"name"`
+	Source          string                `json:"source"`
+	URI             string                `json:"uri"`
+	Shape           string                `json:"shape"`
+	Schedule        string                `json:"schedule"`
+	Versions        int                   `json:"versions"`
+	FreshAsOf       string                `json:"fresh_as_of"`
+	ChangedSince    string                `json:"changed_since"`
+	SourceAsOf      string                `json:"source_as_of,omitempty"`
+	SourceAsOfBasis string                `json:"source_as_of_basis,omitempty"`
+	Stale           bool                  `json:"stale"`
+	LastAttempt     string                `json:"last_attempt"`
+	NextAttempt     string                `json:"next_attempt"`
+	ContentSHA256   string                `json:"content_sha256"`
+	Bytes           int                   `json:"bytes"`
+	InvalidatedAt   string                `json:"invalidated_at,omitempty"`
+	InvalidatedBy   string                `json:"invalidated_by,omitempty"`
+	EventSeq        uint64                `json:"event_seq,omitempty"`
+	RelocationHint  *store.RelocationHint `json:"relocation_hint,omitempty"`
+	Recipe          *store.FetchRecipe    `json:"recipe,omitempty"`
+	RobotsPolicy    string                `json:"robots_policy,omitempty"`
+	Errors          []string              `json:"errors"`
 }
 
 func fmtStatusTime(t time.Time) string {
@@ -54,27 +56,29 @@ func collectStatus(scope string) ([]StatusEntry, error) {
 			errs = []string{}
 		}
 		entries = append(entries, StatusEntry{
-			Project:        m.Project,
-			Name:           m.Name,
-			Source:         m.Source,
-			URI:            "tided://" + m.Project + "/" + m.Name + "/" + store.Path,
-			Shape:          m.Shape,
-			Schedule:       m.Schedule,
-			Versions:       st.Versions,
-			FreshAsOf:      fmtStatusTime(st.FreshAsOf),
-			ChangedSince:   fmtStatusTime(st.ChangedSince),
-			Stale:          store.Stale(m, st),
-			LastAttempt:    fmtStatusTime(st.LastAttempt),
-			NextAttempt:    fmtStatusTime(st.NextAttempt),
-			ContentSHA256:  sha,
-			Bytes:          size,
-			InvalidatedAt:  fmtStatusTime(st.InvalidatedAt),
-			InvalidatedBy:  st.InvalidatedBy,
-			EventSeq:       st.EventSeq,
-			RelocationHint: st.RelocationHint,
-			Recipe:         st.Recipe,
-			RobotsPolicy:   st.RobotsPolicy,
-			Errors:         errs,
+			Project:         m.Project,
+			Name:            m.Name,
+			Source:          m.Source,
+			URI:             "tided://" + m.Project + "/" + m.Name + "/" + store.Path,
+			Shape:           m.Shape,
+			Schedule:        m.Schedule,
+			Versions:        st.Versions,
+			FreshAsOf:       fmtStatusTime(st.FreshAsOf),
+			ChangedSince:    fmtStatusTime(st.ChangedSince),
+			SourceAsOf:      fmtStatusTime(st.SourceAsOf),
+			SourceAsOfBasis: st.SourceAsOfBasis,
+			Stale:           store.Stale(m, st),
+			LastAttempt:     fmtStatusTime(st.LastAttempt),
+			NextAttempt:     fmtStatusTime(st.NextAttempt),
+			ContentSHA256:   sha,
+			Bytes:           size,
+			InvalidatedAt:   fmtStatusTime(st.InvalidatedAt),
+			InvalidatedBy:   st.InvalidatedBy,
+			EventSeq:        st.EventSeq,
+			RelocationHint:  st.RelocationHint,
+			Recipe:          st.Recipe,
+			RobotsPolicy:    st.RobotsPolicy,
+			Errors:          errs,
 		})
 	}
 	return entries, nil
