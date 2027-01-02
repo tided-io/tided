@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/tided-io/tided/internal/charset"
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/pagecomp"
 )
@@ -312,7 +313,7 @@ func parseSitemapXML(body []byte, maxEntries int) sitemapParsed {
 	if maxEntries <= 0 {
 		maxEntries = 2000
 	}
-	dec := xml.NewDecoder(bytes.NewReader(body))
+	dec := charset.NewXMLDecoder(body)
 	res := sitemapParsed{
 		ChildLastMod: map[string]string{},
 		URLTitles:    map[string]string{},
@@ -584,7 +585,7 @@ func parseFeedSitemapEntries(body []byte, format string, maxEntries int) ([]stri
 		return urls, titles
 	}
 
-	dec := xml.NewDecoder(bytes.NewReader(body))
+	dec := charset.NewXMLDecoder(body)
 	seen := map[string]bool{}
 	var urls []string
 	titles := map[string]string{}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tided-io/tided/internal/charset"
 	"github.com/tided-io/tided/internal/fetch"
 	"github.com/tided-io/tided/internal/pagecomp"
 )
@@ -228,18 +229,25 @@ func (s *session) addAPIHints(hints []APIHint) {
 	}
 }
 
-func (s *session) probePage(rawURL string, trace bool) (fetch.FetchResult, bool, error) {
+// page is a response and its document in UTF-8. The text is what is read for links, feeds and
+// titles; a digest is that of the body as it came.
+type page struct {
+	fetch.FetchResult
+	text []byte
+}
+
+func (s *session) probePage(rawURL string, trace bool) (page, bool, error) {
 	if s.ctx.Err() != nil {
 		s.addLimit("timeout")
-		return fetch.FetchResult{}, false, s.ctx.Err()
+		return page{}, false, s.ctx.Err()
 	}
 	if !s.urlAllowed(rawURL) {
 		s.addLimit("off_host_skipped")
-		return fetch.FetchResult{}, false, nil
+		return page{}, false, nil
 	}
 	if s.pagesFetched >= s.req.MaxPages {
 		s.addLimit("max_pages")
-		return fetch.FetchResult{}, false, nil
+		return page{}, false, nil
 	}
 	s.pagesFetched++
 	if s.req.Driver == "chrome" {
@@ -249,14 +257,14 @@ func (s *session) probePage(rawURL string, trace bool) (fetch.FetchResult, bool,
 				s.pagesFetched--
 				s.addLimit("robots_disallowed")
 			}
-			return fetch.FetchResult{}, true, rerr
+			return page{}, true, rerr
 		}
-		return fetch.FetchResult{
+		return page{fetch.FetchResult{
 			Body:        body,
 			ContentType: ct,
 			FinalURL:    finalURL,
 			StatusCode:  200,
-		}, true, nil
+		}, body}, true, nil
 	}
 	res, err := s.client.Probe(s.ctx, rawURL, s.req.MaxBytes, trace)
 	if err != nil {
@@ -264,9 +272,10 @@ func (s *session) probePage(rawURL string, trace bool) (fetch.FetchResult, bool,
 			s.pagesFetched--
 			s.addLimit("robots_disallowed")
 		}
-		return fetch.FetchResult{}, true, err
+		return page{}, true, err
 	}
-	return res, true, nil
+	text, _ := res.Text()
+	return page{res, text}, true, nil
 }
 
 func (s *session) inspectRobotsAndSitemaps(seedURL string) {
@@ -491,6 +500,7 @@ func (s *session) inspectRobotsAndSitemapsForSeed(seedURL string, primary bool) 
 			}
 			continue
 		}
+		body, _ = charset.ToUTF8(body, res.ContentType)
 		via := "robots_sitemap"
 		if isFallback {
 			via = "sitemap_fallback"
@@ -684,7 +694,7 @@ func (s *session) runProbe() {
 	s.rep.Diagnosis.FinalURL = res.FinalURL
 	s.rep.Diagnosis.ContentType = res.ContentType
 	s.rep.Diagnosis.RedirectTrace = res.RedirectTrace
-	s.recordPermanentRedirectCandidate(seed, res)
+	s.recordPermanentRedirectCandidate(seed, res.FetchResult)
 
 	if res.StatusCode == 404 || res.StatusCode == 410 {
 		s.addEscalation("run_relocate")
@@ -694,7 +704,7 @@ func (s *session) runProbe() {
 		return
 	}
 
-	if isFeedContent(res.ContentType, res.Body) {
+	if isFeedContent(res.ContentType, res.text) {
 		s.addCandidate(Candidate{
 			URL:                   res.FinalURL,
 			Kind:                  "feed",
@@ -724,14 +734,14 @@ func (s *session) runProbe() {
 		return
 	}
 
-	doc, meta, visBytes, linkCount := s.analyzeHTML(res.Body, res.FinalURL, res.ContentType)
-	thinSPA := detectThinSPA(res.ContentType, res.Body, visBytes, linkCount)
+	doc, meta, visBytes, linkCount := s.analyzeHTML(res.text, res.FinalURL, res.ContentType)
+	thinSPA := detectThinSPA(res.ContentType, res.text, visBytes, linkCount)
 	s.rep.Diagnosis.VisibleTextBytes = visBytes
 	s.rep.Diagnosis.StaticLinkCount = linkCount
 	s.rep.Diagnosis.FrameGapCount = len(doc.Frames)
 	s.rep.Diagnosis.ThinSPAShell = thinSPA
 
-	hints := extractAPIHints(doc, res.Body, res.FinalURL, s.hostAllowed)
+	hints := extractAPIHints(doc, res.text, res.FinalURL, s.hostAllowed)
 	s.addAPIHints(hints)
 
 	// Record declared <link rel="alternate"> feeds without issuing additional network fetches.
@@ -843,11 +853,11 @@ func (s *session) runSurfaceSeed(seed string, primary bool) error {
 	}
 
 	// Permanent 301/308 redirect relocation candidate.
-	s.recordPermanentRedirectCandidate(seed, res)
+	s.recordPermanentRedirectCandidate(seed, res.FetchResult)
 
 	// Automatic relocation recovery if seed returned 404/410.
 	if res.StatusCode == 404 || res.StatusCode == 410 {
-		s.recoverRelocations(seed, res.Body)
+		s.recoverRelocations(seed, res.text)
 		if len(s.rep.RelocationCandidates) > 0 {
 			s.addEscalation("review_relocation")
 		}
@@ -858,7 +868,7 @@ func (s *session) runSurfaceSeed(seed string, primary bool) error {
 		return nil
 	}
 
-	if isFeedContent(res.ContentType, res.Body) {
+	if isFeedContent(res.ContentType, res.text) {
 		s.addCandidate(Candidate{
 			URL:                   res.FinalURL,
 			Kind:                  "feed",
@@ -889,8 +899,8 @@ func (s *session) runSurfaceSeed(seed string, primary bool) error {
 	}
 
 	// HTML structural analysis via M2.5 pagecomp + HTML link relations.
-	doc, meta, visBytes, linkCount := s.analyzeHTML(res.Body, res.FinalURL, res.ContentType)
-	thinSPA := detectThinSPA(res.ContentType, res.Body, visBytes, linkCount)
+	doc, meta, visBytes, linkCount := s.analyzeHTML(res.text, res.FinalURL, res.ContentType)
+	thinSPA := detectThinSPA(res.ContentType, res.text, visBytes, linkCount)
 	if primary {
 		s.rep.Diagnosis.VisibleTextBytes = visBytes
 		s.rep.Diagnosis.StaticLinkCount = linkCount
@@ -898,7 +908,7 @@ func (s *session) runSurfaceSeed(seed string, primary bool) error {
 		s.rep.Diagnosis.ThinSPAShell = thinSPA
 	}
 
-	hints := extractAPIHints(doc, res.Body, res.FinalURL, s.hostAllowed)
+	hints := extractAPIHints(doc, res.text, res.FinalURL, s.hostAllowed)
 	s.addAPIHints(hints)
 
 	// Probe discovered <link rel="alternate"> feeds prioritized by primary feed rank first.
@@ -923,7 +933,7 @@ func (s *session) runSurfaceSeed(seed string, primary bool) error {
 		if aerr != nil || !ok || altRes.StatusCode < 200 || altRes.StatusCode >= 300 {
 			continue
 		}
-		if !isFeedContent(altRes.ContentType, altRes.Body) {
+		if !isFeedContent(altRes.ContentType, altRes.text) {
 			continue
 		}
 		discoveredFeeds++
@@ -952,7 +962,7 @@ func (s *session) runSurfaceSeed(seed string, primary bool) error {
 			if ferr != nil || !ok || fRes.StatusCode < 200 || fRes.StatusCode >= 300 {
 				continue
 			}
-			if !isFeedContent(fRes.ContentType, fRes.Body) {
+			if !isFeedContent(fRes.ContentType, fRes.text) {
 				continue
 			}
 			discoveredFeeds++
@@ -1045,7 +1055,7 @@ func (s *session) runSurfaceSeed(seed string, primary bool) error {
 		s.addEscalation("inspect_frames")
 	}
 	if primary && s.req.BaselineLinks > 0 && linkCount == 0 {
-		s.recoverRelocations(seed, res.Body)
+		s.recoverRelocations(seed, res.text)
 		s.addEscalation("link_collapse_detected")
 	}
 	return nil
@@ -1073,22 +1083,22 @@ func (s *session) runRelocate() {
 	s.rep.Diagnosis.ContentType = res.ContentType
 	s.rep.Diagnosis.RedirectTrace = res.RedirectTrace
 
-	s.recordPermanentRedirectCandidate(seed, res)
+	s.recordPermanentRedirectCandidate(seed, res.FetchResult)
 
 	needRecovery := res.StatusCode == 404 || res.StatusCode == 410
 	if res.StatusCode >= 200 && res.StatusCode < 300 && (res.ContentType == "" || strings.Contains(res.ContentType, "html")) {
-		doc, _, visBytes, linkCount := s.analyzeHTML(res.Body, res.FinalURL, res.ContentType)
+		doc, _, visBytes, linkCount := s.analyzeHTML(res.text, res.FinalURL, res.ContentType)
 		s.rep.Diagnosis.VisibleTextBytes = visBytes
 		s.rep.Diagnosis.StaticLinkCount = linkCount
 		s.rep.Diagnosis.FrameGapCount = len(doc.Frames)
-		s.rep.Diagnosis.ThinSPAShell = detectThinSPA(res.ContentType, res.Body, visBytes, linkCount)
+		s.rep.Diagnosis.ThinSPAShell = detectThinSPA(res.ContentType, res.text, visBytes, linkCount)
 		if s.req.BaselineLinks > 0 && linkCount == 0 {
 			needRecovery = true
 			s.addEscalation("link_collapse_detected")
 		}
 	}
 	if needRecovery || len(s.rep.RelocationCandidates) == 0 {
-		s.recoverRelocations(seed, res.Body)
+		s.recoverRelocations(seed, res.text)
 	}
 	if len(s.rep.RelocationCandidates) > 0 {
 		s.addEscalation("review_relocation")
@@ -1186,12 +1196,12 @@ func (s *session) recoverRelocations(oldURL string, seedBody []byte) {
 			continue
 		}
 		if pRes.ContentType == "" || strings.Contains(pRes.ContentType, "html") {
-			inspectParent(pRes.Body, pRes.FinalURL)
+			inspectParent(pRes.text, pRes.FinalURL)
 			if pRes.RedirectTrace != nil && len(pRes.RedirectTrace.MetaRefreshTargets) > 0 {
 				target := pRes.RedirectTrace.MetaRefreshTargets[0].ResolvedTarget
 				if target != "" && target != pRes.FinalURL && s.urlAllowed(target) {
 					if mRes, mok, merr := s.probePage(target, false); merr == nil && mok && mRes.StatusCode >= 200 && mRes.StatusCode < 300 {
-						inspectParent(mRes.Body, mRes.FinalURL)
+						inspectParent(mRes.text, mRes.FinalURL)
 					}
 				}
 			}
@@ -1342,7 +1352,7 @@ func (s *session) runDig() {
 			s.rep.Diagnosis.FinalURL = res.FinalURL
 			s.rep.Diagnosis.ContentType = res.ContentType
 			s.rep.Diagnosis.RedirectTrace = res.RedirectTrace
-			s.recordPermanentRedirectCandidate(item.url, res)
+			s.recordPermanentRedirectCandidate(item.url, res.FetchResult)
 		}
 		if res.FinalURL != "" && res.FinalURL != item.url {
 			addEdge(GraphEdge{From: item.url, To: res.FinalURL, Kind: "redirect"})
@@ -1367,7 +1377,7 @@ func (s *session) runDig() {
 			continue
 		}
 
-		if isFeedContent(res.ContentType, res.Body) {
+		if isFeedContent(res.ContentType, res.text) {
 			node.Kind = "feed"
 			s.rep.Nodes = append(s.rep.Nodes, node)
 			s.addCandidate(Candidate{
@@ -1399,14 +1409,14 @@ func (s *session) runDig() {
 			continue
 		}
 
-		doc, meta, visBytes, linkCount := s.analyzeHTML(res.Body, node.URL, res.ContentType)
+		doc, meta, visBytes, linkCount := s.analyzeHTML(res.text, node.URL, res.ContentType)
 		node.Title = meta.Title
 		node.VisibleTextBytes = visBytes
 		node.LinkCount = linkCount
 		if s.matchesQuery(node.URL, meta.Title) {
 			node.Matched = true
 		}
-		thinSPA := detectThinSPA(res.ContentType, res.Body, visBytes, linkCount)
+		thinSPA := detectThinSPA(res.ContentType, res.text, visBytes, linkCount)
 		if item.depth == 0 {
 			s.rep.Diagnosis.VisibleTextBytes = visBytes
 			s.rep.Diagnosis.StaticLinkCount = linkCount
@@ -1420,7 +1430,7 @@ func (s *session) runDig() {
 			s.addEscalation("inspect_frames")
 		}
 
-		hints := extractAPIHints(doc, res.Body, node.URL, s.hostAllowed)
+		hints := extractAPIHints(doc, res.text, node.URL, s.hostAllowed)
 		s.addAPIHints(hints)
 
 		s.rep.Nodes = append(s.rep.Nodes, node)

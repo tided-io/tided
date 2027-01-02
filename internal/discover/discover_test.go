@@ -1509,3 +1509,56 @@ func TestDiscoverSurfaceNeedsAScriptThatRunsForAScriptShell(t *testing.T) {
 		}
 	}
 }
+
+// A site in an older encoding is read like any other: its titles, its feed under a site map, and
+// the site map itself, which the XML decoder refuses for the encoding it names.
+func TestDiscoverReadsASiteThatIsNotUTF8(t *testing.T) {
+	const (
+		fares   = "\xf2\xe0\xf0\xe8\xf4\xfb" // "тарифы" in windows-1251
+		page    = "<!doctype html><html><head><title>" + fares + "</title></head><body><p>" + fares + "</p></body></html>"
+		sitemap = `<?xml version="1.0" encoding="windows-1251"?><urlset><!-- ` + fares + ` --><url><loc>https://transit.invalid/fares</loc></url></urlset>`
+		feed    = `<?xml version="1.0" encoding="windows-1251"?><rss version="2.0"><channel><title>` + fares + `</title><item><title>` + fares + `</title><link>https://transit.invalid/news</link></item></channel></rss>`
+	)
+	c := newTestFetchClient(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/robots.txt":
+			return mkResp(200, "text/plain", "Sitemap: https://transit.invalid/sitemap.xml\nSitemap: https://transit.invalid/feed.xml\n", nil), nil
+		case "/sitemap.xml":
+			return mkResp(200, "application/xml", sitemap, nil), nil
+		case "/feed.xml":
+			return mkResp(200, "application/rss+xml", feed, nil), nil
+		case "/":
+			return mkResp(200, "text/html; charset=windows-1251", page, nil), nil
+		default:
+			return mkResp(404, "text/plain", "not found", nil), nil
+		}
+	})
+	rep, err := ExecuteWithClient(context.Background(), c, Request{
+		Mode:        ModeSurface,
+		SeedURLs:    []string{"https://transit.invalid/"},
+		MaxPages:    5,
+		MaxSitemaps: 5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]Candidate{}
+	for _, cand := range rep.Candidates {
+		found[cand.URL] = cand
+	}
+	if cand := found["https://transit.invalid/"]; cand.Title != "тарифы" {
+		t.Errorf("the page has the title %q, want %q", cand.Title, "тарифы")
+	}
+	for url, body := range map[string]string{
+		"https://transit.invalid/":            page,
+		"https://transit.invalid/sitemap.xml": sitemap,
+		"https://transit.invalid/feed.xml":    feed,
+	} {
+		if cand, ok := found[url]; !ok || cand.SHA256 != digestHex([]byte(body)) {
+			t.Errorf("%s: found %v with digest %q, want that of the bytes sent", url, ok, cand.SHA256)
+		}
+	}
+	if urls, titles := parseFeedSitemapEntries([]byte(`<?xml version="1.0" encoding="windows-1251"?><rss><channel><item><title>тарифы</title><link>https://transit.invalid/news</link></item></channel></rss>`), "rss", 10); len(urls) != 1 || titles[urls[0]] != "тарифы" {
+		t.Errorf("the entries of a converted feed are %v with titles %v", urls, titles)
+	}
+}
