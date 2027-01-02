@@ -135,6 +135,7 @@ open-source projects into TIDED's open contracts:
    also when the answer is a failure: the output of a process that ends otherwise is not read.
 3. Select `driver = "<slug>"` in `tided.toml` (strict slug `^[a-z0-9][a-z0-9_-]{0,31}$`) and
    register the executable via `$TIDED_DRIVER_<UPPER_SLUG>` or `tided-driver-<slug>` on `PATH`.
+   `tided install` writes both, as its shell has them, into the service file of the daemon.
    TIDED runs your driver inside the same stripped-env (`$TIDED_HOME` withheld), empty temp-dir,
    bounded-pipe sandbox as the built-in worker.
 4. The keeper checks `robots.txt` for the module's source and paces dispatches per origin before
@@ -181,9 +182,9 @@ Write host names in ASCII. An internationalised name goes in its punycode form (
 - An entry with a scheme, a path, a port, whitespace or an empty label, and a wildcard over a
   numeric name such as `*.0.0.1`, stop every fetch the list could apply to with
   `TIDED_ROBOTS_OPT_OUT: invalid entry "<entry>"`.
-- A daemon that `tided sync` or `tided add` starts inherits the variable from that shell. A daemon
-  registered by `tided install` reads only `TIDED_HOME`; add the variable to that launchd or
-  systemd unit to apply it there.
+- A daemon that `tided sync` or `tided add` starts inherits the variable from that shell. `tided
+  install` does not take it along; add the variable to that launchd or systemd unit to apply it
+  there.
 - `host_interval`, `max_concurrent`, the `TIDED/0.1 (+https://tided.io/bot)` user agent, byte
   ceilings and the SSRF guard stay on. For an external driver the keeper resolves an opted-out
   host itself and refuses a name that points at a loopback, private or metadata address, because

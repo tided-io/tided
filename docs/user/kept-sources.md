@@ -115,7 +115,9 @@ file then makes a version, also one the reader leaves out.
 
 PDF, Word and Excel files are read by programs of their own, `reader = "pdf"`, `"docx"` and `"xlsx"`.
 They are built from [`tided-plugins`](https://github.com/tided-io/tided-plugins) and found on the `PATH`
-of whatever runs the fetch, or through `TIDED_READER_PDF` and its like.
+of whatever runs the fetch, or through `TIDED_READER_PDF` and its like. The background service gets both
+from the shell that runs `tided install`. Run that once more when a reader or a browser driver comes to a
+folder the service does not know.
 
 ## What changed, what went, what it said before
 

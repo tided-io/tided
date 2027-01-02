@@ -42,8 +42,8 @@ unfinished phase item so readers can judge what works today versus what remains 
   covers the checks and dispatches it makes for external drivers; a built-in fetch paces inside its
   own worker, so the two do not wait on each other. The operator of the machine
   can opt named hosts out with `TIDED_ROBOTS_OPT_OUT` (see
-  [extending.md](extending.md#operator-robotstxt-opt-out)); a daemon started by `tided install`
-  reads only `TIDED_HOME`, so the variable must be added to that unit by hand. The user agent,
+  [extending.md](extending.md#operator-robotstxt-opt-out)); `tided install` does not take the
+  variable along, so it must be added to that unit by hand. The user agent,
   `host_interval`, `max_concurrent`, byte ceilings and the SSRF guard have no off switch.
   `TIDED_ALLOW_LOOPBACK=1` is a development switch that permits loopback addresses for fixtures on
   the same machine; private, link-local and metadata addresses stay blocked with it.
